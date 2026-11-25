@@ -1,0 +1,67 @@
+# 04. Interface Control Document (ICD) — 파트 간 통신 약속 (초안)
+
+> **주의**: 이 문서는 4개 파트가 서로 연결되는 **유일한 기준서**입니다. 팀 킥오프 회의 직후 확정(Freeze)하며, 이후 이름이나 타입을 변경해야 할 때는 반드시 팀장 승인 후 전 파트에 공지합니다.
+
+---
+
+## 1. 좌표계 (TF Frames) 및 단위 기준
+
+- **단위**: 길이/위치 `m` (미터), 회전/각도 `rad` (라디안)
+- **표준 프레임 이름 (초안 — 로봇 확정 후 업데이트)**:
+  - `map`: 아파트 복도 전역 고정 좌표계 (호수별 Waypoint 기준)
+  - `odom`: 주행 오도메트리 좌표계
+  - `base_link`: 모바일 로봇 차체 중심 (지상 투영 또는 차체 기준점)
+  - `arm_base_link`: 로봇팔 장착 기준점 **(Part 3 ↔ Part 4 간 파지 목표 좌표 기준 프레임 권장)**
+  - `camera_color_optical_frame` / `camera_link`: 탐색 카메라 좌표계
+
+---
+
+## 2. ROS 2 토픽 & 서비스 명세표 (초안)
+
+### A. 시뮬레이터 기본 브리지 (Part 1 OmniGraph ↔ ROS 2)
+
+| 이름 | 타입 | 방향 | 설명 |
+| :--- | :--- | :---: | :--- |
+| `/clock` | `rosgraph_msgs/msg/Clock` | Sim → ROS 2 | 시뮬레이션 시간 (`use_sim_time: true`) |
+| `/tf`, `/tf_static` | `tf2_msgs/msg/TFMessage` | Sim → ROS 2 | 로봇 전체 좌표계 트리 |
+| `/odom` | `nav_msgs/msg/Odometry` | Sim → ROS 2 | 모바일 베이스 주행 오도메트리 |
+| `/scan` | `sensor_msgs/msg/LaserScan` | Sim → ROS 2 | 2D LiDAR 스캔 (Nav2 주행용) |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Part 2 → Sim | 모바일 베이스 속도 명령 |
+| `/camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | 탐색용 컬러 영상 |
+| `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | 탐색용 깊이(Depth, 단위 m 또는 mm 확인) 영상 |
+| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → Part 3 | 카메라 내부 파라미터 (초점거리 `fx, fy, cx, cy`) |
+
+### B. 시나리오 총괄 및 모듈 간 인터페이스 (Part 1 ~ Part 4 협업 약속)
+
+| 이름 | 구분 | 타입 (표준 또는 `common_interfaces`) | 요청/발행 | 응답/구독 | 설명 |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `/echo_trash/call_room` | Topic | `std_msgs/msg/Int32` (예: `101`, `102`) | 사용자/CLI | **Part 2** | 수거 호출 호수 번호 입력 |
+| `/echo_trash/arrival_alert` | Topic | `std_msgs/msg/String` | **Part 2** | 화면/로그 | 대면 투입 요청 알림 발행 (예: `"102호 도착: 쓰레기를 투입해주세요"`) |
+| `/echo_trash/tray_item_added` | Topic | `std_msgs/msg/Bool` | **Part 1** (또는 CLI) | **Part 2** | 트레이 적재 센서에 새 쓰레기 감지 시 `true` 1회 발행 |
+| `/echo_trash/detect_trash` | Service | 커스텀 `DetectTrash.srv` *(아래 참조)* | **Part 2** | **Part 3** | Pre-Stop 정차 후 봉투 유무 및 3D 좌표 요청 |
+| `/echo_trash/pick_and_load` | Service | 커스텀 `PickTrash.srv` *(아래 참조)* | **Part 2** | **Part 4** | 봉투 3D 좌표를 전달해 파지 후 트레이 적재 실행 요청 |
+| `/echo_trash/unload_tray` | Service | `std_srvs/srv/Trigger` | **Part 2** | **Part 1 / 4** | 집하장 도착 시 하차 실행 (1차: P1 디스폰 / 2차: P4 트레이 틸팅) |
+
+---
+
+## 3. `common_interfaces` 커스텀 서비스 초안
+
+팀 회의 확정 후 `ros2_src/common_interfaces/srv/` 아래에 생성할 서비스 구조입니다.
+
+### `DetectTrash.srv` (Part 2 → Part 3)
+```text
+int32 room_number                  # 현재 탐색 중인 호수 번호
+---
+bool detected                      # 쓰레기봉투 감지 여부
+geometry_msgs/PointStamped target  # 감지된 봉투 매듭/중심 3D 좌표 (header.frame_id 명시 필수)
+string message                     # 디버그 메시지
+```
+
+### `PickTrash.srv` (Part 2 → Part 4)
+```text
+geometry_msgs/PointStamped target  # 집어야 할 봉투 3D 좌표
+int32 current_load_count           # 현재 트레이에 담긴 개수 (다중 적재 슬롯 결정용)
+---
+bool success                       # 파지 및 트레이 이동 동작 완료 여부
+string message                     # 실패 사유 또는 상태 메시지
+```

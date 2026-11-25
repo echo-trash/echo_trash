@@ -1,0 +1,33 @@
+# ROS 2 colcon build outputs (절대 커밋 금지)
+build/
+install/
+log/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Isaac Sim / Omniverse temporary & backup files
+*.bak
+*.tmp.usd*
+.thumbs/
+omni.kit.*
+kit_logs/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/settings.json
+.idea/
+
+# Rosbag / Large temporary test logs
+*.db3
+*.mcap
+rosbag2_*/
