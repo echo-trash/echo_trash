@@ -8,7 +8,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
-DOMAIN_ID="${1:-50}"
+DOMAIN_ID="${1:-124}"
 SUBNET_PREFIX="10.10.0."
 NO_ROS_SOURCE=false
 

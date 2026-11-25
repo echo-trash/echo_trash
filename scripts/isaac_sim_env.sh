@@ -9,7 +9,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DOMAIN_ID="${1:-50}"
+DOMAIN_ID="${1:-124}"
 SUBNET_PREFIX="${2:-10.10.0.}"
 
 # 1. 시스템 ROS 2(Python 3.12) 환경변수가 섞여 있으면 깨끗이 제거 (Python 3.11 충돌 방지)
