@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Isaac Sim 실행 머신(MSI 노트북 / 집 데스크탑) 전용 환경 설정 스크립트
-# 사용법:
-#   source scripts/isaac_sim_env.sh <ROS_DOMAIN_ID> [SUBNET_PREFIX] [ROS_DISTRO]
-# 예시:
-#   source scripts/isaac_sim_env.sh 11                       # 현장 MSI 노트북 (10.10.0.x)
-#   source scripts/isaac_sim_env.sh 11 192.168.219.          # 집 데스크탑 (공유기망 사용 시)
-# 실행 후 제공되는 명령어:
-#   isaac_gui                      # Isaac Sim GUI 실행 (ROS 2 브리지 + FastDDS 적용)
-#   isaac_python <스크립트.py>     # Isaac Sim Standalone 파이썬 실행
+# Isaac Sim 실행 머신(MSI 노트북 / 집 데스크탑) 전용 환경 설정 스크립트 (Python 3.11 전용)
+# 주의: 이 스크립트를 source 한 터미널에서는 ros2 CLI(Python 3.12) 대신 isaac_gui / isaac_python 만 실행하세요!
+#       ros2 topic echo 등은 반드시 별도의 새 터미널(또는 개인 노트북 터미널)에서 실행해야 합니다.
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     echo "[오류] 'source scripts/isaac_sim_env.sh <DOMAIN_ID>' 형태로 실행하세요."
@@ -15,10 +9,21 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DOMAIN_ID="${1:-11}"
+DOMAIN_ID="${1:-50}"
 SUBNET_PREFIX="${2:-10.10.0.}"
 
-# 1. Isaac Sim 설치 경로 자동 탐색 (환경변수 ISAAC_PATH로 수동 지정도 가능)
+# 1. 시스템 ROS 2(Python 3.12) 환경변수가 섞여 있으면 깨끗이 제거 (Python 3.11 충돌 방지)
+unset PYTHONPATH AMENT_PREFIX_PATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH
+if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
+    CLEAN_LD=$(echo "$LD_LIBRARY_PATH" | tr ':' '\n' | grep -v "^/opt/ros/" | grep -v "isaacsim.ros2.bridge" | paste -sd ':' -)
+    export LD_LIBRARY_PATH="$CLEAN_LD"
+fi
+if [[ -n "${PATH:-}" ]]; then
+    CLEAN_PATH=$(echo "$PATH" | tr ':' '\n' | grep -v "^/opt/ros/" | paste -sd ':' -)
+    export PATH="$CLEAN_PATH"
+fi
+
+# 2. Isaac Sim 설치 경로 자동 탐색
 if [[ -z "${ISAAC_PATH:-}" ]]; then
     for candidate in "$HOME/isaacsim" "$HOME/isaac-sim" "/isaac-sim"; do
         if [[ -x "$candidate/isaac-sim.sh" ]]; then
@@ -33,7 +38,7 @@ if [[ -z "${ISAAC_PATH:-}" || ! -x "${ISAAC_PATH}/python.sh" ]]; then
     return 1
 fi
 
-# 2. ROS 배포판 결정 (기본: 시스템 /opt/ros 기준 자동 감지, 없으면 jazzy)
+# 3. ROS 브리지 배포판 결정 (기본: jazzy)
 if [[ -n "${3:-}" ]]; then
     TARGET_DISTRO="$3"
 elif [[ -d /opt/ros/jazzy ]]; then
@@ -45,17 +50,12 @@ else
 fi
 
 BRIDGE_LIB="${ISAAC_PATH}/exts/isaacsim.ros2.bridge/${TARGET_DISTRO}/lib"
-if [[ ! -d "$BRIDGE_LIB" ]]; then
-    echo "[경고] ${BRIDGE_LIB} 경로가 없습니다. 설치된 브리지 버전을 확인하세요."
-else
-    export ROS_DISTRO="${TARGET_DISTRO}"
-    export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-    export LD_LIBRARY_PATH="${BRIDGE_LIB}:${LD_LIBRARY_PATH:-}"
-fi
+export ROS_DISTRO="${TARGET_DISTRO}"
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export LD_LIBRARY_PATH="${BRIDGE_LIB}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-# 3. SSH 원격 접속 시 로컬 모니터 DISPLAY / XAUTHORITY 자동 연결 (GUI Standalone 실행 지원)
+# 4. SSH 원격 접속 시 로컬 모니터 DISPLAY / XAUTHORITY 자동 연결
 if [[ -z "${DISPLAY:-}" ]]; then
-    DETECTED_XORG=$(ps -u "$(id -u)" -o args= | grep -E "Xorg|Xwayland" | grep -v grep | head -n 1 || true)
     if [[ -f "/run/user/$(id -u)/gdm/Xauthority" ]]; then
         export XAUTHORITY="/run/user/$(id -u)/gdm/Xauthority"
     elif [[ -f "$HOME/.Xauthority" ]]; then
@@ -69,20 +69,30 @@ if [[ -z "${DISPLAY:-}" ]]; then
     done
 fi
 
-# 4. 유선 네트워크 FastDDS 바인딩 적용 (시스템 /opt/ros source는 건너뜀)
+# 5. 유선 네트워크 FastDDS 바인딩 적용 (시스템 /opt/ros source는 건너뜀)
 source "${SCRIPT_DIR}/ros_net_env.sh" "${DOMAIN_ID}" "${SUBNET_PREFIX}" --no-ros-source
 
-# 5. 편의 실행 함수 등록 (MSI 노트북 & 집 데스크탑 공통)
+# 6. 편의 실행 함수 등록 + 실수로 ros2 실행 시 안내 가드
 isaac_python() {
     "${ISAAC_PATH}/python.sh" "$@"
+}
+
+isaac() {
+    "${ISAAC_PATH}/isaac-sim.sh" "$@"
 }
 
 isaac_gui() {
     "${ISAAC_PATH}/isaac-sim.sh" "$@"
 }
 
-echo "[Isaac Sim 환경 준비 완료]"
+ros2() {
+    echo "[주의] 현재 창은 Isaac Sim(Python 3.11) 전용 터미널이라 ros2(Python 3.12)를 실행하면 충돌합니다!"
+    echo "       새 터미널(또는 개인 노트북 터미널)을 열어 'source scripts/ros_net_env.sh ${ROS_DOMAIN_ID}' 후 실행하세요."
+    return 1
+}
+
+echo "[Isaac Sim 전용 터미널 준비 완료 (Python 3.11)]"
 echo "  - ISAAC_PATH  : ${ISAAC_PATH}"
-echo "  - ROS_DISTRO  : ${ROS_DISTRO:-unset}"
+echo "  - ROS_DISTRO  : ${ROS_DISTRO}"
 echo "  - DISPLAY     : ${DISPLAY:-headless_only}"
-echo "  - 실행 명령어 : isaac_gui  또는  isaac_python <script.py>"
+echo "  - 실행 명령어 : isaac (또는 isaac_gui) / isaac_python <script.py>"
