@@ -53,10 +53,26 @@ else
     export LD_LIBRARY_PATH="${BRIDGE_LIB}:${LD_LIBRARY_PATH:-}"
 fi
 
-# 3. 유선 네트워크 FastDDS 바인딩 적용 (시스템 /opt/ros source는 건너뜀)
+# 3. SSH 원격 접속 시 로컬 모니터 DISPLAY / XAUTHORITY 자동 연결 (GUI Standalone 실행 지원)
+if [[ -z "${DISPLAY:-}" ]]; then
+    DETECTED_XORG=$(ps -u "$(id -u)" -o args= | grep -E "Xorg|Xwayland" | grep -v grep | head -n 1 || true)
+    if [[ -f "/run/user/$(id -u)/gdm/Xauthority" ]]; then
+        export XAUTHORITY="/run/user/$(id -u)/gdm/Xauthority"
+    elif [[ -f "$HOME/.Xauthority" ]]; then
+        export XAUTHORITY="$HOME/.Xauthority"
+    fi
+    for disp in ":1" ":0"; do
+        if [[ -S "/tmp/.X11-unix/X${disp#:}" ]]; then
+            export DISPLAY="$disp"
+            break
+        fi
+    done
+fi
+
+# 4. 유선 네트워크 FastDDS 바인딩 적용 (시스템 /opt/ros source는 건너뜀)
 source "${SCRIPT_DIR}/ros_net_env.sh" "${DOMAIN_ID}" "${SUBNET_PREFIX}" --no-ros-source
 
-# 4. 편의 실행 함수 등록 (MSI 노트북 & 집 데스크탑 공통)
+# 5. 편의 실행 함수 등록 (MSI 노트북 & 집 데스크탑 공통)
 isaac_python() {
     "${ISAAC_PATH}/python.sh" "$@"
 }
@@ -68,4 +84,5 @@ isaac_gui() {
 echo "[Isaac Sim 환경 준비 완료]"
 echo "  - ISAAC_PATH  : ${ISAAC_PATH}"
 echo "  - ROS_DISTRO  : ${ROS_DISTRO:-unset}"
+echo "  - DISPLAY     : ${DISPLAY:-headless_only}"
 echo "  - 실행 명령어 : isaac_gui  또는  isaac_python <script.py>"
