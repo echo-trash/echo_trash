@@ -14,7 +14,10 @@ echo_trash/
 │   ├── 01_BR_DRAFT.md               # 비즈니스/서비스 기획서 (BR)
 │   ├── 02_SR_DRAFT.md               # 시스템 요구사항 명세 및 상태 흐름도 (SR)
 │   ├── 03_MASTER_PLAN_WBS.md        # 일정표(~12/4) 및 4인 역할 분담 (WBS)
-│   └── 04_ICD_TEMPLATE.md           # 파트 간 ROS 2 토픽/서비스/좌표계 약속 (ICD)
+│   ├── 04_ICD_TEMPLATE.md           # 파트 간 ROS 2 토픽/서비스/좌표계 약속 (ICD)
+│   └── 05_DEV_ENV_AND_NETWORK.md    # 스위치망(10.10.0.x + Wi-Fi) 및 원격 연동 가이드
+├── scripts/
+│   └── ros_net_env.sh               # 유선 IP 자동 고정(FastDDS) + ROS_DOMAIN_ID 설정 스크립트
 ├── assets/                          # [Part 1 담당] 로봇/복도/장애물/쓰레기봉투 3D 에셋
 ├── isaac_sim/                       # [Part 1 담당] Isaac Sim 월드 실행 및 센서/스폰 브리지
 └── ros2_src/                        # ROS 2 패키지 소스 (colcon build 대상)
