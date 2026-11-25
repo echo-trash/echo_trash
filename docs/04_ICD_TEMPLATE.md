@@ -46,7 +46,7 @@
 
 ## 3. `common_interfaces` 커스텀 서비스 초안
 
-팀 회의 확정 후 `ros2_src/common_interfaces/srv/` 아래에 생성할 서비스 구조입니다.
+팀 회의 확정 후 `src/common_interfaces/srv/` 아래에 생성할 서비스 구조입니다.
 
 ### `DetectTrash.srv` (Part 2 → Part 3)
 ```text

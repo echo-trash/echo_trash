@@ -26,10 +26,10 @@
 4명의 팀원이 동시에 작업하면서 Git 충돌이 나지 않도록 **자기 파트 폴더만 수정**하는 규칙을 엄격히 강제합니다.
 
 - **Part 1 (월드 & 로봇 USD)**: `assets/`, `isaac_sim/`
-- **Part 2 (주행 & 총괄 상태머신)**: `ros2_src/part2_nav_coordinator/`
-- **Part 3 (카메라 비전 인지)**: `ros2_src/part3_perception/`
-- **Part 4 (로봇팔 파지 & 트레이 하차)**: `ros2_src/part4_manipulation/`
-- **공용 관리 구역 (팀장 승인 필수)**: `AGENTS.md`, `docs/`, `ros2_src/common_interfaces/`
+- **Part 2 (주행 & 총괄 상태머신)**: `src/part2_nav_coordinator/`
+- **Part 3 (카메라 비전 인지)**: `src/part3_perception/`
+- **Part 4 (로봇팔 파지 & 트레이 하차)**: `src/part4_manipulation/`
+- **공용 관리 구역 (팀장 승인 필수)**: `AGENTS.md`, `docs/`, `src/common_interfaces/`
 
 > **중요 행동 지침**: 파트 담당자와 작업 중 다른 파트의 폴더나 공용 인터페이스(`docs/04_ICD_TEMPLATE.md`, `common_interfaces`)를 바꿔야 할 상황이 생기면 **절대 임의로 수정하지 마세요.** 대신 사용자에게 *"이 변경은 다른 팀원과 연결된 공용 약속이므로 팀장님께 먼저 공유·합의해야 합니다"*라고 안내하고 전달할 요약 문구를 작성해 주세요.
 
@@ -43,10 +43,10 @@
 2. **단위(Unit) 통일**:
    - 모든 거리/좌표는 **미터(`m`)**, 회전/관절 제어 기본 단위는 **라디안(`rad`)**을 사용합니다. 부득이하게 도(`degree`) 단위를 변수로 쓸 때는 반드시 변수명 끝에 `_deg`를 붙이세요 (예: `home_pose_deg`).
 3. **ROS 2 빌드 위치 고정 (`colcon build` 실수 방지)**:
-   - 하위 폴더(`ros2_src/` 내부 등)에서 `colcon build`를 실행하면 폴더마다 `build/`, `install/`, `log/`가 생겨 워크스페이스가 꼬입니다.
+   - 하위 폴더(`src/` 내부 등)에서 `colcon build`를 실행하면 폴더마다 `build/`, `install/`, `log/`가 생겨 워크스페이스가 꼬입니다.
    - 빌드 명령을 안내하거나 실행할 때는 **반드시 저장소 최상위 루트(`echo_trash/`)**에서 실행하세요:
      ```bash
-     colcon build --base-paths ros2_src --symlink-install
+     colcon build --symlink-install
      source install/setup.bash
      ```
 4. **단독(Mock) 테스트 기본 제공**:
@@ -83,7 +83,7 @@
 
 1. **현장(팀 작업) 물리 구성**:
    - **Isaac Sim 전담 노트북 2대 (MSI, RTX 5080 12GB / 64GB RAM / 1TB)**: 스위치 유선 IP `10.10.0.1`, `10.10.0.2` — Isaac Sim 월드/물리 구동 및 OmniGraph 센서·구동 브리지 전담
-   - **개인 개발 노트북 2대+**: 스위치 유선 IP `10.10.0.3`, `10.10.0.4` (추후 추가 가능) — 외부 ROS 2 패키지(`ros2_src/`) 실행, SSH 및 VS Code Isaac Sim 익스텐션을 통한 원격 제어/스크립트 전송
+   - **개인 개발 노트북 2대+**: 스위치 유선 IP `10.10.0.3`, `10.10.0.4` (추후 추가 가능) — 외부 ROS 2 패키지(`src/`) 실행, SSH 및 VS Code Isaac Sim 익스텐션을 통한 원격 제어/스크립트 전송
    - **듀얼 네트워크(유선 스위치 + Wi-Fi 동시 사용) 주의**: 모든 PC가 ROS 2 통신용 유선 스위치(`10.10.0.0/24`)와 인터넷용 Wi-Fi를 동시에 켭니다. 토픽이 보이지 않거나 카메라(`/rgb`, `/depth`) 데이터가 끊길 때는 **가장 먼저 양쪽 PC의 `ROS_DOMAIN_ID` 일치 여부와 `source scripts/ros_net_env.sh` 적용 여부(FastDDS가 Wi-Fi 대신 유선 IP만 쓰도록 고정했는지)**를 확인하세요.
    - **유연한 `ROS_DOMAIN_ID` 운용**: 단위 개발 시에는 `(MSI #1 + 개인PC #1)` / `(MSI #2 + 개인PC #2)`로 `ROS_DOMAIN_ID`를 분리해 간섭을 막고, 통합 테스트 시에는 동일한 ID로 통일해 합칩니다.
 2. **집(리드 재택 작업) 구성**:

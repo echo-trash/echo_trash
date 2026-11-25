@@ -26,19 +26,19 @@
 - [ ] P1-4: `assets/props/trashbag_2k.gltf` USD 변환 및 물리/파지 보조 세팅
 - [ ] P1-5: OmniGraph(주행/카메라/관절 토픽) 및 트레이 센서·스폰/디스폰 보조 노드 작성
 
-### Part 2. 주행 & 총괄 상태머신 (`ros2_src/part2_nav_coordinator/`)
+### Part 2. 주행 & 총괄 상태머신 (`src/part2_nav_coordinator/`)
 - [ ] P2-1: 복도 2D 맵 생성(SLAM) 및 Nav2 파라미터 튜닝 (좁은 복도 장애물 회피)
 - [ ] P2-2: 호수 번호 ↔ `(Pre-Stop 좌표, 안전 대기 좌표, 현관 중심 좌표)` 매핑 테이블 작성
 - [ ] P2-3: 동적 호출 작업 큐(즉시 출동 + 중간 호출 병합 + 적재량 카운트/만차 체크) 구현
 - [ ] P2-4: 메인 상태머신(Coordinator) 노드 구현 (`SCAN` 요청 → `APPROACH` → `PICK` 요청 / `ALERT & WAIT` → `UNLOAD`)
 
-### Part 3. 비전 인지 (`ros2_src/part3_perception/`)
+### Part 3. 비전 인지 (`src/part3_perception/`)
 - [ ] P3-1: 카메라 `/rgb`, `/depth`, `/camera_info` 구독 노드 구현
 - [ ] P3-2: 쓰레기봉투 감지 및 비수거 물품(택배 상자 등) 배제 로직 구현
 - [ ] P3-3: 픽셀 좌표 + Depth 거리값을 카메라 3D 좌표 → 로봇 기준 좌표 `(x, y, z)`로 변환 및 호수 가상 반경(`1.2m`) 필터링
 - [ ] P3-4: 스캔 요청 수신 시 `감지 여부(bool) + 3D 좌표` 응답 인터페이스 연결
 
-### Part 4. 매니퓰레이션 (`ros2_src/part4_manipulation/`)
+### Part 4. 매니퓰레이션 (`src/part4_manipulation/`)
 - [ ] P4-1: 로봇팔 안전 주행 자세(`HOME/TUCK`) 및 그리퍼 열기/닫기 제어 구현
 - [ ] P4-2: 로봇 기준 목표 3D 좌표 수신 시 역기구학(`Lula` 등) 기반 접근 → 파지 → 들어올리기 구현
 - [ ] P4-3: 본체 후방 다중 적재 트레이 상단 이동 및 적재 놓기 시퀀스 구현 (재시도 포함)

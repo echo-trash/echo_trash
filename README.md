@@ -20,7 +20,7 @@ echo_trash/
 │   └── ros_net_env.sh               # 유선 IP 자동 고정(FastDDS) + ROS_DOMAIN_ID 설정 스크립트
 ├── assets/                          # [Part 1 담당] 로봇/복도/장애물/쓰레기봉투 3D 에셋
 ├── isaac_sim/                       # [Part 1 담당] Isaac Sim 월드 실행 및 센서/스폰 브리지
-└── ros2_src/                        # ROS 2 패키지 소스 (colcon build 대상)
+└── src/                             # ROS 2 패키지 소스 (colcon build 대상)
     ├── common_interfaces/           # [공용 - 팀장 관리] 커스텀 메시지/서비스 정의
     ├── part2_nav_coordinator/       # [Part 2 담당] 복도 주행(Nav2) 및 전체 시나리오 제어
     ├── part3_perception/            # [Part 3 담당] 카메라 쓰레기봉투 인식 및 3D 좌표 계산
