@@ -2,6 +2,8 @@
 
 본 문서는 `01_BR_DRAFT.md`의 기능 요구사항을 소프트웨어/하드웨어 모듈이 구현해야 할 정량적 조건과 상태 전이로 정의합니다.
 
+> **로봇 구성 확정**: 본 시스템은 **팔+주행 로봇(`Arm AMR`)**과 **트레이+주행 로봇(`Tray AMR`)** 2대 분리 협업 구조로 운용합니다.
+
 ---
 
 ## 1. 전체 시나리오 상태 흐름도 (Main FSM)
@@ -9,26 +11,26 @@
 ```mermaid
 flowchart TD
     IDLE["대기소 대기 (IDLE)"] --> CALL["호출 수신 (운행 중 추가 호출은 작업 큐에 동적 병합)"]
-    CALL --> NAV["목표 세대 1.4m 전방(Pre-Stop) 자율주행"]
-    NAV --> SCAN["정지 후 현관 좌/우 가상 구역 스캔 (택배/장애물 구분)"]
+    CALL --> NAV["목표 세대 1.4m 전방(Pre-Stop) 2대 동행 자율주행"]
+    NAV --> SCAN["정지 후 Arm AMR 현관 좌/우 가상 구역 스캔 (택배/장애물 구분)"]
     SCAN --> DETECT{"쓰레기봉투 감지?"}
-    DETECT -- "예 (비대면 모드)" --> APPROACH["봉투 앞 0.55m 정밀 접근 정차"]
-    APPROACH --> PICK["로봇팔 파지 및 트레이 적재 시도 (최대 1회 재시도)"]
-    PICK --> PICK_OK{"트레이 적재 센서 감지?"}
-    PICK_OK -- "실패 (미파지/낙하)" --> FOLD["로봇팔 안전 자세 복귀"]
+    DETECT -- "예 (비대면 모드)" --> APPROACH["Arm AMR 봉투 앞 0.55m 정밀 접근 / Tray AMR 적재 위치 정렬"]
+    APPROACH --> PICK["Arm AMR 로봇팔 파지 → Tray AMR 트레이 적재 (최대 1회 재시도)"]
+    PICK --> PICK_OK{"Tray AMR 트레이 적재 센서 감지?"}
+    PICK_OK -- "실패 (미파지/낙하)" --> FOLD["Arm AMR 로봇팔 안전 자세 복귀"]
     FOLD --> SAFE_POS["현관문 열림 반경(0.9m) 밖 안전 위치로 후퇴/정차"]
     DETECT -- "아니오 (대면 모드)" --> SAFE_POS
     SAFE_POS --> ALERT["도착/직접 투입 요청 알림 발행 및 대기"]
-    ALERT --> SENSOR{"트레이 센서 감지 (또는 스폰/CLI)?"}
+    ALERT --> SENSOR{"Tray AMR 트레이 센서 감지 (또는 스폰/CLI)?"}
     SENSOR -- "투입 감지 (적재량 +1)" --> CAP_CHK{"트레이 만차 여부?"}
     PICK_OK -- "성공 (적재량 +1)" --> CAP_CHK
-    CAP_CHK -- "만차 (Full)" --> DUMP_NAV["단층 집하 구역으로 주행"]
+    CAP_CHK -- "만차 (Full)" --> DUMP_NAV["Tray AMR 단층 집하 구역으로 주행"]
     CAP_CHK -- "여유 있음" --> QUEUE_CHK{"작업 큐에 잔여 호출 존재?"}
     SENSOR -- "타임아웃 (부재중/미투입)" --> QUEUE_CHK
     QUEUE_CHK -- "예 (다음 호수 이동)" --> NAV
     QUEUE_CHK -- "아니오 & 적재량 > 0" --> DUMP_NAV
     QUEUE_CHK -- "아니오 & 적재량 == 0" --> RETURN["대기소 복귀"]
-    DUMP_NAV --> UNLOAD["최종 배출 (1차: 디스폰 처리 / 2차: 트레이 틸팅 투하)"]
+    DUMP_NAV --> UNLOAD["Tray AMR 최종 배출 (1차: 디스폰 / 2차: 트레이 틸팅 투하)"]
     UNLOAD --> AFTER_CHK{"배출 중 쌓인 잔여 호출 존재?"}
     AFTER_CHK -- "예" --> NAV
     AFTER_CHK -- "아니오" --> RETURN
