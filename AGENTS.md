@@ -61,10 +61,11 @@
 1. **`main` 브랜치 직접 작업 금지**: 현재 브랜치가 `main`이면 작업 전에 반드시 `feat/part<번호>-<작업명>` 브랜치를 만들어 전환하세요.
 2. **선택적 스테이징**: `git add .` 또는 `git add -A`를 쓰지 마세요. `git status`를 먼저 확인한 뒤 **실제 작업한 파일 경로만 지정해 `git add`** 하세요 (`build/`, `install/`, `log/`, 임시 백업 파일 유입 차단).
 3. **파괴적 명령 금지**: `git push --force`, `git reset --hard`, `git clean -fd`는 절대 실행하지 마세요. 병합 충돌(Merge Conflict)이 발생하면 임의로 덮어쓰지 말고 사용자에게 상황을 쉽게 설명한 뒤 팀장과 함께 해결하도록 안내하세요.
-4. **공용 변경사항 자동 감지 및 저토큰(Low-Token) 동기화**:
-   - 저장소의 `.agents/hooks.json`(`check_main_sync.py`)이 쿨다운 기반으로 백그라운드에서 `origin/main` 업데이트를 검사하며, **변경이 없을 때는 토큰을 전혀 소모하지 않고**, 미반영 커밋이 있을 때만 대화당 1회 `[TEAM_SYNC_NOTICE]` 시스템 메시지를 주입합니다.
-   - `[TEAM_SYNC_NOTICE]`가 전달되면 답변 첫머리에 **새 커밋 요약과 변경된 공용 파일(`AGENTS.md`, `docs/`, `src/common_interfaces/`, `scripts/`)을 2~3줄로 먼저 보고**하고, 현재 브랜치에 최신 `main`을 병합(`git pull origin main` 또는 `git merge origin/main`)할지 안내하세요.
-   - **토큰 절약 원칙**: 매 턴 수동으로 `git fetch`를 반복 호출하거나 `docs/` 전체를 다시 읽지 마세요. 훅이 동작하지 않는 환경에서는 **새 작업 시작 시 또는 Push/PR 직전에만 1회** `python3 .agents/hooks/check_main_sync.py --cli`를 실행하고, 변경 내용 확인 시에도 `git diff HEAD..origin/main -- <관련_파일>`만 선택적으로 조회하세요.
+4. **명확한 커밋 메시지 및 가벼운 팀 동기화**:
+   - **커밋 메시지 작성 규칙**: 팀원이 `fetch`/`pull` 로그 제목만 보고도 변경 내용을 바로 파악할 수 있게 구체적으로 적으세요. 특히 **공용 문서(`docs/`)나 노션(Notion) 페이지를 함께 업데이트한 경우 반드시 커밋 메시지에 명시**하세요.
+     - *예시(공용)*: `docs: 2대 분리형 로봇 확정 (01~04 문서 및 노션 킥오프·SR 업데이트)`
+     - *예시(파트)*: `[Part4] M0609 수직 접근 및 RG2 파지 시퀀스 추가`
+   - **원격 변경 알림 (1시간 간격 또는 `fetch`/`pull` 시)**: `.agents/hooks.json`(`check_main_sync.py`)이 1시간 간격(또는 사용자가 직접 `fetch`/`pull`한 상태 기준)으로 미반영 원격 커밋이 있을 때만 커밋 목록을 1회 전달합니다. 알림이 오면 커밋 메시지를 보고 **새 변경 사항이나 확인해 볼 문서(`docs/`)·노션 페이지를 가볍게 안내**하세요 (매 턴 수동 `fetch`나 전체 문서 재열람 금지).
 
 ---
 
