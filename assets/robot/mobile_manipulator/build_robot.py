@@ -1,0 +1,682 @@
+"""Echo Trash 모바일 매니퓰레이터 USD 생성 스크립트.
+
+    isaac_python assets/robot/mobile_manipulator/build_robot.py            # headless 로 생성
+    isaac_python assets/robot/mobile_manipulator/build_robot.py --stand-height 0.40
+
+결과: assets/robot/mobile_manipulator/mobile_manipulator.usd (+ build_report.json)
+
+조립 방식 (원본 파일은 수정하지 않고 '참조 + override' 만 사용):
+  /mobile_manipulator                 ← Ranger Mini USD 참조 (바퀴 관절·드라이브, 조향 ScriptNode, odom 그래프 유지)
+     base_link                        ← Articulation Root (원본은 루트 Xform 에 있던 것을 이동, 아래 1절 주석 참조)
+     base_link/lidar_link/lidar       ← RTX LiDAR (RPLIDAR S2E), 차체 링크에 부착
+     base_link/camera_link            ← 전방 RGB-D 카메라 (ICD /camera/...)
+     arm_mount_link                   ← 받침대 (별도 강체, Fixed Joint 로 base_link 에 용접)
+        arm_base_link                 ← 로봇팔 장착 기준 프레임 (TF)
+     m0609_rg2                        ← M0609+RG2+D455 USD 참조 (World 고정 root_joint 비활성화)
+     joints/arm_mount_joint           ← base_link ↔ arm_mount_link (Fixed)
+     joints/arm_base_joint            ← arm_mount_link ↔ m0609_rg2/base_link (Fixed)
+     ROS_Sensors (OmniGraph)          ← LiDAR / 카메라 / TF / joint_states / clock 발행
+  → 바퀴 + 받침대 + 팔이 '하나의 Articulation' 이 되어 차체가 움직이면 팔 전체가 함께 움직인다.
+"""
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mm_config as C  # noqa: E402
+
+parser = argparse.ArgumentParser(description="Build mobile_manipulator.usd")
+parser.add_argument("--stand-height", type=float, default=None, help="받침대 높이 (m)")
+parser.add_argument("--plate-size", type=float, nargs=2, default=None, help="상판 크기 x y (m)")
+parser.add_argument("--pillar-section", type=float, nargs=2, default=None, help="기둥 단면 x y (m)")
+parser.add_argument("--output", type=str, default=str(C.OUTPUT_USD))
+args, _ = parser.parse_known_args()
+if args.stand_height is not None:
+    C.STAND.height = args.stand_height
+if args.plate_size is not None:
+    C.STAND.plate_size_xy = tuple(args.plate_size)
+if args.pillar_section is not None:
+    C.STAND.pillar_section = tuple(args.pillar_section)
+
+from isaacsim import SimulationApp  # noqa: E402
+
+simulation_app = SimulationApp({"headless": True})
+
+from isaacsim.core.utils.extensions import enable_extension  # noqa: E402
+
+for ext in ("isaacsim.ros2.bridge", "isaacsim.sensors.rtx", "isaacsim.core.nodes", "omni.graph.scriptnode"):
+    enable_extension(ext)
+simulation_app.update()
+
+import numpy as np  # noqa: E402
+import omni.graph.core as og  # noqa: E402
+import omni.kit.commands  # noqa: E402
+import omni.usd  # noqa: E402
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics  # noqa: E402
+
+OUT = Path(args.output).resolve()
+ROOT = f"/{C.ROBOT_ROOT_NAME}"
+BASE = f"{ROOT}/{C.BASE_LINK}"
+MOUNT = f"{ROOT}/{C.FRAME_ARM_MOUNT}"
+ARM_ROOT = f"{ROOT}/{C.ARM.prim_name}"
+JOINTS = f"{ROOT}/joints"
+GRAPH = f"{ROOT}/ROS_Sensors"
+report = {"warnings": []}
+
+
+def warn(msg):
+    print("[WARN]", msg)
+    report["warnings"].append(msg)
+
+
+def quat_from_rows(x_img, y_img, z_img) -> Gf.Quatd:
+    """자식 프레임의 x/y/z 축이 부모 프레임에서 향하는 방향(행) → 쿼터니언"""
+    m = Gf.Matrix3d(*x_img, *y_img, *z_img)
+    return m.ExtractRotation().GetQuat()
+
+
+def set_pose(prim, t, q=Gf.Quatd(1, 0, 0, 0)):
+    """translate + orient 만 작성 (scale 은 건드리지 않음)"""
+    xf = UsdGeom.Xformable(prim)
+    xf.ClearXformOpOrder()
+    xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*t))
+    xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(q))
+
+
+def add_box(stage, path, center, size, color, collision=True):
+    """크기 1 Cube + scale 로 박스 생성 (새로 만드는 받침대 형상에만 scale 사용)"""
+    cube = UsdGeom.Cube.Define(stage, path)
+    cube.CreateSizeAttr(1.0)
+    xf = UsdGeom.Xformable(cube)
+    xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*center))
+    xf.AddScaleOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*size))
+    cube.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+    if collision:
+        UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    return cube
+
+
+def world_aabb(stage, path, purposes=("default", "guide")):
+    """월드 AABB. Cube/Cylinder 는 authored extent 가 틀린 경우가 있어(Ranger 충돌 박스) 크기 속성으로 직접 계산"""
+    pts = []
+    for p in Usd.PrimRange(stage.GetPrimAtPath(path), Usd.TraverseInstanceProxies()):
+        if p.IsA(UsdGeom.Cube):
+            e = UsdGeom.Cube(p).GetSizeAttr().Get() / 2.0
+            lo, hi = (-e, -e, -e), (e, e, e)
+        elif p.IsA(UsdGeom.Cylinder):
+            c = UsdGeom.Cylinder(p)
+            r, hh = c.GetRadiusAttr().Get(), c.GetHeightAttr().Get() / 2.0
+            ax = c.GetAxisAttr().Get()
+            lo = [-r, -r, -r]; hi = [r, r, r]
+            k = "XYZ".index(ax); lo[k], hi[k] = -hh, hh
+        elif p.IsA(UsdGeom.Mesh):
+            P = np.array(UsdGeom.Mesh(p).GetPointsAttr().Get() or [], dtype=float)
+            if len(P) == 0:
+                continue
+            M = np.array(UsdGeom.Xformable(p).ComputeLocalToWorldTransform(0), dtype=float)
+            pts.append((np.c_[P, np.ones(len(P))] @ M)[:, :3])
+            continue
+        else:
+            continue
+        M = np.array(UsdGeom.Xformable(p).ComputeLocalToWorldTransform(0), dtype=float)
+        corners = np.array([[x, y, z, 1.0] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        pts.append((corners @ M)[:, :3])
+    if not pts:
+        return np.full(3, np.inf), np.full(3, -np.inf)
+    P = np.vstack(pts)
+    return P.min(0), P.max(0)
+
+
+def aabb_overlap(a, b, tol=1e-4):
+    lo = np.maximum(a[0], b[0])
+    hi = np.minimum(a[1], b[1])
+    d = hi - lo
+    return bool(np.all(d > tol)), d
+
+
+# ---------------------------------------------------------------------------
+# 0. 새 Stage 를 출력 경로에 먼저 저장 → 이후 상대경로 참조가 이 파일 기준으로 해석된다
+# ---------------------------------------------------------------------------
+ctx = omni.usd.get_context()
+ctx.new_stage()
+simulation_app.update()
+stage = ctx.get_stage()
+UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+ctx.save_as_stage(str(OUT))
+simulation_app.update()
+stage = ctx.get_stage()
+
+# ---------------------------------------------------------------------------
+# 1. 모바일 베이스: Ranger Mini 참조 (루트 prim 자체가 참조 → 원본 Articulation Root / 그래프 유지)
+# ---------------------------------------------------------------------------
+root = stage.DefinePrim(ROOT, "Xform")
+root.GetReferences().AddReference(C.BASE_USD_REL)
+for vset, sel in C.BASE_VARIANTS.items():
+    root.GetVariantSets().GetVariantSet(vset).SetVariantSelection(sel)
+stage.SetDefaultPrim(root)
+simulation_app.update()
+if not root.HasAPI(UsdPhysics.ArticulationRootAPI):
+    raise RuntimeError("Ranger Mini 참조 후 ArticulationRootAPI 가 루트에 없습니다")
+# [중요] Articulation Root 를 루트 Xform → base_link 강체로 이동.
+#  원본처럼 강체가 아닌 Xform 에 Root 가 있으면 PhysX 가 '트리 중심 링크'를 root link 로 고른다.
+#  팔을 붙이면 그게 팔 link_3 가 되어, 초기 자세 설정 시 로봇 전체가 뒤집힌 채 생성됨 (실측 확인).
+#  base_link 에 Root 를 두면 root link = 차체 → 차체 기준 floating base 가 된다.
+art_attrs = {a.GetName(): a.Get() for a in root.GetAttributes() if a.GetName().startswith("physxArticulation:")}
+root.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+root.RemoveAPI(PhysxSchema.PhysxArticulationAPI)
+base_prim = stage.GetPrimAtPath(BASE)
+UsdPhysics.ArticulationRootAPI.Apply(base_prim)
+PhysxSchema.PhysxArticulationAPI.Apply(base_prim)
+for name, val in art_attrs.items():
+    if val is not None and base_prim.GetAttribute(name):
+        base_prim.GetAttribute(name).Set(val)
+# 병합 Articulation 의 solver 반복 횟수: 원본 팔(64/4)과 Ranger(32/1) 중 큰 값 (팔 파지 안정성 유지)
+# self-collision 은 두 원본 모두 False → 그대로 유지 (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 켜면 폭주)
+base_prim.GetAttribute("physxArticulation:enabledSelfCollisions").Set(False)
+base_prim.GetAttribute("physxArticulation:solverPositionIterationCount").Set(64)
+base_prim.GetAttribute("physxArticulation:solverVelocityIterationCount").Set(4)
+# 기존 조향 컨트롤러 노드는 그대로 두고 대상 prim 만 새 Articulation Root(base_link) 로 지정
+for n in ("articulation_controller", "articulation_controller_01"):
+    rel = stage.GetPrimAtPath(f"{ROOT}/steering_wheel_controller/{n}").GetRelationship("inputs:targetPrim")
+    rel.SetTargets([Sdf.Path(BASE)])
+
+# 1-1. 기존 ROS 그래프는 노드 구성은 그대로 두고 이름(namespace)만 override
+def set_attr(path, name, value):
+    prim = stage.GetPrimAtPath(path)
+    if not prim.IsValid():
+        warn(f"prim 없음: {path}")
+        return
+    attr = prim.GetAttribute(name)
+    if not attr:
+        warn(f"속성 없음: {path}.{name}")
+        return
+    attr.Set(value)
+
+
+set_attr(f"{ROOT}/steering_wheel_controller/ros2_subscribe_twist", "inputs:nodeNamespace", C.ROS_NAMESPACE)
+set_attr(f"{ROOT}/steering_wheel_controller/ros2_subscribe_twist", "inputs:topicName", C.TOPIC_CMD_VEL)
+set_attr(f"{ROOT}/ROS_Odometry/PublisherOdometry", "inputs:nodeNamespace", C.ROS_NAMESPACE)
+set_attr(f"{ROOT}/ROS_Odometry/PublisherOdometry", "inputs:topicName", C.TOPIC_ODOM)
+set_attr(f"{ROOT}/ROS_Odometry/PublisherOdometry", "inputs:odomFrameId", C.FRAME_ODOM)
+set_attr(f"{ROOT}/ROS_Odometry/PublisherOdometry", "inputs:chassisFrameId", C.FRAME_BASE)
+set_attr(f"{ROOT}/ROS_Odometry/TFOdom2Robot", "inputs:parentFrameId", C.FRAME_ODOM)
+set_attr(f"{ROOT}/ROS_Odometry/TFOdom2Robot", "inputs:childFrameId", C.FRAME_BASE)
+if not C.PUBLISH_WORLD_TO_ODOM:
+    # world→odom 을 내보내면 SLAM/AMCL 의 map→odom 과 odom 의 부모가 둘이 되어 TF 트리가 깨진다
+    # (prim 비활성화만으로는 OmniGraph 가 초기 몇 프레임 실행해 world→odom 이 새어 나옴 → 실행 입력 연결을 끊는다)
+    stage.GetPrimAtPath(f"{ROOT}/ROS_Odometry/TFWorld2Odom").GetAttribute("inputs:execIn").SetConnections([])
+
+# 1-2. 원본 조향 그래프에 안전 노드 2개를 '추가' (원본 노드는 그대로, 속도 입력 배선만 안전 노드 출력으로 바꿈)
+#      ros2_subscribe_twist → break_3_vector(원본) → [cmd_watchdog] → script_node(원본 4륜 조향) / [wheel_brake]
+SWC = f"{ROOT}/steering_wheel_controller"
+
+
+def add_graph_node(name, node_type, inputs=(), outputs=(), exec_in=None, graph=None):
+    """OmniGraph 노드 prim 을 USD 로 직접 정의. inputs: (이름, 타입, 값, 연결원) 목록"""
+    node = stage.DefinePrim(f"{graph or SWC}/{name}", "OmniGraphNode")
+    node.CreateAttribute("node:type", Sdf.ValueTypeNames.Token).Set(node_type)
+    node.CreateAttribute("node:typeVersion", Sdf.ValueTypeNames.Int).Set(2)
+    if exec_in:
+        a = node.CreateAttribute("inputs:execIn", Sdf.ValueTypeNames.UInt, custom=True)
+        a.SetCustomDataByKey("isExecution", True)
+        a.SetConnections([Sdf.Path(exec_in)])
+    for in_name, vtype, value, src in inputs:
+        a = node.CreateAttribute(f"inputs:{in_name}", vtype, custom=True)
+        if value is not None:
+            a.Set(value)
+        if src:
+            a.SetConnections([Sdf.Path(src)])
+    out = node.CreateAttribute("outputs:execOut", Sdf.ValueTypeNames.UInt, custom=True)
+    out.SetCustomDataByKey("isExecution", True)
+    for out_name, vtype in outputs:
+        node.CreateAttribute(f"outputs:{out_name}", vtype, custom=True)
+    return node
+
+
+def script_inputs(script_file):
+    # 스크립트 본문을 USD 안에 넣는다 (파일 경로 참조가 아니라서 다른 PC 에서도 그대로 동작)
+    return [("script", Sdf.ValueTypeNames.String, (C.ASSET_DIR / script_file).read_text(encoding="utf-8"), None),
+            ("usePath", Sdf.ValueTypeNames.Bool, False, None)]
+
+
+D = Sdf.ValueTypeNames.Double
+TICK = f"{SWC}/OnPlaybackTick.outputs:tick"
+DT = f"{SWC}/OnPlaybackTick.outputs:deltaSeconds"
+cmd_src = {"x": f"{SWC}/break_3_vector_01.outputs:x", "y": f"{SWC}/break_3_vector_01.outputs:y",
+           "z": f"{SWC}/break_3_vector.outputs:z"}
+
+if C.CMD_VEL_TIMEOUT_ENABLED:
+    # 수신 노드는 메시지를 받을 때만 execOut 을 내보낸다 → Counter 로 세면 '새 메시지 도착'을 알 수 있다
+    add_graph_node("cmd_msg_counter", "omni.graph.action.Counter", outputs=[("count", Sdf.ValueTypeNames.Int)],
+                   exec_in=f"{SWC}/ros2_subscribe_twist.outputs:execOut")
+    add_graph_node("cmd_watchdog", "omni.graph.scriptnode.ScriptNode", exec_in=TICK, inputs=[
+        ("deltaSeconds", D, None, DT),
+        ("Linear_X", D, None, cmd_src["x"]), ("Linear_Y", D, None, cmd_src["y"]), ("Angular_Z", D, None, cmd_src["z"]),
+        ("msgCount", Sdf.ValueTypeNames.Int, None, f"{SWC}/cmd_msg_counter.outputs:count"),
+        ("timeout", D, C.CMD_VEL_TIMEOUT_S, None),
+    ] + script_inputs("cmd_watchdog_script.py"),
+        outputs=[("Linear_X", D), ("Linear_Y", D), ("Angular_Z", D), ("timedOut", Sdf.ValueTypeNames.Bool)])
+    cmd_src = {"x": f"{SWC}/cmd_watchdog.outputs:Linear_X", "y": f"{SWC}/cmd_watchdog.outputs:Linear_Y",
+               "z": f"{SWC}/cmd_watchdog.outputs:Angular_Z"}
+    # 원본 4륜 조향 노드의 속도 입력 3개만 안전 처리된 값으로 다시 연결 (노드 자체·스크립트는 그대로)
+    orig = stage.GetPrimAtPath(f"{SWC}/script_node")
+    for attr, key in (("Desired_Linear_Velocity_X", "x"), ("Desired_Linear_Velocity_Y", "y"),
+                      ("Desired_Angular_Velocity", "z")):
+        orig.GetAttribute(f"inputs:{attr}").SetConnections([Sdf.Path(cmd_src[key])])
+    report["cmd_vel_timeout_s"] = C.CMD_VEL_TIMEOUT_S
+
+if C.WHEEL_BRAKE_ENABLED:
+    # cmd_vel 이 0 으로 유지되면 바퀴를 현재 각도에 고정 — 실행 중에만 적용, USD Drive 값은 불변
+    add_graph_node("wheel_brake", "omni.graph.scriptnode.ScriptNode", exec_in=TICK, inputs=[
+        ("deltaSeconds", D, None, DT),
+        ("Desired_Linear_Velocity_X", D, None, cmd_src["x"]), ("Desired_Linear_Velocity_Y", D, None, cmd_src["y"]),
+        ("Desired_Angular_Velocity", D, None, cmd_src["z"]),
+        ("holdTime", D, C.WHEEL_BRAKE_HOLD_S, None), ("brakeStiffness", D, C.WHEEL_BRAKE_STIFFNESS, None),
+        ("cmdEps", D, C.WHEEL_BRAKE_CMD_EPS, None),
+    ] + script_inputs("wheel_brake_script.py"), outputs=[("brakeEngaged", Sdf.ValueTypeNames.Bool)])
+    report["wheel_brake"] = {"hold_s": C.WHEEL_BRAKE_HOLD_S, "stiffness": C.WHEEL_BRAKE_STIFFNESS}
+
+# ---------------------------------------------------------------------------
+# 2. 받침대 arm_mount_link: 별도 강체 + base_link 에 Fixed Joint
+#    (base_link 는 질량 42kg 이 명시돼 있어 자식 형상의 질량이 무시되므로 별도 링크로 만든다)
+# ---------------------------------------------------------------------------
+S = C.STAND
+sx, sy = S.plate_size_xy
+px, py = S.pillar_section
+ph = S.pillar_height
+mount_origin = (S.center_xy[0], S.center_xy[1], C.DECK_TOP_Z)     # base_link 기준
+mount = stage.DefinePrim(MOUNT, "Xform")
+set_pose(mount, mount_origin)
+UsdPhysics.RigidBodyAPI.Apply(mount)
+gray = (0.55, 0.56, 0.58)
+geo = f"{MOUNT}/geometry"
+stage.DefinePrim(geo, "Xform")
+add_box(stage, f"{geo}/top_plate", (0, 0, S.height - S.plate_thickness / 2), (sx, sy, S.plate_thickness), gray)
+pillar_xy = [(sgx * (sx / 2 - px / 2), sgy * (sy / 2 - py / 2)) for sgx in (1, -1) for sgy in (1, -1)]
+for i, (x, y) in enumerate(pillar_xy):
+    add_box(stage, f"{geo}/pillar_{i}", (x, y, ph / 2), (px, py, ph), gray)
+
+# 질량/관성 (박스 근사, 평행축 정리)
+m_plate = S.plate_density * sx * sy * S.plate_thickness
+m_pillar = S.pillar_linear_mass * ph
+parts = [(m_plate, np.array([0, 0, S.height - S.plate_thickness / 2]), np.array([sx, sy, S.plate_thickness]))]
+parts += [(m_pillar, np.array([x, y, ph / 2]), np.array([px, py, ph])) for x, y in pillar_xy]
+m_tot = sum(p[0] for p in parts)
+com = sum(p[0] * p[1] for p in parts) / m_tot
+inertia = np.zeros(3)
+for m, c, d in parts:
+    ib = m / 12.0 * np.array([d[1] ** 2 + d[2] ** 2, d[0] ** 2 + d[2] ** 2, d[0] ** 2 + d[1] ** 2])
+    r = c - com
+    inertia += ib + m * np.array([r[1] ** 2 + r[2] ** 2, r[0] ** 2 + r[2] ** 2, r[0] ** 2 + r[1] ** 2])
+mass_api = UsdPhysics.MassAPI.Apply(mount)
+mass_api.CreateMassAttr(float(m_tot))
+mass_api.CreateCenterOfMassAttr(Gf.Vec3f(*com.tolist()))
+mass_api.CreateDiagonalInertiaAttr(Gf.Vec3f(*inertia.tolist()))
+report["stand"] = {"mass_kg": round(m_tot, 3), "com_in_mount": np.round(com, 4).tolist(),
+                   "diag_inertia": np.round(inertia, 5).tolist(), "height": S.height,
+                   "plate": [sx, sy, S.plate_thickness], "pillar": [px, py, ph],
+                   "center_xy_in_base": list(S.center_xy), "top_z_in_base": S.top_z}
+
+# 팔 장착 기준 프레임 (TF: arm_base_link)
+arm_base_frame = stage.DefinePrim(f"{MOUNT}/{C.FRAME_ARM_BASE}", "Xform")
+set_pose(arm_base_frame, (0, 0, S.height), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
+
+# ---------------------------------------------------------------------------
+# 3. 로봇팔 참조 + World 고정 관절 해제 + 받침대에 Fixed Joint
+# ---------------------------------------------------------------------------
+arm = stage.DefinePrim(ARM_ROOT, "Xform")
+arm.GetReferences().AddReference(C.ARM.usd_rel)
+simulation_app.update()
+arm_q = Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat())
+arm_t = (S.center_xy[0], S.center_xy[1], S.top_z)
+# 원본 scale 값 보존 (Scale 변경 금지)
+orig_scale = None
+for op in UsdGeom.Xformable(arm).GetOrderedXformOps():
+    if op.GetOpType() == UsdGeom.XformOp.TypeScale:
+        orig_scale = op.Get()
+xf = UsdGeom.Xformable(arm)
+xf.ClearXformOpOrder()
+xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*arm_t))
+xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(arm_q)
+if orig_scale is not None:
+    xf.AddScaleOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(orig_scale))
+report["arm_original_scale"] = list(orig_scale) if orig_scale is not None else None
+
+wf = stage.GetPrimAtPath(f"{ARM_ROOT}/{C.ARM.world_fixed_joint}")
+if wf.IsValid():
+    wf.SetActive(False)   # World 고정 + 팔 전용 ArticulationRoot 를 함께 비활성화
+else:
+    warn(f"World 고정 관절 {C.ARM.world_fixed_joint} 를 찾지 못함")
+
+arm_base = f"{ARM_ROOT}/{C.ARM.base_link}"
+j1 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_mount_joint")
+j1.CreateBody0Rel().SetTargets([BASE])
+j1.CreateBody1Rel().SetTargets([MOUNT])
+j1.CreateLocalPos0Attr(Gf.Vec3f(*mount_origin))
+j1.CreateLocalRot0Attr(Gf.Quatf(1, 0, 0, 0))
+j1.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0))
+j1.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+j2 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_base_joint")
+j2.CreateBody0Rel().SetTargets([MOUNT])
+j2.CreateBody1Rel().SetTargets([arm_base])
+j2.CreateLocalPos0Attr(Gf.Vec3f(0, 0, S.height))
+j2.CreateLocalRot0Attr(Gf.Quatf(arm_q))
+j2.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0))
+j2.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+
+# IsaacRobotAPI 목록에 새 관절/링크 추가 (Robot Inspector 등 도구용 정보)
+for rel_name, targets in (("isaac:physics:robotJoints", [f"{JOINTS}/arm_mount_joint", f"{JOINTS}/arm_base_joint"]),
+                          ("isaac:physics:robotLinks", [MOUNT])):
+    rel = root.GetRelationship(rel_name)
+    if rel:
+        for t in targets:
+            rel.AddTarget(t)
+
+# ---------------------------------------------------------------------------
+# 4. LiDAR: base_link 자식 (받침대 아래 중앙), RTX RPLIDAR S2E
+# ---------------------------------------------------------------------------
+lidar_link = stage.DefinePrim(f"{BASE}/{C.PRIM_LIDAR}", "Xform")
+set_pose(lidar_link, (S.center_xy[0], S.center_xy[1], C.LIDAR_SCAN_Z))
+# 하우징은 스캔 평면 '아래'에만 (평면을 가리면 모든 빔이 막힘), 충돌체 없음
+housing = UsdGeom.Cylinder.Define(stage, f"{BASE}/{C.PRIM_LIDAR}/housing")
+housing.CreateRadiusAttr(C.LIDAR_HOUSING_RADIUS)
+housing.CreateHeightAttr(C.LIDAR_HOUSING_HEIGHT)
+housing.CreateAxisAttr("Z")
+UsdGeom.Xformable(housing).AddTranslateOp().Set(Gf.Vec3d(0, 0, -0.005 - C.LIDAR_HOUSING_HEIGHT / 2))
+housing.CreateDisplayColorAttr([Gf.Vec3f(0.08, 0.08, 0.09)])
+
+ok, lidar_prim = omni.kit.commands.execute(
+    "IsaacSensorCreateRtxLidar",
+    path=f"{BASE}/{C.PRIM_LIDAR}/rplidar_s2e",
+    parent=None,
+    config=C.LIDAR_CONFIG,
+    translation=Gf.Vec3d(0, 0, 0),
+    orientation=Gf.Quatd(1, 0, 0, 0),
+)
+simulation_app.update()
+lidar_sensor = None
+if lidar_prim is not None:
+    for p in Usd.PrimRange(lidar_prim):
+        if p.GetTypeName() == "OmniLidar":
+            lidar_sensor = p
+            break
+if lidar_sensor is None:
+    raise RuntimeError("OmniLidar prim 생성 실패 (RPLIDAR_S2E config / 에셋 서버 접근 확인)")
+report["lidar_prim"] = str(lidar_sensor.GetPath())
+report["lidar_asset"] = [str(r.assetPath) for r in lidar_prim.GetMetadata("references").GetAddedOrExplicitItems()] \
+    if lidar_prim.HasMetadata("references") else None
+# 센서 prim 이 링크와 같은 자세인지 확인 (LaserScan frame_id = lidar_link 로 쓰기 위해)
+rel_tf = UsdGeom.Xformable(lidar_sensor).ComputeLocalToWorldTransform(0) * \
+    UsdGeom.Xformable(lidar_link).ComputeLocalToWorldTransform(0).GetInverse()
+if not Gf.IsClose(rel_tf, Gf.Matrix4d(1), 1e-6):
+    warn(f"OmniLidar prim 이 lidar_link 와 다른 자세: {rel_tf}")
+near_attr = None
+for a in lidar_sensor.GetAttributes():
+    if a.GetName().lower().endswith("nearrangem"):
+        near_attr = a
+if near_attr is not None:
+    report["lidar_near_range_original"] = near_attr.Get()
+    near_attr.Set(C.LIDAR_MIN_RANGE_M)
+    report["lidar_near_range_attr"] = near_attr.GetName()
+else:
+    warn("LiDAR near range 속성을 찾지 못해 기본값 사용 (기둥 반사가 scan 에 포함될 수 있음)")
+
+# ---------------------------------------------------------------------------
+# 5. 전방 RGB-D 카메라: base_link 자식, 범퍼 앞, 하향 pitch
+# ---------------------------------------------------------------------------
+cam_link = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}", "Xform")
+set_pose(cam_link, C.FRONT_CAM_XYZ, Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 1, 0), C.FRONT_CAM_PITCH_DEG).GetQuat()))
+cam = UsdGeom.Camera.Define(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/front_camera")
+# USD 카메라: -Z 가 시선, +Y 가 위 → 링크(+X 전방, +Z 위)에 맞춘다
+set_pose(cam.GetPrim(), (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, 1), (-1, 0, 0)))
+w, h = C.FRONT_CAM_RESOLUTION
+hap = C.FRONT_CAM_HORIZONTAL_APERTURE_MM
+focal = (hap / 2) / math.tan(math.radians(C.FRONT_CAM_HFOV_DEG) / 2)
+cam.CreateFocalLengthAttr(focal)
+cam.CreateHorizontalApertureAttr(hap)
+cam.CreateVerticalApertureAttr(hap * h / w)
+cam.CreateClippingRangeAttr(Gf.Vec2f(*C.FRONT_CAM_CLIP))
+cam.CreateProjectionAttr("perspective")
+optical = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}", "Xform")
+# ROS optical: +Z 시선, +X 오른쪽, +Y 아래
+set_pose(optical, (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, -1), (1, 0, 0)))
+body = add_box(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/housing", (-0.015, 0, 0), (0.026, 0.124, 0.029),
+               (0.12, 0.12, 0.13), collision=False)
+report["front_camera"] = {"focal_mm": round(focal, 3), "vfov_deg": round(math.degrees(2 * math.atan((hap * h / w / 2) / focal)), 2),
+                          "xyz": list(C.FRONT_CAM_XYZ), "pitch_deg": C.FRONT_CAM_PITCH_DEG}
+
+# ---------------------------------------------------------------------------
+# 6. ROS 2 센서/상태 그래프 (OmniGraph = 시뮬레이터 ↔ ROS 2 배선판)
+# ---------------------------------------------------------------------------
+ns = C.ROS_NAMESPACE
+keys = og.Controller.Keys
+nodes = [
+    ("OnPlaybackTick", "omni.graph.action.OnPlaybackTick"),
+    ("Context", "isaacsim.ros2.bridge.ROS2Context"),
+    ("ReadSimTime", "isaacsim.core.nodes.IsaacReadSimulationTime"),
+    ("PublishJointState", "isaacsim.ros2.bridge.ROS2PublishJointState"),
+    ("TF_Sensors", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+    ("TF_Arm", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+    ("LidarRenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
+    ("LidarScan", "isaacsim.ros2.bridge.ROS2RtxLidarHelper"),
+    ("FrontCamRenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
+    ("FrontCamRGB", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+    ("FrontCamDepth", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+    ("FrontCamPoints", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+    ("FrontCamInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
+]
+if C.PUBLISH_CLOCK:
+    nodes.append(("PublishClock", "isaacsim.ros2.bridge.ROS2PublishClock"))
+tick = "OnPlaybackTick.outputs:tick"
+ctxo = "Context.outputs:context"
+conns = [
+    (tick, "PublishJointState.inputs:execIn"), (ctxo, "PublishJointState.inputs:context"),
+    ("ReadSimTime.outputs:simulationTime", "PublishJointState.inputs:timeStamp"),
+    (tick, "TF_Sensors.inputs:execIn"), (ctxo, "TF_Sensors.inputs:context"),
+    ("ReadSimTime.outputs:simulationTime", "TF_Sensors.inputs:timeStamp"),
+    (tick, "TF_Arm.inputs:execIn"), (ctxo, "TF_Arm.inputs:context"),
+    ("ReadSimTime.outputs:simulationTime", "TF_Arm.inputs:timeStamp"),
+    (tick, "LidarRenderProduct.inputs:execIn"),
+    ("LidarRenderProduct.outputs:execOut", "LidarScan.inputs:execIn"),
+    ("LidarRenderProduct.outputs:renderProductPath", "LidarScan.inputs:renderProductPath"),
+    (ctxo, "LidarScan.inputs:context"),
+    (tick, "FrontCamRenderProduct.inputs:execIn"),
+]
+for n in ("FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo"):
+    conns += [("FrontCamRenderProduct.outputs:execOut", f"{n}.inputs:execIn"),
+              ("FrontCamRenderProduct.outputs:renderProductPath", f"{n}.inputs:renderProductPath"),
+              (ctxo, f"{n}.inputs:context")]
+if C.PUBLISH_CLOCK:
+    conns += [(tick, "PublishClock.inputs:execIn"), (ctxo, "PublishClock.inputs:context"),
+              ("ReadSimTime.outputs:simulationTime", "PublishClock.inputs:timeStamp")]
+cam_ns = C.FRONT_CAM_NS   # ICD: 탐색 카메라는 전역 /camera/...
+values = [
+    ("PublishJointState.inputs:nodeNamespace", ns), ("PublishJointState.inputs:topicName", C.TOPIC_JOINT_STATES),
+    ("TF_Sensors.inputs:staticPublisher", True), ("TF_Sensors.inputs:topicName", "tf_static"),
+    ("TF_Arm.inputs:topicName", "tf"),
+    # Isaac 5.1 laser_scan(FlatScan) 은 S2E 에서 빔이 빠짐 → 프레임별 점군만 발행하고
+    # 아래 LidarScanAssembler(ScriptNode)가 1회전씩 모아 /arm_robot/scan 을 만든다 (WORKLOG 8번)
+    ("LidarScan.inputs:type", "point_cloud"), ("LidarScan.inputs:nodeNamespace", ns),
+    ("LidarScan.inputs:fullScan", False),
+    ("LidarScan.inputs:topicName", C.TOPIC_SCAN_POINTS), ("LidarScan.inputs:frameId", C.FRAME_LIDAR),
+    ("FrontCamRenderProduct.inputs:width", w), ("FrontCamRenderProduct.inputs:height", h),
+    ("FrontCamRGB.inputs:type", "rgb"), ("FrontCamRGB.inputs:topicName", C.TOPIC_CAM_RGB),
+    ("FrontCamDepth.inputs:type", "depth"), ("FrontCamDepth.inputs:topicName", C.TOPIC_CAM_DEPTH),
+    ("FrontCamPoints.inputs:type", "depth_pcl"), ("FrontCamPoints.inputs:topicName", C.TOPIC_CAM_POINTS),
+    ("FrontCamInfo.inputs:topicName", C.TOPIC_CAM_INFO),
+]
+for n in ("FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo"):
+    values += [(f"{n}.inputs:nodeNamespace", cam_ns), (f"{n}.inputs:frameId", C.FRAME_FRONT_CAM_OPTICAL)]
+if C.PUBLISH_CLOCK:
+    values.append(("PublishClock.inputs:topicName", C.TOPIC_CLOCK))
+# ReadSimTime 이 Stop 시 0 으로 돌아가도록 (Stop→Play 후 시간 단조 증가는 ROS 쪽 use_sim_time 이 처리)
+og.Controller.edit(
+    {"graph_path": GRAPH, "evaluator_name": "execution", "pipeline_stage": og.GraphPipelineStage.GRAPH_PIPELINE_STAGE_SIMULATION},
+    {keys.CREATE_NODES: nodes, keys.CONNECT: conns, keys.SET_VALUES: values},
+)
+simulation_app.update()
+
+
+# TF 프레임 이름 = prim 이름이 기본. 다르게 내보낼 prim 은 isaac:nameOverride 로 이름표를 붙인다
+for prim_path, frame in [(BASE, C.FRAME_BASE), (f"{BASE}/{C.PRIM_LIDAR}", C.FRAME_LIDAR),
+                         (f"{BASE}/{C.PRIM_FRONT_CAM}", C.FRAME_FRONT_CAM),
+                         (f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}", C.FRAME_FRONT_CAM_OPTICAL)]:
+    if Sdf.Path(prim_path).name != frame:
+        stage.GetPrimAtPath(prim_path).CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(frame)
+
+
+# 프레임별 점군 → 1회전 LaserScan 조립 노드 (스크립트 본문을 USD 안에 포함)
+S_ = Sdf.ValueTypeNames
+add_graph_node("LidarScanAssembler", "omni.graph.scriptnode.ScriptNode", graph=GRAPH,
+               exec_in=f"{GRAPH}/OnPlaybackTick.outputs:tick", inputs=[
+                   ("nodeNamespace", S_.String, ns, None),
+                   ("inputTopic", S_.String, C.TOPIC_SCAN_POINTS, None),
+                   ("outputTopic", S_.String, C.TOPIC_SCAN, None),
+                   ("frameId", S_.String, C.FRAME_LIDAR, None),
+                   ("numBins", S_.Int, C.LIDAR_SCAN_BINS, None),
+                   ("scanRateHz", S_.Double, C.LIDAR_SCAN_RATE_HZ, None),
+                   ("rangeMin", S_.Double, C.LIDAR_MIN_RANGE_M, None),
+                   ("rangeMax", S_.Double, C.LIDAR_MAX_RANGE_M, None),
+               ] + script_inputs("lidar_scan_assembler_script.py"))
+
+
+def set_targets(node, attr, paths):
+    rel = stage.GetPrimAtPath(f"{GRAPH}/{node}").GetRelationship(attr)
+    if not rel:
+        raise RuntimeError(f"{node}.{attr} 관계 속성이 없습니다")
+    rel.SetTargets([Sdf.Path(p) for p in paths])
+
+
+set_targets("PublishJointState", "inputs:targetPrim", [BASE])   # Articulation Root prim
+set_targets("TF_Sensors", "inputs:parentPrim", [BASE])
+set_targets("TF_Sensors", "inputs:targetPrims", [
+    f"{BASE}/{C.PRIM_LIDAR}", f"{BASE}/{C.PRIM_FRONT_CAM}", f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}"])
+# 받침대·팔 프레임은 동적 TF 로 (물리 강체 자세를 그대로 내보냄)
+set_targets("TF_Arm", "inputs:parentPrim", [BASE])
+set_targets("TF_Arm", "inputs:targetPrims", [MOUNT, f"{MOUNT}/{C.FRAME_ARM_BASE}"] +
+            [f"{ARM_ROOT}/{l}" for l in C.ARM.tf_links if stage.GetPrimAtPath(f"{ARM_ROOT}/{l}").IsValid()])
+set_targets("LidarRenderProduct", "inputs:cameraPrim", [str(lidar_sensor.GetPath())])
+set_targets("FrontCamRenderProduct", "inputs:cameraPrim", [str(cam.GetPath())])
+missing_tf = [l for l in C.ARM.tf_links if not stage.GetPrimAtPath(f"{ARM_ROOT}/{l}").IsValid()]
+if missing_tf:
+    warn(f"TF 대상 팔 링크 없음: {missing_tf}")
+
+# ---------------------------------------------------------------------------
+# 7. 검사: Articulation Root 개수, 관절 구성, 충돌체 중첩(AABB), 질량/무게중심
+# ---------------------------------------------------------------------------
+roots = [str(p.GetPath()) for p in Usd.PrimRange(root) if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+report["articulation_roots"] = roots
+if roots != [BASE]:
+    warn(f"Articulation Root 가 하나가 아님: {roots}")
+art_api = stage.GetPrimAtPath(BASE).GetAttribute("physxArticulation:enabledSelfCollisions")
+report["self_collisions"] = art_api.Get() if art_api else None
+
+joints = {}
+for p in Usd.PrimRange(root):
+    if p.IsA(UsdPhysics.Joint) and p.IsActive():
+        j = UsdPhysics.Joint(p)
+        joints[p.GetName()] = {"type": p.GetTypeName(), "body0": [str(t) for t in j.GetBody0Rel().GetTargets()],
+                               "body1": [str(t) for t in j.GetBody1Rel().GetTargets()]}
+report["active_joints"] = len(joints)
+world_joints = [n for n, j in joints.items() if not j["body0"] or not j["body1"]]
+if world_joints:
+    warn(f"World 에 연결된 관절이 남아 있음: {world_joints}")
+mimic = [n for n in joints if stage.GetPrimAtPath(f"{ARM_ROOT}/joints/{n}").IsValid()
+         and any(s.startswith("PhysxMimicJointAPI") for s in stage.GetPrimAtPath(f"{ARM_ROOT}/joints/{n}").GetAppliedSchemas())]
+report["mimic_joints"] = mimic
+drv = {}
+for n in C.ARM.arm_joints + C.ARM.gripper_joints:
+    p = stage.GetPrimAtPath(f"{ARM_ROOT}/joints/{n}")
+    drv[n] = {k: p.GetAttribute(a).Get() for k, a in (("lower_deg", "physics:lowerLimit"), ("upper_deg", "physics:upperLimit"),
+                                                     ("stiffness", "drive:angular:physics:stiffness"),
+                                                     ("damping", "drive:angular:physics:damping"),
+                                                     ("max_force", "drive:angular:physics:maxForce"))}
+report["arm_drives_kept"] = drv
+
+# 충돌체 AABB 중첩 (정지 자세 = USD 초기 자세)
+coll_groups = {
+    "base_collision": f"{BASE}/collisions",
+    "stand": f"{MOUNT}/geometry",
+    "arm_base_link": f"{arm_base}/collisions",
+    "arm_link_1": f"{ARM_ROOT}/link_1/collisions",
+}
+boxes = {k: world_aabb(stage, v) for k, v in coll_groups.items() if stage.GetPrimAtPath(v).IsValid()}
+for pillar in range(4):
+    boxes[f"pillar_{pillar}"] = world_aabb(stage, f"{geo}/pillar_{pillar}")
+boxes["lidar_housing"] = world_aabb(stage, str(housing.GetPath()), ("default",))
+overlaps = {}
+pairs = [("base_collision", "stand"), ("stand", "arm_base_link"), ("lidar_housing", "base_collision")] + \
+        [("lidar_housing", f"pillar_{i}") for i in range(4)]
+for a, b in pairs:
+    if a in boxes and b in boxes:
+        hit, d = aabb_overlap(boxes[a], boxes[b])
+        overlaps[f"{a}~{b}"] = {"overlap": hit, "intersection_extent": np.round(d, 4).tolist()}
+report["aabb_overlaps"] = overlaps
+report["aabb"] = {k: [np.round(v[0], 4).tolist(), np.round(v[1], 4).tolist()] for k, v in boxes.items()}
+arm_base_world = UsdGeom.Xformable(stage.GetPrimAtPath(arm_base)).ComputeLocalToWorldTransform(0).ExtractTranslation()
+report["arm_base_link_world"] = list(np.round(arm_base_world, 4))
+if abs(arm_base_world[2] - S.top_z) > 1e-4:
+    warn(f"팔 base_link 높이 {arm_base_world[2]:.4f} != 상판 {S.top_z:.4f} (원본 팔 base_link 오프셋 확인)")
+
+# 전체 질량/무게중심 (각 강체 MassAPI 값 사용, 정지 자세)
+tot_m, tot_c, rows = 0.0, np.zeros(3), []
+for p in Usd.PrimRange(root):
+    if p.HasAPI(UsdPhysics.RigidBodyAPI):
+        ma = UsdPhysics.MassAPI(p)
+        m = ma.GetMassAttr().Get() if p.HasAPI(UsdPhysics.MassAPI) else None
+        c = ma.GetCenterOfMassAttr().Get() if p.HasAPI(UsdPhysics.MassAPI) else None
+        if not m:
+            warn(f"질량 미지정 강체: {p.GetPath()}")
+            continue
+        T = UsdGeom.Xformable(p).ComputeLocalToWorldTransform(0)
+        cw = np.array(T.Transform(Gf.Vec3d(*(c if c is not None and c[0] > -1e30 else (0, 0, 0)))))
+        tot_m += m
+        tot_c += m * cw
+        rows.append((str(p.GetPath()).replace(ROOT, ""), round(m, 3)))
+tot_c /= tot_m
+report["total_mass_kg"] = round(tot_m, 2)
+report["total_com_xyz"] = np.round(tot_c, 4).tolist()
+xs = [v[0] for v in C.WHEEL_POSITIONS.values()]
+ys = [v[1] for v in C.WHEEL_POSITIONS.values()]
+margin = min(tot_c[0] - min(xs), max(xs) - tot_c[0], tot_c[1] - min(ys), max(ys) - tot_c[1])
+report["com_support_margin_m"] = round(float(margin), 4)
+report["static_tip_accel_lateral_mps2"] = round(9.81 * (max(ys) - abs(tot_c[1])) / tot_c[2], 2)
+report["static_tip_accel_long_mps2"] = round(9.81 * min(tot_c[0] - min(xs), max(xs) - tot_c[0]) / tot_c[2], 2)
+report["bodies"] = rows
+
+# ---------------------------------------------------------------------------
+# 8. 저장 + 정리 (Kit 이 넣은 /Render 등 로봇과 무관한 prim 제거)
+# ---------------------------------------------------------------------------
+stage.GetRootLayer().customLayerData = {
+    "echo_trash": {"generator": "build_robot.py", "base": C.BASE_USD_REL, "arm": C.ARM.usd_rel},
+}
+ctx.save_stage()
+simulation_app.update()
+layer = Sdf.Layer.FindOrOpen(str(OUT))
+layer.Reload()
+for spec in list(layer.rootPrims):
+    if spec.name != C.ROBOT_ROOT_NAME:
+        layer.RemoveRootPrim(spec) if hasattr(layer, "RemoveRootPrim") else None
+        if layer.GetPrimAtPath(spec.path):
+            edit = Sdf.BatchNamespaceEdit()
+            edit.Add(spec.path, Sdf.Path.emptyPath)
+            layer.Apply(edit)
+layer.defaultPrim = C.ROBOT_ROOT_NAME
+# .usd 확장자지만 ASCII(usda) 로 저장 → git diff 로 변경 내용을 사람이 읽을 수 있게
+# (.usd 파일 포맷은 내용 헤더를 보고 crate/ascii 를 자동 판별하므로 ASCII 텍스트를 그대로 써도 된다)
+text = layer.ExportToString()
+OUT.write_text(text, encoding="utf-8")
+Sdf.Layer.FindOrOpen(str(OUT)).Reload()
+
+abs_paths = [a for a in Sdf.Layer.FindOrOpen(str(OUT)).GetCompositionAssetDependencies() if a.startswith("/")]
+report["absolute_asset_paths_in_root_layer"] = abs_paths
+rep_path = OUT.parent / "build_report.json"
+rep_path.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+print(json.dumps({k: v for k, v in report.items() if k not in ("bodies", "aabb", "arm_drives_kept")}, indent=2,
+                 ensure_ascii=False, default=str))
+print(f"[OK] saved {OUT}\n[OK] report {rep_path}")
+simulation_app.close()

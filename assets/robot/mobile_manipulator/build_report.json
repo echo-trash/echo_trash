@@ -1,0 +1,408 @@
+{
+  "warnings": [],
+  "cmd_vel_timeout_s": 0.5,
+  "wheel_brake": {
+    "hold_s": 0.5,
+    "stiffness": 100000000.0
+  },
+  "stand": {
+    "mass_kg": 7.737,
+    "com_in_mount": [
+      0.0,
+      0.0,
+      0.3146
+    ],
+    "diag_inertia": [
+      0.13612,
+      0.13612,
+      0.19267
+    ],
+    "height": 0.35,
+    "plate": [
+      0.35,
+      0.35,
+      0.02
+    ],
+    "pillar": [
+      0.03,
+      0.03,
+      0.32999999999999996
+    ],
+    "center_xy_in_base": [
+      -0.015,
+      0.0
+    ],
+    "top_z_in_base": 0.6799999999999999
+  },
+  "arm_original_scale": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "lidar_prim": "/mobile_manipulator/base_link/lidar_link/rplidar_s2e/RPLidar_S2E",
+  "lidar_asset": null,
+  "lidar_near_range_original": 0.05000000074505806,
+  "lidar_near_range_attr": "omni:sensor:Core:nearRangeM",
+  "front_camera": {
+    "focal_mm": 11.041,
+    "vfov_deg": 56.19,
+    "xyz": [
+      0.385,
+      0.0,
+      0.3
+    ],
+    "pitch_deg": 30.0
+  },
+  "articulation_roots": [
+    "/mobile_manipulator/base_link"
+  ],
+  "self_collisions": false,
+  "active_joints": 25,
+  "mimic_joints": [
+    "right_inner_finger_joint",
+    "left_inner_knuckle_joint",
+    "left_outer_knuckle_joint",
+    "left_inner_finger_joint",
+    "right_inner_knuckle_joint"
+  ],
+  "arm_drives_kept": {
+    "joint_1": {
+      "lower_deg": -360.0008239746094,
+      "upper_deg": 360.0008239746094,
+      "stiffness": 25316552.0,
+      "damping": 1.0,
+      "max_force": 163.0
+    },
+    "joint_2": {
+      "lower_deg": -360.0008239746094,
+      "upper_deg": 360.0008239746094,
+      "stiffness": 100.0,
+      "damping": 10.0,
+      "max_force": 163.0
+    },
+    "joint_3": {
+      "lower_deg": -150.00035095214844,
+      "upper_deg": 150.00035095214844,
+      "stiffness": 118680.0,
+      "damping": 882.3256225585938,
+      "max_force": 96.0
+    },
+    "joint_4": {
+      "lower_deg": -360.0008239746094,
+      "upper_deg": 360.0008239746094,
+      "stiffness": 867.8599853515625,
+      "damping": 15.59525203704834,
+      "max_force": 50.0
+    },
+    "joint_5": {
+      "lower_deg": -360.0008239746094,
+      "upper_deg": 360.0008239746094,
+      "stiffness": 61.720001220703125,
+      "damping": 1.3562262058258057,
+      "max_force": 50.0
+    },
+    "joint_6": {
+      "lower_deg": -360.0008239746094,
+      "upper_deg": 360.0008239746094,
+      "stiffness": 48.36000061035156,
+      "damping": 0.3266303539276123,
+      "max_force": 50.0
+    },
+    "finger_joint": {
+      "lower_deg": 0.0,
+      "upper_deg": 67.60901641845703,
+      "stiffness": 0.7009999752044678,
+      "damping": 0.00034579139901325107,
+      "max_force": 50.0
+    }
+  },
+  "aabb_overlaps": {
+    "base_collision~stand": {
+      "overlap": false,
+      "intersection_extent": [
+        0.35,
+        0.35,
+        0.0
+      ]
+    },
+    "stand~arm_base_link": {
+      "overlap": true,
+      "intersection_extent": [
+        0.2064,
+        0.2662,
+        0.0452
+      ]
+    },
+    "lidar_housing~base_collision": {
+      "overlap": false,
+      "intersection_extent": [
+        0.076,
+        0.076,
+        0.0
+      ]
+    },
+    "lidar_housing~pillar_0": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    },
+    "lidar_housing~pillar_1": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    },
+    "lidar_housing~pillar_2": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    },
+    "lidar_housing~pillar_3": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    }
+  },
+  "aabb": {
+    "base_collision": [
+      [
+        -0.25,
+        -0.175,
+        0.13
+      ],
+      [
+        0.25,
+        0.175,
+        0.33
+      ]
+    ],
+    "stand": [
+      [
+        -0.19,
+        -0.175,
+        0.33
+      ],
+      [
+        0.16,
+        0.175,
+        0.68
+      ]
+    ],
+    "arm_base_link": [
+      [
+        -0.1302,
+        -0.3397,
+        0.6348
+      ],
+      [
+        0.0762,
+        0.0912,
+        0.732
+      ]
+    ],
+    "arm_link_1": [
+      [
+        -0.085,
+        -0.0681,
+        0.7326
+      ],
+      [
+        0.055,
+        0.0871,
+        0.925
+      ]
+    ],
+    "pillar_0": [
+      [
+        0.13,
+        0.145,
+        0.33
+      ],
+      [
+        0.16,
+        0.175,
+        0.66
+      ]
+    ],
+    "pillar_1": [
+      [
+        0.13,
+        -0.175,
+        0.33
+      ],
+      [
+        0.16,
+        -0.145,
+        0.66
+      ]
+    ],
+    "pillar_2": [
+      [
+        -0.19,
+        0.145,
+        0.33
+      ],
+      [
+        -0.16,
+        0.175,
+        0.66
+      ]
+    ],
+    "pillar_3": [
+      [
+        -0.19,
+        -0.175,
+        0.33
+      ],
+      [
+        -0.16,
+        -0.145,
+        0.66
+      ]
+    ],
+    "lidar_housing": [
+      [
+        -0.053,
+        -0.038,
+        0.33
+      ],
+      [
+        0.023,
+        0.038,
+        0.365
+      ]
+    ]
+  },
+  "arm_base_link_world": [
+    -0.015,
+    0.0,
+    0.68
+  ],
+  "total_mass_kg": 92.16,
+  "total_com_xyz": [
+    -0.0179,
+    0.0222,
+    0.6075
+  ],
+  "com_support_margin_m": 0.1628,
+  "static_tip_accel_lateral_mps2": 2.63,
+  "static_tip_accel_long_mps2": 3.8,
+  "bodies": [
+    [
+      "/base_link",
+      42.0
+    ],
+    [
+      "/fl_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/fl_wheel_link",
+      2.0
+    ],
+    [
+      "/fr_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/fr_wheel_link",
+      2.0
+    ],
+    [
+      "/rl_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/rl_wheel_link",
+      2.0
+    ],
+    [
+      "/rr_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/rr_wheel_link",
+      2.0
+    ],
+    [
+      "/arm_mount_link",
+      7.737
+    ],
+    [
+      "/m0609_rg2/base_link",
+      3.18
+    ],
+    [
+      "/m0609_rg2/link_1",
+      5.02
+    ],
+    [
+      "/m0609_rg2/link_2",
+      8.04
+    ],
+    [
+      "/m0609_rg2/link_3",
+      3.6
+    ],
+    [
+      "/m0609_rg2/link_4",
+      3.57
+    ],
+    [
+      "/m0609_rg2/link_5",
+      2.83
+    ],
+    [
+      "/m0609_rg2/link_6",
+      1.16
+    ],
+    [
+      "/m0609_rg2/quick_changer",
+      0.058
+    ],
+    [
+      "/m0609_rg2/angle_bracket",
+      0.198
+    ],
+    [
+      "/m0609_rg2/gripper_body",
+      0.571
+    ],
+    [
+      "/m0609_rg2/right_outer_knuckle",
+      0.042
+    ],
+    [
+      "/m0609_rg2/right_inner_finger",
+      0.032
+    ],
+    [
+      "/m0609_rg2/left_inner_knuckle",
+      0.024
+    ],
+    [
+      "/m0609_rg2/left_outer_knuckle",
+      0.042
+    ],
+    [
+      "/m0609_rg2/left_inner_finger",
+      0.032
+    ],
+    [
+      "/m0609_rg2/right_inner_knuckle",
+      0.024
+    ]
+  ],
+  "absolute_asset_paths_in_root_layer": []
+}
