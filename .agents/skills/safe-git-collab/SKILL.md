@@ -11,11 +11,13 @@ description: >-
 
 ## 1. 새 작업 시작 전 (브랜치 확인 및 최신화)
 
-1. 현재 위치와 상태 확인:
+1. 현재 위치 및 원격 `main` 공용 업데이트 확인:
    ```bash
-   git status
+   git status -s
    git branch --show-current
+   python3 .agents/hooks/check_main_sync.py --cli
    ```
+   *(참고: Antigravity에서는 `.agents/hooks.json`이 변경 발생 시에만 `[TEAM_SYNC_NOTICE]`를 자동 주입하므로 평소 매 턴 실행할 필요가 없습니다. 업데이트가 감지되면 변경된 공용 문서/인터페이스를 2~3줄로 먼저 알려주세요.)*
 2. 만약 현재 브랜치가 `main`이라면 **절대 그대로 코드를 수정하지 말고**, 최신 `main`을 받은 뒤 담당 파트 브랜치를 생성하세요:
    ```bash
    git pull origin main
