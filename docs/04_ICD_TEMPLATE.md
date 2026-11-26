@@ -12,7 +12,7 @@
   - **팔+주행 로봇 (`Arm AMR`, 네임스페이스 예: `/arm_robot`)**:
     - `arm_robot/odom` → `arm_robot/base_link` → `arm_base_link` (파지 목표 좌표 기준 프레임) → `camera_color_optical_frame` / `camera_link`
   - **트레이+주행 로봇 (`Tray AMR`, 네임스페이스 예: `/tray_robot`)**:
-    - `tray_robot/odom` → `tray_robot/base_link` → `tray_link` (적재 트레이 기준 프레임)
+    - `tray_robot/odom` → `tray_robot/base_link` → `tray_link` → `tray_drop_slot_1..3` (다중 적재 슬롯 기준 프레임 — Part 4가 실시간 TF로 조회해 적재 위치 보정)
 
 ---
 
@@ -29,6 +29,8 @@
 | `/arm_robot/odom`, `/tray_robot/odom` | `nav_msgs/msg/Odometry` | Sim → ROS 2 | 각 모바일 베이스 주행 오도메트리 |
 | `/arm_robot/scan`, `/tray_robot/scan` | `sensor_msgs/msg/LaserScan` | Sim → ROS 2 | 각 로봇 2D LiDAR 스캔 (Nav2 주행용) |
 | `/arm_robot/cmd_vel`, `/tray_robot/cmd_vel` | `geometry_msgs/msg/Twist` | Part 2 → Sim | 각 모바일 베이스 속도 명령 |
+| `/arm_robot/joint_states`, `/tray_robot/joint_states` | `sensor_msgs/msg/JointState` | Sim → Part 4 | 로봇팔·그리퍼 및 트레이 틸트 관절 현재 상태 |
+| `/arm_robot/joint_command`, `/tray_robot/joint_command` | `sensor_msgs/msg/JointState` | Part 4 → Sim | 로봇팔·그리퍼 제어 및 2차 트레이 틸트 구동 명령 |
 | `/camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 탐색용 컬러 영상 |
 | `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 탐색용 깊이(Depth) 영상 |
 | `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → Part 3 | `Arm AMR` 카메라 내부 파라미터 (`fx, fy, cx, cy`) |
@@ -52,10 +54,11 @@
 
 ### `DetectTrash.srv` (Part 2 → Part 3)
 ```text
-int32 room_number                  # 현재 탐색 중인 호수 번호
+int32 room_number                  # 현재 탐색 중인 호수 번호 (ROI 필터링용, 2차 근접 재스캔 시 0 또는 동일 호수)
+string target_frame                # 반환받을 기준 좌표계 (1차 스캔: "map" / 2차 파지 스캔: "arm_base_link")
 ---
 bool detected                      # 쓰레기봉투 감지 여부
-geometry_msgs/PointStamped target  # 감지된 봉투 매듭/중심 3D 좌표 (header.frame_id 명시 필수)
+geometry_msgs/PointStamped target  # 감지된 봉투 매듭/중심 3D 좌표 (header.frame_id == target_frame)
 string message                     # 디버그 메시지
 ```
 
