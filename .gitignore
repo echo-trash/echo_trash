@@ -31,3 +31,6 @@ Thumbs.db
 *.db3
 *.mcap
 rosbag2_*/
+
+# External downloaded gripper assets (fetched via scripts/fetch_gripper_assets.sh)
+assets/robot/external/
