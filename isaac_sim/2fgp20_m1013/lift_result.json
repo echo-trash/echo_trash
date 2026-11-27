@@ -1,0 +1,94 @@
+{
+  "M1013": {
+    "start": [
+      22.741104125976562,
+      7.301509380340576,
+      0.23243215680122375
+    ],
+    "tool_fk_error_m": 2.173862315202191e-06,
+    "planned": true,
+    "step": "close",
+    "insertion_step": 10,
+    "finger_m": [
+      0.048107631504535675,
+      -0.0656895712018013
+    ],
+    "before_lift": [
+      22.73149299621582,
+      7.300813674926758,
+      0.23459070920944214
+    ],
+    "requested_rise_m": 0.7500000000000001,
+    "lift_m": 0.7261026799678802,
+    "height_center_m": 0.958534836769104,
+    "height_top_m": 1.183534836769104,
+    "success": true
+  },
+  "contacts": [
+    [
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body",
+      "/World/Corridor/defaultGroundPlane/GroundPlane/CollisionPlane"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_1",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_7",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_4",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_5",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_2",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_6",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/RoundTip_0_1",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerNegative/CustomFinger/Pad_0_3",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/RoundTip_0_1",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/Pad_0_5",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/Pad_0_6",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/Pad_0_7",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/Pad_0_2",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/Pad_0_3",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ],
+    [
+      "/World/ArmComparison/M1013_Row2/Tool_2FGP20/FingerPositive/CustomFinger/Pad_0_4",
+      "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel/Bag_body/Bag_body"
+    ]
+  ],
+  "done": true
+}
