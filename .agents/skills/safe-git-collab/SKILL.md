@@ -16,12 +16,18 @@ description: >-
    git status -s
    git branch --show-current
    ```
-2. 만약 현재 브랜치가 `main`이라면 **절대 그대로 코드를 수정하지 말고**, 최신 `main`을 받은 뒤 담당 파트 브랜치를 생성하세요:
+2. 만약 현재 브랜치가 `main`이거나 이전 작업 단위가 이미 `main`에 병합 완료되었다면, 최신 `main`을 받은 뒤 **`<카테고리>/<대상-핵심작업>`** 형식(영문 소문자 2~3단어)으로 직관적인 작업 브랜치를 생성하세요 (`part1` 같은 번호 대신 무엇을 하는 작업인지 명시):
    ```bash
    git pull origin main
-   git checkout -b feat/part<번호>-<짧은설명>
+   git checkout -b <카테고리>/<대상-핵심작업>
    ```
-   *(예: `feat/part3-depth-pose`, `feat/part2-waypoint-fsm`)*
+   - **카테고리 구분**:
+     - `feat/` : 새 기능·모델·환경 추가 *(예: `feat/tray-amr-model`, `feat/depth-3d-pose`, `feat/arm-grasp-motion`)*
+     - `improve/` : 기존 기능 개선·물리/주행 튜닝 *(예: `improve/trashbag-physics`, `improve/prestop-alignment`)*
+     - `fix/` : 버그·오류·충돌 수정 *(예: `fix/gripper-slip`, `fix/tf-tree-mismatch`)*
+     - `integrate/` : 모듈 간 연동 및 통합 테스트 *(예: `integrate/nav-vision`, `integrate/corridor-e2e`)*
+     - `docs/` : 문서·설정 수정 *(예: `docs/icd-topic-update`)*
+   - *(주의: 중간 저장할 때마다 브랜치를 새로 만들지 말고, 해당 작업 단위가 `main`에 병합될 때까지 같은 브랜치를 계속 사용하세요.)*
 
 ## 2. 작업 저장 및 커밋 (일반 저장 vs `[PR]` 통합 요청 판단)
 
