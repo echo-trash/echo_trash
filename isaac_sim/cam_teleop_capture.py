@@ -27,6 +27,7 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import Pose
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
 
 # ============================================================
@@ -45,7 +46,7 @@ PITCH_STEP_DEG = 5.0
 PRESETS: Dict[str, Tuple[float, float, float, float, float]] = {
     "1": (-3.75, 1.45, 1.25, 138.0, 22.0),  # Zone A: 복도 Door #2 앞 시점
     "2": (0.00, 2.70, 1.25, 0.0, 18.0),     # Zone A: 복도 중앙 시점
-    "3": (18.9, 0.85, 0.85, -38.0, 24.0),   # Zone B: (20, 0) 테스트 구역
+    "3": (17.65, 2.50, 1.55, 0.0, 32.0),    # Zone B: (20, 2.5) 2x2 스튜디오 정면
 }
 
 
@@ -82,8 +83,10 @@ class CamTeleopNode(Node):
         # 초기 카메라 상태 (Zone B 기본 시점)
         self.x, self.y, self.z, self.yaw_deg, self.pitch_deg = PRESETS["3"]
 
-        self.pub_pose = self.create_publisher(Pose, CMD_POSE_TOPIC, 10)
-        self.sub_rgb = self.create_subscription(Image, RGB_TOPIC, self._on_image, 10)
+        cmd_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.pub_pose = self.create_publisher(Pose, CMD_POSE_TOPIC, cmd_qos)
+        img_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+        self.sub_rgb = self.create_subscription(Image, RGB_TOPIC, self._on_image, img_qos)
 
     def _on_image(self, msg: Image) -> None:
         arr = np.frombuffer(msg.data, dtype=np.uint8)

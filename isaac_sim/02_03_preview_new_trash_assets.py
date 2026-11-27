@@ -24,8 +24,9 @@ GLTF_FILENAME = "scene.gltf"
 CONVERTED_USD_NAME = "scene_converted.usd"
 
 PREVIEW_PRIM_PATH = "/World/PreviewNewTrash"
-PREVIEW_POS = (20.0, 2.5, 0.0)
-ROTATE_X_DEG = 90.0            # glTF Y-up -> Isaac Sim Z-up 보정 (이상하면 0.0으로 변경)
+PREVIEW_POS = (20.0, 5.0, 0.0)
+ROTATE_X_DEG = 0.0             # AssetConverter USD는 이미 Z-up이므로 0.0 유지
+HIDE_SHADOW_PLANE = True       # 검은 사각 Shadow_0 평면 숨김
 AUTO_NORMALIZE_HEIGHT = True   # 높이가 비정상적으로 크면 TARGET_HEIGHT_M 기준으로 자동 스케일
 TARGET_HEIGHT_M = 0.35
 
@@ -107,6 +108,12 @@ async def preview_new_trash_pack() -> None:
     xformable.AddRotateXOp().Set(ROTATE_X_DEG)
     s_op = xformable.AddScaleOp()
     s_op.Set(Gf.Vec3f(1.0, 1.0, 1.0))
+
+    # 검은 사각 가짜 그림자 평면(Shadow) 숨김 처리 (BBox 계산 전에 숨겨야 크기 왜곡 방지)
+    if HIDE_SHADOW_PLANE:
+        for p in Usd.PrimRange(prim):
+            if "shadow" in p.GetName().lower():
+                UsdGeom.Imageable(p).MakeInvisible()
 
     bbox_cache = UsdGeom.BBoxCache(
         Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render]
