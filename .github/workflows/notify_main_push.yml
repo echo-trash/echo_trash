@@ -1,0 +1,102 @@
+name: Notify Slack on Main Push
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Send Slack notification
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          COMPARE_URL: ${{ github.event.compare }}
+          COMMITS_JSON: ${{ toJSON(github.event.commits) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import urllib.request
+
+          webhook_url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+          if not webhook_url:
+              print("SLACK_WEBHOOK_URL secret is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          actor = os.environ.get("GITHUB_ACTOR", "unknown")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          before_sha = os.environ.get("BEFORE_SHA", "")
+          after_sha = os.environ.get("AFTER_SHA", "")
+          compare_url = os.environ.get("COMPARE_URL", "")
+          commits = json.loads(os.environ.get("COMMITS_JSON", "[]") or "[]")
+
+          commit_lines = []
+          for c in commits[:5]:
+              sha = c.get("id", "")[:7]
+              msg = (c.get("message") or "").splitlines()[0]
+              author = (c.get("author") or {}).get("name") or actor
+              commit_lines.append(f"• `{sha}` {msg} _({author})_")
+          if len(commits) > 5:
+              commit_lines.append(f"• ... 외 {len(commits) - 5}개 커밋")
+          if not commit_lines:
+              commit_lines.append(f"• `{after_sha[:7]}` (커밋 정보 없음)")
+
+          changed_files = []
+          if before_sha and not set(before_sha) == {"0"}:
+              res = subprocess.run(
+                  ["git", "diff", "--name-only", before_sha, after_sha],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if res.returncode == 0:
+                  changed_files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+          has_shared_changes = any(
+              f == "AGENTS.md" or f.startswith(("docs/", "src/common_interfaces/"))
+              for f in changed_files
+          )
+
+          file_lines = [f"• `{f}`" for f in changed_files[:8]]
+          if len(changed_files) > 8:
+              file_lines.append(f"• ... 외 {len(changed_files) - 8}개 파일")
+
+          parts = [
+              f"📢 *[{repo}] `main` 브랜치 업데이트* (by *{actor}*)",
+          ]
+          if has_shared_changes:
+              parts.append("⚠️ *공용 문서(`docs/`), `AGENTS.md` 또는 공용 인터페이스(`src/common_interfaces/`) 변경 포함*")
+
+          parts.append("*커밋 내역:*\n" + "\n".join(commit_lines))
+
+          if file_lines:
+              parts.append("*변경 파일:*\n" + "\n".join(file_lines))
+
+          footer = "💡 작업 전 `git pull origin main` 으로 최신 내용을 반영해 주세요."
+          if compare_url:
+              footer += f" (<{compare_url}|변경 내용 보기>)"
+          parts.append(footer)
+
+          payload = json.dumps({"text": "\n\n".join(parts)}).encode("utf-8")
+          req = urllib.request.Request(
+              webhook_url,
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print(f"Slack response status: {resp.status}")
+          PY

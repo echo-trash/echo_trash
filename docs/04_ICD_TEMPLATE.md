@@ -7,12 +7,12 @@
 ## 1. 좌표계 (TF Frames) 및 단위 기준
 
 - **단위**: 길이/위치 `m` (미터), 회전/각도 `rad` (라디안)
-- **표준 프레임 이름 (초안 — 로봇 확정 후 업데이트)**:
-  - `map`: 아파트 복도 전역 고정 좌표계 (호수별 Waypoint 기준)
-  - `odom`: 주행 오도메트리 좌표계
-  - `base_link`: 모바일 로봇 차체 중심 (지상 투영 또는 차체 기준점)
-  - `arm_base_link`: 로봇팔 장착 기준점 **(Part 3 ↔ Part 4 간 파지 목표 좌표 기준 프레임 권장)**
-  - `camera_color_optical_frame` / `camera_link`: 탐색 카메라 좌표계
+- **로봇 2대 분리 구성에 따른 네임스페이스/프레임 구분 (초안 — 세부 프레임 확정 후 업데이트)**:
+  - **공통 전역**: `map` (아파트 복도 전역 고정 좌표계)
+  - **팔+주행 로봇 (`Arm AMR`, 네임스페이스 예: `/arm_robot`)**:
+    - `arm_robot/odom` → `arm_robot/base_link` → `arm_base_link` (파지 목표 좌표 기준 프레임) → `camera_color_optical_frame` / `camera_link`
+  - **트레이+주행 로봇 (`Tray AMR`, 네임스페이스 예: `/tray_robot`)**:
+    - `tray_robot/odom` → `tray_robot/base_link` → `tray_link` → `tray_drop_slot_1..3` (다중 적재 슬롯 기준 프레임 — Part 4가 실시간 TF로 조회해 적재 위치 보정)
 
 ---
 
@@ -20,16 +20,20 @@
 
 ### A. 시뮬레이터 기본 브리지 (Part 1 OmniGraph ↔ ROS 2)
 
+> **2대 분리 구성 주의**: 주행 토픽(`/odom`, `/scan`, `/cmd_vel`)은 각 로봇 네임스페이스(`/arm_robot/...`, `/tray_robot/...`)로 분리하여 발행/구독합니다.
+
 | 이름 | 타입 | 방향 | 설명 |
 | :--- | :--- | :---: | :--- |
 | `/clock` | `rosgraph_msgs/msg/Clock` | Sim → ROS 2 | 시뮬레이션 시간 (`use_sim_time: true`) |
-| `/tf`, `/tf_static` | `tf2_msgs/msg/TFMessage` | Sim → ROS 2 | 로봇 전체 좌표계 트리 |
-| `/odom` | `nav_msgs/msg/Odometry` | Sim → ROS 2 | 모바일 베이스 주행 오도메트리 |
-| `/scan` | `sensor_msgs/msg/LaserScan` | Sim → ROS 2 | 2D LiDAR 스캔 (Nav2 주행용) |
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | Part 2 → Sim | 모바일 베이스 속도 명령 |
-| `/camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | 탐색용 컬러 영상 |
-| `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | 탐색용 깊이(Depth, 단위 m 또는 mm 확인) 영상 |
-| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → Part 3 | 카메라 내부 파라미터 (초점거리 `fx, fy, cx, cy`) |
+| `/tf`, `/tf_static` | `tf2_msgs/msg/TFMessage` | Sim → ROS 2 | 양 로봇 전체 좌표계 트리 |
+| `/arm_robot/odom`, `/tray_robot/odom` | `nav_msgs/msg/Odometry` | Sim → ROS 2 | 각 모바일 베이스 주행 오도메트리 |
+| `/arm_robot/scan`, `/tray_robot/scan` | `sensor_msgs/msg/LaserScan` | Sim → ROS 2 | 각 로봇 2D LiDAR 스캔 (Nav2 주행용) |
+| `/arm_robot/cmd_vel`, `/tray_robot/cmd_vel` | `geometry_msgs/msg/Twist` | Part 2 → Sim | 각 모바일 베이스 속도 명령 |
+| `/arm_robot/joint_states`, `/tray_robot/joint_states` | `sensor_msgs/msg/JointState` | Sim → Part 4 | 로봇팔·그리퍼 및 트레이 틸트 관절 현재 상태 |
+| `/arm_robot/joint_command`, `/tray_robot/joint_command` | `sensor_msgs/msg/JointState` | Part 4 → Sim | 로봇팔·그리퍼 제어 및 2차 트레이 틸트 구동 명령 |
+| `/camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 탐색용 컬러 영상 |
+| `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 탐색용 깊이(Depth) 영상 |
+| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → Part 3 | `Arm AMR` 카메라 내부 파라미터 (`fx, fy, cx, cy`) |
 
 ### B. 시나리오 총괄 및 모듈 간 인터페이스 (Part 1 ~ Part 4 협업 약속)
 
@@ -50,10 +54,11 @@
 
 ### `DetectTrash.srv` (Part 2 → Part 3)
 ```text
-int32 room_number                  # 현재 탐색 중인 호수 번호
+int32 room_number                  # 현재 탐색 중인 호수 번호 (ROI 필터링용, 2차 근접 재스캔 시 0 또는 동일 호수)
+string target_frame                # 반환받을 기준 좌표계 (1차 스캔: "map" / 2차 파지 스캔: "arm_base_link")
 ---
 bool detected                      # 쓰레기봉투 감지 여부
-geometry_msgs/PointStamped target  # 감지된 봉투 매듭/중심 3D 좌표 (header.frame_id 명시 필수)
+geometry_msgs/PointStamped target  # 감지된 봉투 매듭/중심 3D 좌표 (header.frame_id == target_frame)
 string message                     # 디버그 메시지
 ```
 

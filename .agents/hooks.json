@@ -1,0 +1,11 @@
+{
+  "team-main-sync": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/check_main_sync.py",
+        "timeout": 5
+      }
+    ]
+  }
+}
