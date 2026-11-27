@@ -1,0 +1,401 @@
+{
+  "warnings": [],
+  "basket": {
+    "size": [
+      0.7,
+      0.5,
+      0.35
+    ],
+    "wall": 0.01,
+    "mass_kg": 3.0,
+    "com": [
+      0.0,
+      0.0,
+      0.1269
+    ],
+    "inner": [
+      0.68,
+      0.48,
+      0.34
+    ],
+    "volume_l": 111.0
+  },
+  "weight_sensor": {
+    "body": [
+      0.62,
+      0.42,
+      0.02
+    ],
+    "platter": [
+      0.7,
+      0.5,
+      0.008
+    ],
+    "thickness": 0.03,
+    "body_mass": 1.5,
+    "platter_mass": 1.2
+  },
+  "stand": {
+    "mass_kg": 12.653,
+    "height": 0.12,
+    "plate": [
+      0.66,
+      0.46,
+      0.015
+    ],
+    "pillar": [
+      0.03,
+      0.03,
+      0.105
+    ],
+    "pillar_xy": [
+      [
+        0.15999999999999998,
+        0.15999999999999998
+      ],
+      [
+        0.15999999999999998,
+        -0.15999999999999998
+      ],
+      [
+        -0.15999999999999998,
+        0.15999999999999998
+      ],
+      [
+        -0.15999999999999998,
+        -0.15999999999999998
+      ]
+    ],
+    "top_z_in_base": 0.45
+  },
+  "lidar_prim": "/tray_amr/base_link/lidar_link/rplidar_s2e/RPLidar_S2E",
+  "lidar_near_range_m": 0.26,
+  "front_camera": {
+    "vfov_deg": 56.19,
+    "upper_ray_pitch_down_deg": 1.91
+  },
+  "articulation_roots": [
+    "/tray_amr/base_link"
+  ],
+  "active_joints": 12,
+  "tray_joints": {
+    "tray_mount_joint": {
+      "type": "PhysicsFixedJoint",
+      "body0": [
+        "/tray_amr/base_link"
+      ],
+      "body1": [
+        "/tray_amr/tray_mount_link"
+      ]
+    },
+    "sensor_mount_joint": {
+      "type": "PhysicsFixedJoint",
+      "body0": [
+        "/tray_amr/tray_mount_link"
+      ],
+      "body1": [
+        "/tray_amr/weight_sensor/sensor_body"
+      ]
+    },
+    "basket_joint": {
+      "type": "PhysicsFixedJoint",
+      "body0": [
+        "/tray_amr/weight_sensor/sensor_platter"
+      ],
+      "body1": [
+        "/tray_amr/trash_basket"
+      ]
+    },
+    "load_cell_joint": {
+      "type": "PhysicsFixedJoint",
+      "body0": [
+        "/tray_amr/weight_sensor/sensor_body"
+      ],
+      "body1": [
+        "/tray_amr/weight_sensor/sensor_platter"
+      ]
+    }
+  },
+  "joints_touching_basket": [
+    "basket_joint"
+  ],
+  "aabb_overlaps": {
+    "base_collision~stand_plate": {
+      "overlap": false,
+      "intersection_extent": [
+        0.5,
+        0.35,
+        -0.105
+      ]
+    },
+    "base_collision~basket": {
+      "overlap": false,
+      "intersection_extent": [
+        0.5,
+        0.35,
+        -0.15
+      ]
+    },
+    "stand_plate~sensor_body": {
+      "overlap": false,
+      "intersection_extent": [
+        0.62,
+        0.42,
+        0.0
+      ]
+    },
+    "sensor_body~platter": {
+      "overlap": false,
+      "intersection_extent": [
+        0.62,
+        0.42,
+        -0.002
+      ]
+    },
+    "platter~basket": {
+      "overlap": false,
+      "intersection_extent": [
+        0.7,
+        0.5,
+        0.0
+      ]
+    },
+    "stand_plate~basket": {
+      "overlap": false,
+      "intersection_extent": [
+        0.66,
+        0.46,
+        -0.03
+      ]
+    },
+    "lidar_housing~pillar_0": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    },
+    "lidar_housing~pillar_1": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    },
+    "lidar_housing~pillar_2": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    },
+    "lidar_housing~pillar_3": {
+      "overlap": false,
+      "intersection_extent": [
+        -0.107,
+        -0.107,
+        0.035
+      ]
+    }
+  },
+  "aabb": {
+    "base_collision": [
+      [
+        -0.25,
+        -0.175,
+        0.13
+      ],
+      [
+        0.25,
+        0.175,
+        0.33
+      ]
+    ],
+    "stand_plate": [
+      [
+        -0.345,
+        -0.23,
+        0.435
+      ],
+      [
+        0.315,
+        0.23,
+        0.45
+      ]
+    ],
+    "sensor_body": [
+      [
+        -0.325,
+        -0.21,
+        0.45
+      ],
+      [
+        0.295,
+        0.21,
+        0.47
+      ]
+    ],
+    "platter": [
+      [
+        -0.365,
+        -0.25,
+        0.472
+      ],
+      [
+        0.335,
+        0.25,
+        0.48
+      ]
+    ],
+    "basket": [
+      [
+        -0.365,
+        -0.25,
+        0.48
+      ],
+      [
+        0.335,
+        0.25,
+        0.83
+      ]
+    ],
+    "lidar_housing": [
+      [
+        -0.053,
+        -0.038,
+        0.33
+      ],
+      [
+        0.023,
+        0.038,
+        0.365
+      ]
+    ],
+    "pillar_0": [
+      [
+        0.13,
+        0.145,
+        0.33
+      ],
+      [
+        0.16,
+        0.175,
+        0.435
+      ]
+    ],
+    "pillar_1": [
+      [
+        0.13,
+        -0.175,
+        0.33
+      ],
+      [
+        0.16,
+        -0.145,
+        0.435
+      ]
+    ],
+    "pillar_2": [
+      [
+        -0.19,
+        0.145,
+        0.33
+      ],
+      [
+        -0.16,
+        0.175,
+        0.435
+      ]
+    ],
+    "pillar_3": [
+      [
+        -0.19,
+        -0.175,
+        0.33
+      ],
+      [
+        -0.16,
+        -0.145,
+        0.435
+      ]
+    ]
+  },
+  "empty_mass_kg": 74.35,
+  "empty_com": [
+    -0.0186,
+    -0.0017,
+    0.3647
+  ],
+  "empty_tip_accel_lateral_mps2": 4.93,
+  "empty_tip_accel_long_mps2": 6.31,
+  "full_load_mass_kg": 89.35,
+  "full_load_com": [
+    -0.018,
+    -0.0014,
+    0.4109
+  ],
+  "full_load_tip_accel_lateral_mps2": 4.38,
+  "full_load_tip_accel_long_mps2": 5.61,
+  "bodies": [
+    [
+      "/base_link",
+      42.0
+    ],
+    [
+      "/fl_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/fl_wheel_link",
+      2.0
+    ],
+    [
+      "/fr_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/fr_wheel_link",
+      2.0
+    ],
+    [
+      "/rl_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/rl_wheel_link",
+      2.0
+    ],
+    [
+      "/rr_steering_wheel_link",
+      1.5
+    ],
+    [
+      "/rr_wheel_link",
+      2.0
+    ],
+    [
+      "/tray_mount_link",
+      12.653
+    ],
+    [
+      "/weight_sensor/sensor_body",
+      1.5
+    ],
+    [
+      "/weight_sensor/sensor_platter",
+      1.2
+    ],
+    [
+      "/trash_basket",
+      3.0
+    ]
+  ],
+  "tare_mass_kg": 4.2,
+  "basket_bottom_z": 0.48,
+  "basket_top_z": 0.83,
+  "publish_clock": false,
+  "absolute_asset_paths": []
+}

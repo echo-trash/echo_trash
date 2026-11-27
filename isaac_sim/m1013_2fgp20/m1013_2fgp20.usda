@@ -1,0 +1,744 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    endTimeCode = 14400
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Xform "M1013"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "Model" (
+            prepend references = @./vendor/m1013.usd@</Root/m1013>
+        )
+        {
+            over "base_link"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:translate = (0, 2.801243681460619e-10, -2.8163194656580237e-8)
+
+                over "joint_1"
+                {
+                    float state:angular:physics:position = -54.541115
+                    float state:angular:physics:velocity = 0.037024617
+                }
+            }
+
+            over "base"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.9999999999999999, -6.812911263736017e-9, -1.1676267667850495e-9, 1.3200965599946744e-8)
+                double3 xformOp:translate = (0, -1.174339558929205e-8, 0.4499998593330383)
+            }
+
+            over "link_1"
+            {
+                vector3f physics:angularVelocity = (8.613254e-9, 1.7520008e-9, 0.037024613)
+                vector3f physics:velocity = (-0.000016563072, 0.00002333353, 3.3148315e-12)
+                quatd xformOp:orient = (0.888852913851586, -1.0046642183403331e-7, 3.4342519630405404e-9, -0.45819264238694957)
+                double3 xformOp:translate = (0, -1.862645149230957e-9, 0.15249997913837432)
+
+                over "joint_2"
+                {
+                    float state:angular:physics:position = 37.721786
+                    float state:angular:physics:velocity = -0.7662993
+                }
+            }
+
+            over "link_2"
+            {
+                vector3f physics:angularVelocity = (-0.6242633, -0.44442087, 0.037180558)
+                vector3f physics:velocity = (0.0008080739, -0.00096747495, 0.0020034218)
+                quatd xformOp:orient = (-0.42139827725663803, 0.707039545275817, -0.014035817438793303, 0.5677337132583624)
+                double3 xformOp:translate = (0.02810192108154297, 0.020014092326164246, 0.15249996423721313)
+
+                over "joint_3"
+                {
+                    float state:angular:physics:position = 48.804554
+                    float state:angular:physics:velocity = 0.17192636
+                }
+            }
+
+            over "link_3"
+            {
+                vector3f physics:angularVelocity = (-0.4842039, -0.3447108, 0.0371455)
+                vector3f physics:velocity = (-0.0039226385, 0.0058460417, 0.0042528585)
+                quatd xformOp:orient = (0.679670513731407, -0.2355331942813766, 0.6668028278681951, 0.19479757673717335)
+                double3 xformOp:translate = (0.24817848205566406, -0.28895148634910583, 0.6429143452644348)
+
+                over "joint_4"
+                {
+                    float state:angular:physics:position = 95.68968
+                    float state:angular:physics:velocity = 0.2400729
+                }
+            }
+
+            over "link_4"
+            {
+                vector3f physics:angularVelocity = (-0.3452643, -0.53995425, 0.05166333)
+                vector3f physics:velocity = (-0.004491671, 0.007743144, 0.022620047)
+                quatd xformOp:orient = (0.6817758228308433, 0.6624430999165217, 0.17599970062734724, 0.25568529905999715)
+                double3 xformOp:translate = (0.5717868804931641, -0.7435059547424316, 0.6766705417633057)
+
+                over "joint_5"
+                {
+                    float state:angular:physics:position = 144.38986
+                    float state:angular:physics:velocity = -0.17029001
+                }
+            }
+
+            over "link_5"
+            {
+                vector3f physics:angularVelocity = (-0.32556915, -0.5385584, -0.11747808)
+                vector3f physics:velocity = (-0.01610607, 0.013824872, 0.009854919)
+                quatd xformOp:orient = (0.000023684468726759743, -0.057886536968407135, -0.004131237296805259, 0.9983146203253004)
+                double3 xformOp:translate = (0.5717868804931641, -0.7435059547424316, 0.6766707801818848)
+
+                over "joint_6"
+                {
+                    float state:angular:physics:position = -82.92185
+                    float state:angular:physics:velocity = 0.1618108
+                }
+            }
+
+            over "link_6"
+            {
+                vector3f physics:angularVelocity = (-0.32563233, -0.37675273, -0.11618333)
+                vector3f physics:velocity = (-0.0005240299, 0.006143582, 0.0019835487)
+                quatd xformOp:orient = (0.4999699626896343, -0.4961654730395974, 0.4997951872085909, 0.504038322565505)
+                double3 xformOp:translate = (0.5717344284057617, -0.6225096583366394, 0.6776692771911621)
+            }
+
+            over "tool0"
+            {
+                vector3f physics:angularVelocity = (-0.32563233, -0.37675273, -0.11618333)
+                vector3f physics:velocity = (-0.0032866772, 0.0060059233, 0.010172954)
+                quatd xformOp:orient = (-0.005566982320033275, 0.7069407401293399, 0.7072508631090847, 0.0001236312434127286)
+                double3 xformOp:translate = (0.5717344284057617, -0.6225095391273499, 0.677669038772583)
+            }
+        }
+
+        def Xform "Tool_2FGP20"
+        {
+            matrix4d xformOp:transform = ( (0.9999999585387981, -0.0002035868809501689, -0.00020365358843599246, 0), (-0.00020358688095205622, -0.9999999792761907, 2.072133242886332e-8, 0), (-0.00020365358843399406, 2.0739867294630623e-8, -0.9999999792626076, 0), (0.00013855584256816655, 0.034764859825372696, 1.4524997472763062, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Material "FingerFriction" (
+                prepend apiSchemas = ["PhysicsMaterialAPI"]
+            )
+            {
+                float physics:dynamicFriction = 0.7
+                float physics:restitution = 0
+                float physics:staticFriction = 0.85
+            }
+
+            def Xform "Housing" (
+                prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+            )
+            {
+                vector3f physics:angularVelocity = (-0.32563233, -0.37675273, -0.11618333)
+                rel physics:filteredPairs = [
+                    </World/M1013/Tool_2FGP20/FingerNegative>,
+                    </World/M1013/Tool_2FGP20/FingerPositive>,
+                ]
+                float physics:mass = 3.7
+                vector3f physics:velocity = (-0.0027144202, 0.005545005, 0.0100637)
+                quatf xformOp:orient = (-0.49996957, 0.49626765, 0.4996938, 0.50403863)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (0.57188743, 0.657158, 0.7747143)
+                token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Xform "CAD" (
+                    prepend references = @./vendor/2FGP20.usd@</tn__2FGP20_>
+                )
+                {
+                    matrix4d xformOp:transform = ( (0, 0, 0.001, 0), (0.001, 0, 0, 0), (0, 0.001, 0, 0), (-0.181741898, -0.05, 0, 1) )
+                    uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                    over "tn__2FGP20_"
+                    {
+                        over "tn__108791_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109273_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109273_1_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__104110_"
+                        {
+                            over "tn__102785_" (
+                                instanceable = false
+                            )
+                            {
+                                over "Fillet39"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+
+                            over "tn__101164_" (
+                                instanceable = false
+                            )
+                            {
+                                over "Chamfer4"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+                        }
+
+                        over "tn__109303_"
+                        {
+                            over "tn__109304_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__BossExtrude88_jJ"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                                    )
+                                    {
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Xform "FingerNegative" (
+                prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+            )
+            {
+                vector3f physics:angularVelocity = (-0.32563233, -0.37675273, -0.11618333)
+                rel physics:filteredPairs = [
+                    </World/M1013/Tool_2FGP20/Housing>,
+                    </World/M1013/Tool_2FGP20/FingerPositive>,
+                ]
+                float physics:mass = 0.685
+                vector3f physics:velocity = (-0.0015186357, 0.0052164043, 0.00885274)
+                quatf xformOp:orient = (-0.4999696, 0.49626765, 0.49969378, 0.50403863)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (0.571896, 0.657158, 0.7747144)
+                token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Xform "CAD" (
+                    prepend references = @./vendor/2FGP20.usd@</tn__2FGP20_>
+                )
+                {
+                    matrix4d xformOp:transform = ( (0, 0, 0.001, 0), (0.001, 0, 0, 0), (0, 0.001, 0, 0), (-0.181741898, -0.05, 0, 1) )
+                    uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                    over "tn__2FGP20_"
+                    {
+                        over "tn__108791_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_1_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_2_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_3_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_4_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108732_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_5_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_1_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108677_Bended_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__103927_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_2_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_3_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_6_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__104110_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109303_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109273_1_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_7_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109273_"
+                        {
+                            over "tn__108801_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__Siliconepart_qC"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+
+                                over "tn__Alupart_g7"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+
+                            over "tn__108801_1_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__Siliconepart_qC"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+
+                                over "tn__Alupart_g7"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+
+                            over "tn__108713_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__CSKforM6CountersunkFlatHeadScrew1_bY07AMRW0"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def Xform "FingerPositive" (
+                prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+            )
+            {
+                vector3f physics:angularVelocity = (-0.32563233, -0.37675273, -0.11618333)
+                rel physics:filteredPairs = [
+                    </World/M1013/Tool_2FGP20/Housing>,
+                    </World/M1013/Tool_2FGP20/FingerNegative>,
+                ]
+                float physics:mass = 0.685
+                vector3f physics:velocity = (-0.0018829377, 0.0043987194, 0.011449821)
+                quatf xformOp:orient = (-0.4999696, 0.4962677, 0.49969375, 0.5040386)
+                float3 xformOp:scale = (1, 1, 1)
+                float3 xformOp:translate = (0.57188743, 0.657158, 0.77471435)
+                token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                def Xform "CAD" (
+                    prepend references = @./vendor/2FGP20.usd@</tn__2FGP20_>
+                )
+                {
+                    matrix4d xformOp:transform = ( (0, 0, 0.001, 0), (0.001, 0, 0, 0), (0, 0.001, 0, 0), (-0.181741898, -0.05, 0, 1) )
+                    uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                    over "tn__2FGP20_"
+                    {
+                        over "tn__108791_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_1_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_2_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_3_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_4_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108732_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109273_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_5_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_1_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108677_Bended_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__103927_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_2_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109120_3_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_6_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__104110_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109303_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__108686_7_" (
+                            active = false
+                        )
+                        {
+                        }
+
+                        over "tn__109273_1_"
+                        {
+                            over "tn__108801_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__Siliconepart_qC"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+
+                                over "tn__Alupart_g7"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+
+                            over "tn__108713_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__CSKforM6CountersunkFlatHeadScrew1_bY07AMRW0"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+
+                            over "tn__108801_1_" (
+                                instanceable = false
+                            )
+                            {
+                                over "tn__Siliconepart_qC"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+
+                                over "tn__Alupart_g7"
+                                {
+                                    over "Mesh" (
+                                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+                                    )
+                                    {
+                                        rel material:binding:physics = </World/M1013/Tool_2FGP20/FingerFriction>
+                                        uniform token physics:approximation = "convexHull"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            def PhysicsFixedJoint "WristMount"
+            {
+                rel physics:body0 = </World/M1013/Model/tool0>
+                rel physics:body1 = </World/M1013/Tool_2FGP20/Housing>
+                bool physics:collisionEnabled = 0
+                point3f physics:localPos0 = (0, 0, 0)
+                quatf physics:localRot0 = (-0.70710677, 0, 0.70710677, 0)
+            }
+
+            def PhysicsPrismaticJoint "FingerNegativeSlide" (
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 130
+                float drive:linear:physics:maxForce = 200
+                float drive:linear:physics:stiffness = 12000
+                float drive:linear:physics:targetPosition = 0
+                uniform token drive:linear:physics:type = "force"
+                uniform token physics:axis = "Y"
+                rel physics:body0 = </World/M1013/Tool_2FGP20/Housing>
+                rel physics:body1 = </World/M1013/Tool_2FGP20/FingerNegative>
+                bool physics:collisionEnabled = 0
+                point3f physics:localPos0 = (2.4424907e-15, -6.4268114e-8, -2.0861708e-9)
+                quatf physics:localRot0 = (1, 8.362162e-16, -7.8476597e-16, 2.7539375e-9)
+                float physics:lowerLimit = 0
+                float physics:upperLimit = 0.13
+            }
+
+            def PhysicsPrismaticJoint "FingerPositiveSlide" (
+                delete apiSchemas = ["PhysicsDriveAPI:linear", "PhysxMimicJointAPI:transY"]
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 130
+                float drive:linear:physics:maxForce = 200
+                float drive:linear:physics:stiffness = 12000
+                float drive:linear:physics:targetPosition = 0
+                uniform token drive:linear:physics:type = "force"
+                uniform token physics:axis = "Y"
+                rel physics:body0 = </World/M1013/Tool_2FGP20/Housing>
+                rel physics:body1 = </World/M1013/Tool_2FGP20/FingerPositive>
+                bool physics:collisionEnabled = 0
+                point3f physics:localPos0 = (2.4424907e-15, -6.4268114e-8, -2.0861708e-9)
+                quatf physics:localRot0 = (1, 8.362162e-16, -7.8476597e-16, 2.7539375e-9)
+                float physics:lowerLimit = -0.13
+                float physics:upperLimit = 0
+                float physxMimicJoint:transY:gearing = 1
+                float physxMimicJoint:transY:offset = 0
+                rel physxMimicJoint:transY:referenceJoint = </World/M1013/Tool_2FGP20/FingerNegativeSlide>
+                uniform token physxMimicJoint:transY:referenceJointAxis = "transY"
+            }
+        }
+    }
+
+    def Cube "Floor" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        float3 xformOp:scale = (6, 6, 0.05)
+        double3 xformOp:translate = (0, 0, -0.025)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def PhysicsScene "PhysicsScene"
+    {
+        vector3f physics:gravityDirection = (0, 0, -1)
+        float physics:gravityMagnitude = 9.81
+    }
+
+    def DomeLight "DomeLight"
+    {
+        float inputs:intensity = 500
+    }
+}
