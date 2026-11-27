@@ -91,8 +91,20 @@ def _check_unmerged_main_commits() -> tuple[str, list[str]]:
     return "|".join(seen_shas), commits
 
 
+def _is_lead_machine() -> bool:
+    """Return True only on the project lead's machine."""
+    role = _git("config", "--get", "echo-trash.role").stdout.strip().lower()
+    if role:
+        return role == "lead"
+    user_name = _git("config", "--get", "user.name").stdout.strip().lower()
+    user_email = _git("config", "--get", "user.email").stdout.strip().lower()
+    return user_name in ("jsbzzz", "전새벽") or user_email == "wjstoqur8@gmail.com"
+
+
 def _check_remote_pr_commits() -> tuple[str, list[dict]]:
-    """Find unmerged [PR] commits across remote dev branches (`origin/*` not in `origin/main`)."""
+    """Find unmerged [PR] commits across remote dev branches (Lead machine only)."""
+    if not _is_lead_machine():
+        return "", []
     refs_res = _git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/")
     if refs_res.returncode != 0:
         return "", []
