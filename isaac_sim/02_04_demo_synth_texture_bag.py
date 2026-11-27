@@ -40,10 +40,10 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 10.0
+INNER_BLUR_RADIUS = 7.0
 INNER_SPRITE_COUNT = 240
-INNER_DESATURATE_FACTOR = 0.65
-LABEL_CENTER_Y_RATIO = 0.56
+INNER_DESATURATE_FACTOR = 0.72
+LABEL_CENTER_Y_RATIO = 0.70
 LABEL_TARGET_WIDTH_PX = 165
 DEFAULT_ROOT_ITEM_WEIGHT = 1.0
 # Isaac Sim 실행 중 기존 텍스처를 덮어쓰면 파일 감시 스레드와 충돌할 수 있어,
@@ -57,7 +57,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_01_white.png",
         "base_rgb": (238, 242, 246),
         "label_hint": "incheon_20L_black",
-        "inner_strength": 0.48,
+        "inner_strength": 0.58,
         "seed": 101,
     },
     {
@@ -65,7 +65,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_02_sky.png",
         "base_rgb": (155, 208, 238),
         "label_hint": "incheon_10L_blue",
-        "inner_strength": 0.42,
+        "inner_strength": 0.52,
         "seed": 202,
     },
     {
@@ -73,7 +73,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_03_orange.png",
         "base_rgb": (240, 148, 68),
         "label_hint": "incheon_30L_brown",
-        "inner_strength": 0.42,
+        "inner_strength": 0.52,
         "seed": 303,
     },
 ]
@@ -228,9 +228,8 @@ if HAS_ISAAC:
             radii = [math.hypot(float(w_pts[vi, 0]) - cx, float(w_pts[vi, 1]) - cy) for vi in face_indices]
             max_r = max(radii) if radii else 1e-4
             fu = [(math.atan2(float(w_pts[vi, 1]) - cy, float(w_pts[vi, 0]) - cx) + math.pi) / (2.0 * math.pi) for vi in face_indices]
-            # Isaac Sim UsdUVTexture는 v=0이 이미지 상단(y=0), v=1이 이미지 하단(y=h)이므로
-            # 꼬다리(z_max)가 v=0, 바닥(z_min)이 v=1이 되도록 1.0에서 빼줍니다.
-            fv = [1.0 - (float(w_pts[vi, 2]) - z_min) / z_span for vi in face_indices]
+            # USD 표준: v=0이 이미지 하단(y=h, 바닥 z_min), v=1이 이미지 상단(y=0, 꼬다리 z_max)
+            fv = [(float(w_pts[vi, 2]) - z_min) / z_span for vi in face_indices]
             if max(fu) - min(fu) > 0.5:
                 fu = [u + 1.0 if u < 0.5 else u for u in fu]
             # 극점(중심축 근처) 버텍스는 이웃 u 평균으로 맞춰 꼬다리/바닥 소용돌이 왜곡 방지
