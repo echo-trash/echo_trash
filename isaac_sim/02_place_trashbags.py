@@ -6,8 +6,9 @@
   단독 테스트 위치 또는 복도 내 문 앞 위치에 여러 봉투를 배치할 수 있습니다.
 """
 
+import json
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import omni.usd
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
@@ -18,6 +19,10 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 TRASH_GROUP_PATH = "/World/TrashBags"
 # 이미 Z-up, 미터(m) 단위로 실물 규격(~0.24 x 0.21 x 0.26 m) 정규화된 USD 사용
 TRASH_ASSET_REL_PATH = "assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd"
+PRESETS_REL_PATH = "assets/props/trashbag_color_presets.json"
+
+# "corridor" (복도 내 다중 외형 배치) | "zone_b" (독립 테스트 구역 1개 배치)
+PLACEMENT_MODE = "corridor"
 
 # "convexDecomposition" | "sdf" | "convexHull" 중 선택
 COLLIDER_MODE = "convexDecomposition"
@@ -29,16 +34,57 @@ BAG_STATIC_FRICTION = 0.85
 BAG_DYNAMIC_FRICTION = 0.75
 BAG_RESTITUTION = 0.02
 
-# 배치할 종량제 봉투 목록 (원점 복도와 겹치지 않는 Zone B: x=20.0 구역 기본 사용)
-TRASH_PLACEMENTS: List[Dict] = [
+# 복도 내 다양한 외형(색상·크기·각도) 데이터 확보용 배치 목록 (복도 카펫 z ≈ 0.015m)
+CORRIDOR_PLACEMENTS: List[Dict] = [
+    {
+        "name": "TrashBag_Door2_White20L",
+        "pos": (-5.97, 3.33, 0.015),
+        "yaw_deg": 15.0,
+        "mass_kg": 0.9,
+        "scale": 1.0,
+        "preset": "kr_white_20l",
+    },
+    {
+        "name": "TrashBag_MidL_Pink20L",
+        "pos": (-2.20, 3.30, 0.015),
+        "yaw_deg": -35.0,
+        "mass_kg": 0.85,
+        "scale": 0.95,
+        "preset": "kr_pink_20l",
+    },
+    {
+        "name": "TrashBag_MidR_Sky10L",
+        "pos": (1.60, 2.15, 0.015),
+        "yaw_deg": 70.0,
+        "mass_kg": 0.55,
+        "scale": 0.82,
+        "preset": "kr_sky_10l",
+    },
+    {
+        "name": "TrashBag_Inner_Yellow5L",
+        "pos": (5.00, 3.25, 0.015),
+        "yaw_deg": 125.0,
+        "mass_kg": 0.35,
+        "scale": 0.68,
+        "preset": "kr_yellow_5l",
+    },
+]
+
+# 단독 테스트용 Zone B (원점 복도와 20m 이격)
+ZONE_B_PLACEMENTS: List[Dict] = [
     {
         "name": "TrashBag_01",
         "pos": (20.0, 0.0, 0.002),
         "yaw_deg": 0.0,
         "mass_kg": DEFAULT_MASS_KG,
         "scale": DEFAULT_SCALE,
+        "preset": "kr_white_20l",
     },
 ]
+
+TRASH_PLACEMENTS: List[Dict] = (
+    CORRIDOR_PLACEMENTS if PLACEMENT_MODE == "corridor" else ZONE_B_PLACEMENTS
+)
 
 
 def _find_repo_root() -> Path:
@@ -93,6 +139,35 @@ def _apply_collider_and_material(bag_prim: Usd.Prim, collider_mode: str, mat_pat
         )
 
 
+def _load_color_presets(repo_root: Path) -> Dict[str, Tuple[float, float, float]]:
+    """trashbag_color_presets.json에서 프리셋별 RGB 색상을 로드합니다."""
+    presets_file = repo_root / PRESETS_REL_PATH
+    if not presets_file.is_file():
+        return {}
+    data = json.loads(presets_file.read_text(encoding="utf-8"))
+    out: Dict[str, Tuple[float, float, float]] = {}
+    for key, val in data.get("presets", {}).items():
+        rgb = val.get("rgb")
+        if isinstance(rgb, list) and len(rgb) == 3:
+            out[key] = (float(rgb[0]), float(rgb[1]), float(rgb[2]))
+    return out
+
+
+def _apply_visual_preset(bag_prim: Usd.Prim, rgb: Optional[Tuple[float, float, float]]) -> None:
+    """봉투 내부 TrashbagVisualMat의 diffuseColor를 프리셋 색상으로 변경(주름 NormalTex 유지)."""
+    if rgb is None:
+        return
+    for prim in Usd.PrimRange(bag_prim):
+        if not prim.IsA(UsdShade.Shader):
+            continue
+        if prim.GetName() == "PBRShader":
+            shader = UsdShade.Shader(prim)
+            diff_in = shader.GetInput("diffuseColor")
+            if diff_in:
+                diff_in.ClearSources()
+                diff_in.Set(Gf.Vec3f(*rgb))
+
+
 def place_trashbags(
     placements: Optional[List[Dict]] = None,
     collider_mode: str = COLLIDER_MODE,
@@ -115,6 +190,7 @@ def place_trashbags(
 
     repo_root = _find_repo_root()
     bag_usd = repo_root / TRASH_ASSET_REL_PATH
+    color_presets = _load_color_presets(repo_root)
     mat_path = _ensure_bag_physics_material(stage)
 
     targets = placements if placements is not None else TRASH_PLACEMENTS
@@ -132,6 +208,8 @@ def place_trashbags(
         yaw_deg = float(item.get("yaw_deg", 0.0))
         mass_kg = float(item.get("mass_kg", DEFAULT_MASS_KG))
         scale = float(item.get("scale", DEFAULT_SCALE))
+        preset_key = item.get("preset")
+        rgb = color_presets.get(preset_key) if preset_key else None
 
         bag_xf = UsdGeom.Xform.Define(stage, prim_path)
         bag_prim = bag_xf.GetPrim()
@@ -152,13 +230,14 @@ def place_trashbags(
         mass_api.CreateMassAttr(mass_kg)
 
         _apply_collider_and_material(bag_prim, collider_mode, mat_path)
+        _apply_visual_preset(bag_prim, rgb)
         bbox_cache = UsdGeom.BBoxCache(
             Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render]
         )
         size = bbox_cache.ComputeWorldBound(bag_prim).ComputeAlignedRange().GetSize()
         print(
-            f"[PlaceTrash] 배치 완료: {prim_path} | pos={pos} | "
-            f"size_m={tuple(round(float(v), 3) for v in size)} | collider={collider_mode}"
+            f"[PlaceTrash] 배치 완료: {prim_path} | preset={preset_key} | pos={pos} | "
+            f"size_m={tuple(round(float(v), 3) for v in size)}"
         )
         placed_paths.append(prim_path)
 

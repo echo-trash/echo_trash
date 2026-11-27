@@ -58,7 +58,15 @@
 
 사용자가 저장, 커밋, 푸시, 업데이트 등을 요청할 때는 `.agents/skills/safe-git-collab/SKILL.md`를 참조하고 아래 안전 수칙을 지키세요.
 
-1. **`main` 브랜치 직접 작업 금지**: 현재 브랜치가 `main`이면 작업 전에 반드시 `feat/part<번호>-<작업명>` 브랜치를 만들어 전환하세요.
+1. **`main` 브랜치 직접 작업 금지 및 직관적인 브랜치 명명 규칙**:
+   - 현재 브랜치가 `main`이면 작업 전에 반드시 **`<카테고리>/<대상-핵심작업>`** 형식의 작업 브랜치를 만들어 전환하세요 (`part1`, `part2` 같은 번호나 자잘한 실험명 대신 **무슨 작업인지 한눈에 알 수 있는 영문 2~3단어** 사용).
+   - **카테고리 (5종)**:
+     - `feat/` : 새로운 기능·로봇 모델·환경 추가 *(예: `feat/tray-amr-model`, `feat/trashbag-detection`, `feat/arm-grasp-motion`)*
+     - `improve/` : 기존 기능 개선·파라미터/물리 튜닝·고도화 *(예: `improve/trashbag-physics`, `improve/prestop-alignment`)*
+     - `fix/` : 버그·오류·TF/토픽 불일치·충돌 수정 *(예: `fix/gripper-slip`, `fix/camera-tf-offset`)*
+     - `integrate/` : 두 모듈 이상 연동 및 통합 테스트 *(예: `integrate/nav-vision`, `integrate/corridor-e2e`)*
+     - `docs/` : 문서·설정·가이드 수정 *(예: `docs/update-icd`)*
+   - **브랜치 유지 원칙**: 중간 저장 때마다 새 브랜치를 파지 말고, 해당 작업 단위가 `[PR]` 커밋으로 `main`에 병합될 때까지 같은 브랜치를 유지하세요. `main` 병합이 끝난 뒤 다음 작업 단위로 넘어갈 때만 최신 `main`에서 새 작업 브랜치를 생성합니다.
 2. **선택적 스테이징**: `git add .` 또는 `git add -A`를 쓰지 마세요. `git status`를 먼저 확인한 뒤 **실제 작업한 파일 경로만 지정해 `git add`** 하세요 (`build/`, `install/`, `log/`, 임시 백업 파일 유입 차단).
 3. **파괴적 명령 금지**: `git push --force`, `git reset --hard`, `git clean -fd`는 절대 실행하지 마세요. 병합 충돌(Merge Conflict)이 발생하면 임의로 덮어쓰지 말고 사용자에게 상황을 쉽게 설명한 뒤 팀장과 함께 해결하도록 안내하세요.
 4. **명확한 커밋 메시지 및 가벼운 팀 동기화**:
