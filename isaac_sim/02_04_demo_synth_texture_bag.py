@@ -40,11 +40,12 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 7.0
-INNER_SPRITE_COUNT = 240
+INNER_BLUR_RADIUS = 5.5
+INNER_SPRITE_COUNT = 300
 INNER_DESATURATE_FACTOR = 0.72
 LABEL_CENTER_Y_RATIO = 0.70
 LABEL_TARGET_WIDTH_PX = 165
+SUBDIVIDE_LEVELS = 2
 DEFAULT_ROOT_ITEM_WEIGHT = 1.0
 # Isaac Sim 실행 중 기존 텍스처를 덮어쓰면 파일 감시 스레드와 충돌할 수 있어,
 # 이미 생성된 PNG가 있을 때는 재사용합니다. (새로 뽑고 싶을 때만 True)
@@ -144,7 +145,7 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
     if sprites:
         chosen = rng.choices(sprites, weights=weights, k=INNER_SPRITE_COUNT)
         for sp in chosen:
-            target_sz = rng.randint(36, 96)
+            target_sz = rng.randint(28, 74)
             ratio = target_sz / max(sp.width, sp.height, 1)
             sx = ratio * rng.uniform(0.75, 1.25)
             sy = ratio * rng.uniform(0.75, 1.25)
@@ -193,6 +194,58 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
 
 
 if HAS_ISAAC:
+    def _subdivide_mesh_triangles(mesh_prim: Usd.Prim, levels: int = 2) -> None:
+        """로우폴리(238삼각형) 메쉬의 UV 선형 보간 왜곡을 없애기 위해 삼각형을 4등분 세분화합니다."""
+        if levels <= 0:
+            return
+        mesh = UsdGeom.Mesh(mesh_prim)
+        pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float32)
+        fvc = np.array(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int32)
+        fvi = np.array(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32)
+
+        # 팬 삼각분할(모든 다각형 -> 삼각형)
+        tris: List[Tuple[int, int, int]] = []
+        idx = 0
+        for cnt in fvc:
+            face = fvi[idx : idx + cnt]
+            idx += cnt
+            for k in range(1, cnt - 1):
+                tris.append((int(face[0]), int(face[k]), int(face[k + 1])))
+
+        pts_list = pts.tolist()
+        for _ in range(levels):
+            edge_mid: Dict[Tuple[int, int], int] = {}
+
+            def _mid(a: int, b: int) -> int:
+                key = (a, b) if a < b else (b, a)
+                if key not in edge_mid:
+                    pa, pb = pts_list[a], pts_list[b]
+                    edge_mid[key] = len(pts_list)
+                    pts_list.append([(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5, (pa[2] + pb[2]) * 0.5])
+                return edge_mid[key]
+
+            new_tris: List[Tuple[int, int, int]] = []
+            for i0, i1, i2 in tris:
+                m01 = _mid(i0, i1)
+                m12 = _mid(i1, i2)
+                m20 = _mid(i2, i0)
+                new_tris.extend([
+                    (i0, m01, m20),
+                    (m01, i1, m12),
+                    (m20, m12, i2),
+                    (m01, m12, m20),
+                ])
+            tris = new_tris
+
+        flat_fvi = [v for t in tris for v in t]
+        mesh.GetPointsAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*p) for p in pts_list]))
+        mesh.GetFaceVertexCountsAttr().Set(Vt.IntArray([3] * len(tris)))
+        mesh.GetFaceVertexIndicesAttr().Set(Vt.IntArray(flat_fvi))
+        # 기존 로우폴리 normals/tangents가 세분화된 토폴로지와 개수가 달라지므로 제거(렌더러 자동 계산)
+        for attr_name in ("normals", "primvars:normals"):
+            if mesh_prim.HasProperty(attr_name):
+                mesh_prim.RemoveProperty(attr_name)
+
     def _apply_cylindrical_uv(mesh_prim: Usd.Prim) -> None:
         mesh = UsdGeom.Mesh(mesh_prim)
         raw_pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float32)
@@ -271,6 +324,7 @@ if HAS_ISAAC:
         for p in Usd.PrimRange(root_prim):
             if p.IsA(UsdGeom.Mesh):
                 if "bag02" in p.GetName().lower():
+                    _subdivide_mesh_triangles(p, levels=SUBDIVIDE_LEVELS)
                     _apply_cylindrical_uv(p)
                     UsdShade.MaterialBindingAPI.Apply(p).Bind(mat, UsdShade.Tokens.strongerThanDescendants)
                 else:
