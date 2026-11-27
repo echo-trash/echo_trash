@@ -28,6 +28,9 @@ GROUND_PRIM_PATH = "/World/defaultGroundPlane"
 PHYSICS_SCENE_PATH = "/World/physicsScene"
 LIGHT_PRIM_PATH = "/World/DistantLight"
 LIGHT_INTENSITY = 2500.0
+EVEN_LIGHTING_MODE = True       # True면 전방향 DomeLight만 켜고 직사광/그림자를 꺼서 균일 조명 유지
+DOME_LIGHT_PATH = "/World/EvenDomeLight"
+DOME_LIGHT_INTENSITY = 650.0
 
 
 def _find_repo_root() -> Optional[Path]:
@@ -153,14 +156,28 @@ def ensure_base_environment() -> Usd.Stage:
     else:
         print("[EnvBase] 유지: 기존 PhysicsScene 사용")
 
-    # 3) 조명 없으면 생성
+    # 3) 조명 없으면 생성 + EVEN_LIGHTING_MODE 시 전방향 균일 DomeLight 보장 및 진한 그림자 완화
     if not _has_any_light(stage):
-        light = UsdLux.DistantLight.Define(stage, LIGHT_PRIM_PATH)
-        light.CreateIntensityAttr(LIGHT_INTENSITY)
-        UsdGeom.XformCommonAPI(light.GetPrim()).SetRotate((315.0, 0.0, 30.0))
-        print(f"[EnvBase] 생성: {LIGHT_PRIM_PATH}")
+        if EVEN_LIGHTING_MODE:
+            dome = UsdLux.DomeLight.Define(stage, DOME_LIGHT_PATH)
+            dome.CreateIntensityAttr(DOME_LIGHT_INTENSITY)
+            print(f"[EnvBase] 생성: {DOME_LIGHT_PATH} (균일 조명)")
+        else:
+            light = UsdLux.DistantLight.Define(stage, LIGHT_PRIM_PATH)
+            light.CreateIntensityAttr(LIGHT_INTENSITY)
+            UsdGeom.XformCommonAPI(light.GetPrim()).SetRotate((315.0, 0.0, 30.0))
+            print(f"[EnvBase] 생성: {LIGHT_PRIM_PATH}")
     else:
         print("[EnvBase] 유지: 기존 Light 사용")
+        if EVEN_LIGHTING_MODE:
+            dome = UsdLux.DomeLight.Define(stage, DOME_LIGHT_PATH)
+            dome.CreateIntensityAttr(DOME_LIGHT_INTENSITY)
+            print(f"[EnvBase] 적용: {DOME_LIGHT_PATH} (균일 조명 intensity={DOME_LIGHT_INTENSITY})")
+            for p in stage.Traverse():
+                if p.IsA(UsdLux.DistantLight) or p.IsA(UsdLux.RectLight) or p.IsA(UsdLux.SphereLight):
+                    UsdLux.LightAPI(p).CreateIntensityAttr(0.0)
+                    UsdLux.ShadowAPI.Apply(p).CreateShadowEnableAttr(False)
+            print("[EnvBase] 기존 직사광 강도 0 및 그림자 비활성화 (EVEN_LIGHTING_MODE)")
 
     # 4) GroundPlane 없으면 생성 (기존 바닥이 작아 Zone B/C에서 끊기는 경우를 위해 200m 확장 바닥도 보장)
     if not _has_ground_plane(stage):

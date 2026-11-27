@@ -208,7 +208,7 @@ async def _run_pressure_grasp_task_impl() -> None:
     if bag_pos is None:
         print(
             f"[GraspTask] 타겟 봉투 '{TARGET_BAG_PATH}'를 찾을 수 없습니다.\n"
-            "먼저 02_place_trashbags.py를 실행해 봉투를 배치하세요."
+            "먼저 02_01_place_trashbags.py를 실행해 봉투를 배치하세요."
         )
         return
 
