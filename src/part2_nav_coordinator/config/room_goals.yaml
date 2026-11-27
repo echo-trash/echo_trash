@@ -1,0 +1,64 @@
+# Echo Trash Part 2 — 호수별 Arm AMR / Tray AMR 협업 목표 및 복도 경유지 설정
+#
+# 좌표계 기준 (frame_id: map, 단위: m / degree):
+#   - 원점 (0, 0, 0°): Arm AMR 시작점 = 왼쪽 엘베 앞 world (-5.97, 2.20), 전방 -Y (자전거 방향)
+#   - 변환식: map_x = 2.20 - world_y,  map_y = world_x + 5.97
+#   - Tray AMR 시작점: 오른쪽 엘베 앞 world (-7.81, 2.20) -> map (0.00, -1.84, 0°)
+#
+# 소화기(=임시 쓰레기) 실측 좌표:
+#   - 1번 방 (자전거 뒷바퀴 쪽 문, _2_low_02): world (-8.19, -2.87) -> map (5.07, -2.22)
+#   - 2번 방 (자전거 앞바퀴 쪽 문, _2_low_01): world (-3.02, -2.87) -> map (5.07, +2.95)
+#   - 3번 방 (2번 방 건너편 문,     _2_low_03): world (-2.63, -0.50) -> map (2.70, +3.35)
+#   - (가벽 소화기 _2_low: world (-0.73, -0.55) -> map (2.75, +5.24) — 일반 소화기, 수거 대상 아님)
+
+frame_id: "map"
+waypoint_settle_sec: 1.0
+
+# 다중 호수 연속 이동(0 <-> 1 <-> 2 <-> 3) 시 사용하는 공용 복도 교차점
+hubs:
+  # 엘리베이터 홀 남단 코너 (박스와 자전거 사이 넓은 공간)
+  corridor_west_corner: {x: 3.75, y: -1.25, yaw_deg: 0.0,  label: "엘베홀 코너 교차점"}
+  # 긴 복도 진입점 (CardboardBoxes_02와 Bicycle_01 중앙 통과)
+  corridor_east_entry:  {x: 4.00, y:  0.85, yaw_deg: 90.0, label: "긴 복도 입구 교차점"}
+
+rooms:
+  # 0번: 엘리베이터 앞 대기소
+  0:
+    name: "엘리베이터 앞 대기소"
+    zone: "elevator"
+    arm_goal:          {x: 0.00, y:  0.00, yaw_deg:   0.0}
+    tray_staging_goal: {x: 1.50, y: -1.84, yaw_deg: 180.0}
+    tray_dock_goal:    {x: 0.00, y: -1.84, yaw_deg:   0.0}
+
+  # 1번 방: 자전거 뒷바퀴 쪽 문 (소화기 map=(5.07, -2.22))
+  # - Arm: (4.25, -1.85, -25°) -> 소화기 정면 ~0.90m (범퍼 ~0.50m)
+  # - Tray: 1차 예비 대기 (2.20, -1.84) -> Arm 인식 완료 후 (3.35, -1.84)로 ~0.90m 근접 합류
+  1:
+    name: "1번 방 (자전거 뒷바퀴 쪽 문 앞 쓰레기)"
+    zone: "room1"
+    trash_map:         {x: 5.07, y: -2.22}
+    arm_goal:          {x: 4.25, y: -1.85, yaw_deg: -25.0}
+    tray_staging_goal: {x: 2.20, y: -1.84, yaw_deg:   0.0}
+    tray_dock_goal:    {x: 3.35, y: -1.84, yaw_deg:   0.0}
+
+  # 2번 방: 자전거 앞바퀴 쪽 문 (소화기 map=(5.07, +2.95))
+  # - Arm: (4.35, +2.95, 0°) -> 소화기 정면 ~0.72m
+  # - Tray: 긴 복도 입구 예비 대기 (4.05, +1.15) -> Arm 옆 (4.25, +2.05)로 ~0.91m 합류
+  2:
+    name: "2번 방 (자전거 앞바퀴 쪽 문 앞 쓰레기)"
+    zone: "corridor"
+    trash_map:         {x: 5.07, y:  2.95}
+    arm_goal:          {x: 4.35, y:  2.95, yaw_deg:   0.0}
+    tray_staging_goal: {x: 4.05, y:  1.15, yaw_deg:  90.0}
+    tray_dock_goal:    {x: 4.25, y:  2.05, yaw_deg:   0.0}
+
+  # 3번 방: 2번 방 건너편 문 (소화기 map=(2.70, +3.35))
+  # - Arm: (3.45, +3.35, 180°) -> 소화기 정면 ~0.75m
+  # - Tray: 박스 회피 대기 (3.95, +1.50) -> Arm 옆 (3.55, +2.45)로 ~0.91m 합류
+  3:
+    name: "3번 방 (2번 방 건너편 문 앞 쓰레기)"
+    zone: "corridor"
+    trash_map:         {x: 2.70, y:  3.35}
+    arm_goal:          {x: 3.45, y:  3.35, yaw_deg: 180.0}
+    tray_staging_goal: {x: 3.95, y:  1.50, yaw_deg:  90.0}
+    tray_dock_goal:    {x: 3.55, y:  2.45, yaw_deg: 180.0}

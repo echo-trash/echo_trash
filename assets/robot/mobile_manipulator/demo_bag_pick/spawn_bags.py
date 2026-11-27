@@ -28,6 +28,10 @@ BAGS = [  # 이름, 크기(폭,폭,높이 m), 질량 kg, 차 기준 (전방 m, �
     ("bag10L", (0.21, 0.21, 0.35), 3.0, (1.05, 0.00), -0.06),
     ("bag5L", (0.17, 0.17, 0.30), 1.5, (1.05, -0.36), -0.24),
 ]
+# 데모 위치로 Arm AMR 이동 (복도 중간, 앞이 넓은 곳). 시나리오 시작 위치(엘리베이터 앞)는 setup_scene.py 가 씀
+DEMO_ARM_POSE = (-2.5, -1.7, 180.0)
+_axf = UsdGeom.Xformable(st.GetPrimAtPath("/World/arm_amr")); _axf.ClearXformOpOrder()
+_axf.AddTranslateOp().Set(Gf.Vec3d(DEMO_ARM_POSE[0], DEMO_ARM_POSE[1], 0.0)); _axf.AddRotateZOp().Set(DEMO_ARM_POSE[2])
 car = UsdGeom.Xformable(st.GetPrimAtPath("/World/arm_amr")).ComputeLocalToWorldTransform(0)
 cp = np.array(car.ExtractTranslation()); fwd = np.array(car.TransformDir(Gf.Vec3d(1, 0, 0))); left = np.array(car.TransformDir(Gf.Vec3d(0, 1, 0)))
 # Tray: Arm 오른쪽 0.75 m, 같은 방향
