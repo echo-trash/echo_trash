@@ -19,6 +19,7 @@
 
 import json
 import math
+import time
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -79,16 +80,28 @@ class CamTeleopNode(Node):
 
         self.shot_idx = len(self.meta_records) + 1
         self.latest_bgr: np.ndarray | None = None
+        self.last_rx_time: float = 0.0
 
         # 초기 카메라 상태 (Zone B 기본 시점)
         self.x, self.y, self.z, self.yaw_deg, self.pitch_deg = PRESETS["3"]
 
         cmd_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.pub_pose = self.create_publisher(Pose, CMD_POSE_TOPIC, cmd_qos)
-        img_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
-        self.sub_rgb = self.create_subscription(Image, RGB_TOPIC, self._on_image, img_qos)
+        self.img_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+        self.sub_rgb = self.create_subscription(Image, RGB_TOPIC, self._on_image, self.img_qos)
+
+    def reconnect_rgb(self) -> None:
+        """다른 창 전환 후 스트림이 멈췄을 때 RGB 구독을 재생성하고 현재 포즈를 재전송합니다."""
+        try:
+            self.destroy_subscription(self.sub_rgb)
+        except Exception:
+            pass
+        self.sub_rgb = self.create_subscription(Image, RGB_TOPIC, self._on_image, self.img_qos)
+        self.publish_pose()
+        print("[Teleop] RGB 구독 재연결 & 포즈 재송신 요청")
 
     def _on_image(self, msg: Image) -> None:
+        self.last_rx_time = time.monotonic()
         arr = np.frombuffer(msg.data, dtype=np.uint8)
         if msg.encoding in ("rgb8", "rgba8"):
             ch = 4 if msg.encoding == "rgba8" else 3
@@ -171,6 +184,9 @@ class CamTeleopNode(Node):
             self.pitch_deg = min(80.0, self.pitch_deg + PITCH_STEP_DEG)
         elif ch in PRESETS:
             self.x, self.y, self.z, self.yaw_deg, self.pitch_deg = PRESETS[ch]
+        elif ch == "r":
+            self.reconnect_rgb()
+            moved = False
         elif key == 32:  # SPACE
             self.save_capture()
             moved = False
@@ -196,14 +212,25 @@ def main() -> None:
             rclpy.spin_once(node, timeout_sec=0.02)
             if node.latest_bgr is not None:
                 disp = node.latest_bgr.copy()
+                stale_sec = time.monotonic() - node.last_rx_time if node.last_rx_time > 0 else 999.0
                 hud = (
                     f"pos=({node.x:.2f},{node.y:.2f},{node.z:.2f}) "
                     f"yaw={node.yaw_deg:.0f} pitch={node.pitch_deg:.0f} | "
-                    f"WASD/QE/IJKL | SPACE:Snap({node.shot_idx})"
+                    f"SPACE:Snap({node.shot_idx}) R:Reconnect"
                 )
                 cv2.putText(
-                    disp, hud, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 255, 0), 2
+                    disp, hud, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 2
                 )
+                if stale_sec > 2.0:
+                    cv2.putText(
+                        disp,
+                        f"NO SIGNAL ({stale_sec:.0f}s) - Press R or re-run 03_debug_ros_cam.py",
+                        (12, 60),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.60,
+                        (0, 0, 255),
+                        2,
+                    )
                 cv2.imshow(WINDOW_NAME, disp)
             else:
                 blank = np.zeros((360, 720, 3), dtype=np.uint8)

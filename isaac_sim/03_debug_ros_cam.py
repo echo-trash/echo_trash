@@ -76,12 +76,14 @@ def _set_camera_look_at(cam_prim: Usd.Prim, cam_pos: Gf.Vec3d, target_pos: Gf.Ve
     _set_camera_pose_matrix(cam_prim, rot_mat)
 
 
-def _ensure_ros2_camera_graph(stage: Usd.Stage) -> None:
+def _ensure_ros2_camera_graph(stage: Usd.Stage, force_recreate: bool = True) -> None:
     """OmniGraph Action Graph(OnTick 기반)를 생성해 Stop/Play 무관하게 RGB 토픽을 발행합니다."""
     enable_extension("isaacsim.ros2.bridge")
     if stage.GetPrimAtPath(GRAPH_PATH).IsValid():
-        print(f"[DebugCam] 유지: 기존 OmniGraph 사용 ({GRAPH_PATH})")
-        return
+        if not force_recreate:
+            print(f"[DebugCam] 유지: 기존 OmniGraph 사용 ({GRAPH_PATH})")
+            return
+        stage.RemovePrim(Sdf.Path(GRAPH_PATH))
 
     keys = og.Controller.Keys
     og.Controller.edit(
@@ -99,9 +101,11 @@ def _ensure_ros2_camera_graph(stage: Usd.Stage) -> None:
                 ("CreateRenderProduct.inputs:cameraPrim", [Sdf.Path(CAM_PRIM_PATH)]),
                 ("CreateRenderProduct.inputs:width", RENDER_RESOLUTION[0]),
                 ("CreateRenderProduct.inputs:height", RENDER_RESOLUTION[1]),
+                ("CreateRenderProduct.inputs:enabled", True),
                 ("ROS2CameraHelper.inputs:topicName", ROS2_RGB_TOPIC),
                 ("ROS2CameraHelper.inputs:frameId", ROS2_FRAME_ID),
                 ("ROS2CameraHelper.inputs:type", "rgb"),
+                ("ROS2CameraHelper.inputs:enabled", True),
             ],
             keys.CONNECT: [
                 ("OnTick.outputs:tick", "CreateRenderProduct.inputs:execIn"),

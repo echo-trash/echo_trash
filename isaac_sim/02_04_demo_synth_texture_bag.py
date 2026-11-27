@@ -8,6 +8,7 @@
 
 import asyncio
 import math
+import os
 import random
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 try:
+    import omni.kit.app
     import omni.kit.asset_converter as converter
     import omni.usd
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
@@ -38,20 +40,24 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 3.5
-INNER_SPRITE_COUNT = 110
-LABEL_CENTER_Y_RATIO = 0.68
-LABEL_TARGET_WIDTH_PX = 185
+INNER_BLUR_RADIUS = 10.0
+INNER_SPRITE_COUNT = 240
+INNER_DESATURATE_FACTOR = 0.65
+LABEL_CENTER_Y_RATIO = 0.56
+LABEL_TARGET_WIDTH_PX = 165
 DEFAULT_ROOT_ITEM_WEIGHT = 1.0
+# Isaac Sim 실행 중 기존 텍스처를 덮어쓰면 파일 감시 스레드와 충돌할 수 있어,
+# 이미 생성된 PNG가 있을 때는 재사용합니다. (새로 뽑고 싶을 때만 True)
+REGENERATE_TEXTURES_IN_ISAAC = False
 
 # 생성할 3가지 샘플 조합
 DEMO_SAMPLES: List[Dict] = [
     {
         "name": "Bag_01_White_20L",
         "out_png": "demo_synth_01_white.png",
-        "base_rgb": (240, 244, 248),
+        "base_rgb": (238, 242, 246),
         "label_hint": "incheon_20L_black",
-        "inner_strength": 0.72,
+        "inner_strength": 0.48,
         "seed": 101,
     },
     {
@@ -59,7 +65,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_02_sky.png",
         "base_rgb": (155, 208, 238),
         "label_hint": "incheon_10L_blue",
-        "inner_strength": 0.68,
+        "inner_strength": 0.42,
         "seed": 202,
     },
     {
@@ -67,7 +73,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_03_orange.png",
         "base_rgb": (240, 148, 68),
         "label_hint": "incheon_30L_brown",
-        "inner_strength": 0.68,
+        "inner_strength": 0.42,
         "seed": 303,
     },
 ]
@@ -103,20 +109,26 @@ def _load_weighted_inner_items(inner_root: Path) -> Tuple[List[Image.Image], Lis
             except ValueError:
                 continue
             if w_val > 0:
-                for p in sorted(sub.glob("*.png")):
-                    sprites.append(Image.open(p).convert("RGBA"))
-                    weights.append(w_val)
+                pngs = sorted(sub.glob("*.png"))
+                if pngs:
+                    per_item_w = w_val / len(pngs)
+                    for p in pngs:
+                        sprites.append(Image.open(p).convert("RGBA"))
+                        weights.append(per_item_w)
     for p in sorted(inner_root.glob("*.png")):
         sprites.append(Image.open(p).convert("RGBA"))
         weights.append(DEFAULT_ROOT_ITEM_WEIGHT)
     return sprites, weights
 
 
-def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
+def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = True) -> Path:
     """지정된 샘플 설정(색상·라벨·시드·비침 강도)으로 1024x512 합성 PNG를 생성합니다."""
     synth_dir = pack_dir / "textures_synth"
     synth_dir.mkdir(parents=True, exist_ok=True)
     out_path = synth_dir / sample["out_png"]
+    if not force_regen and out_path.is_file():
+        print(f"[DemoSynth] 기존 텍스처 재사용: {out_path.name}")
+        return out_path
 
     repo_root = pack_dir.parents[2]
     synth_assets_dir = repo_root / SYNTH_ASSETS_REL_DIR
@@ -127,21 +139,21 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
     rng = random.Random(sample["seed"])
     base_rgb: Tuple[int, int, int] = sample["base_rgb"]
 
-    # 1) 내부 쓰레기 레이어 (촘촘하게 꽉 채워 빈 공간 최소화)
+    # 1) 내부 쓰레기 레이어 (작고 촘촘하게 채운 뒤 부드럽게 블러 + 채도 완화)
     inner_img = Image.new("RGBA", (w, h), (*base_rgb, 255))
     if sprites:
         chosen = rng.choices(sprites, weights=weights, k=INNER_SPRITE_COUNT)
         for sp in chosen:
-            target_sz = rng.randint(55, 155)
+            target_sz = rng.randint(36, 96)
             ratio = target_sz / max(sp.width, sp.height, 1)
-            sx = ratio * rng.uniform(0.65, 1.35)
-            sy = ratio * rng.uniform(0.65, 1.35)
+            sx = ratio * rng.uniform(0.75, 1.25)
+            sy = ratio * rng.uniform(0.75, 1.25)
             sp_rs = sp.resize(
-                (max(16, int(sp.width * sx)), max(16, int(sp.height * sy))),
+                (max(14, int(sp.width * sx)), max(14, int(sp.height * sy))),
                 Image.BILINEAR,
             ).rotate(rng.uniform(0, 360), expand=True, resample=Image.BILINEAR)
             cx = rng.randint(0, w)
-            cy = rng.randint(int(h * 0.28), int(h * 0.94))
+            cy = rng.randint(int(h * 0.30), int(h * 0.95))
             for ox in (-w, 0, w):
                 inner_img.alpha_composite(sp_rs, (cx + ox - sp_rs.width // 2, cy - sp_rs.height // 2))
         inner_rgb = inner_img.convert("RGB")
@@ -150,10 +162,13 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
 
     inner_blur = inner_rgb.filter(ImageFilter.GaussianBlur(radius=INNER_BLUR_RADIUS))
     inner_arr = np.asarray(inner_blur, dtype=np.float32)
+    # 비닐을 투과할 때 원색이 죽고 부드럽게 보이는 효과 (채도 완화)
+    luma = inner_arr.mean(axis=2, keepdims=True)
+    inner_arr = luma * (1.0 - INNER_DESATURATE_FACTOR) + inner_arr * INNER_DESATURATE_FACTOR
     base_arr = np.full((h, w, 3), base_rgb, dtype=np.float32)
 
-    y_grad = np.linspace(0.20, 1.0, h, dtype=np.float32)[:, None, None]
-    eff_strength = np.clip(float(sample["inner_strength"]) * y_grad, 0.0, 0.88)
+    y_grad = np.linspace(0.15, 1.0, h, dtype=np.float32)[:, None, None]
+    eff_strength = np.clip(float(sample["inner_strength"]) * y_grad, 0.0, 0.72)
     mixed = base_arr * (1.0 - eff_strength) + inner_arr * eff_strength
 
     # 2) 앞·뒷면 라벨 합성
@@ -170,7 +185,9 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
             bag_rgba.alpha_composite(lbl_rs, (center_x - lbl_rs.width // 2, cy - lbl_rs.height // 2))
 
     bag_img = bag_rgba.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.4))
-    bag_img.save(out_path)
+    tmp_path = synth_dir / f".tmp_{sample['out_png']}"
+    bag_img.save(tmp_path, format="PNG")
+    os.replace(tmp_path, out_path)
     print(f"[DemoSynth] 생성 완료: {out_path.name} (sprites={len(sprites)}, label={sample.get('label_hint')})")
     return out_path
 
@@ -198,19 +215,33 @@ if HAS_ISAAC:
         z_min = float(w_pts[:, 2].min())
         z_span = max(float(w_pts[:, 2].max()) - z_min, 1e-4)
 
+        # 공식 API로 기존 st primvar(+indices)를 통째로 제거한 뒤 faceVarying으로 새로 생성
+        primvars_api = UsdGeom.PrimvarsAPI(mesh)
+        if primvars_api.HasPrimvar("st"):
+            primvars_api.RemovePrimvar("st")
+
         uv_list = []
         idx = 0
         for cnt in fvc:
             face_indices = fvi[idx : idx + cnt]
             idx += cnt
+            radii = [math.hypot(float(w_pts[vi, 0]) - cx, float(w_pts[vi, 1]) - cy) for vi in face_indices]
+            max_r = max(radii) if radii else 1e-4
             fu = [(math.atan2(float(w_pts[vi, 1]) - cy, float(w_pts[vi, 0]) - cx) + math.pi) / (2.0 * math.pi) for vi in face_indices]
-            fv = [(float(w_pts[vi, 2]) - z_min) / z_span for vi in face_indices]
+            # Isaac Sim UsdUVTexture는 v=0이 이미지 상단(y=0), v=1이 이미지 하단(y=h)이므로
+            # 꼬다리(z_max)가 v=0, 바닥(z_min)이 v=1이 되도록 1.0에서 빼줍니다.
+            fv = [1.0 - (float(w_pts[vi, 2]) - z_min) / z_span for vi in face_indices]
             if max(fu) - min(fu) > 0.5:
                 fu = [u + 1.0 if u < 0.5 else u for u in fu]
+            # 극점(중심축 근처) 버텍스는 이웃 u 평균으로 맞춰 꼬다리/바닥 소용돌이 왜곡 방지
+            valid_u = [u for u, r in zip(fu, radii) if r >= 0.08 * max_r]
+            if valid_u and len(valid_u) < len(fu):
+                mean_u = sum(valid_u) / len(valid_u)
+                fu = [mean_u if r < 0.08 * max_r else u for u, r in zip(fu, radii)]
             for u, v in zip(fu, fv):
                 uv_list.append(Gf.Vec2f(float(u), float(v)))
 
-        st_pv = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
+        st_pv = primvars_api.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
         st_pv.Set(Vt.Vec2fArray(uv_list))
 
     def _bind_synth_material(stage: Usd.Stage, slot_path: str, root_prim: Usd.Prim, synth_tex: Path) -> None:
@@ -282,9 +313,13 @@ if HAS_ISAAC:
                 print(f"[DemoSynth] 변환 실패: {task.get_error_message()}")
                 return
 
+        removed_any = False
         for old_path in ("/World/TrashVariants2x2", "/World/PreviewNewTrash", "/World/DemoSynthBag", DEMO_GROUP_PATH):
             if stage.GetPrimAtPath(old_path).IsValid():
                 stage.RemovePrim(Sdf.Path(old_path))
+                removed_any = True
+        if removed_any:
+            await omni.kit.app.get_app().next_update_async()
 
         UsdGeom.Xform.Define(stage, DEMO_GROUP_PATH)
         bbox_cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
@@ -301,7 +336,7 @@ if HAS_ISAAC:
             model_prim = UsdGeom.Xform.Define(stage, f"{slot_path}/Model").GetPrim()
             model_prim.GetReferences().AddReference(str(pack_usd))
 
-            synth_tex = synthesize_bag_texture(pack_dir, sample)
+            synth_tex = synthesize_bag_texture(pack_dir, sample, force_regen=REGENERATE_TEXTURES_IN_ISAAC)
             _bind_synth_material(stage, slot_path, model_prim, synth_tex)
 
             m_xf = UsdGeom.Xformable(model_prim)
