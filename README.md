@@ -1,6 +1,6 @@
 # Echo Trash (가제)
 
-NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 하이브리드 쓰레기 수거 모바일 매니퓰레이터** 프로젝트입니다.
+NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 하이브리드 쓰레기 수거 2대 협업 로봇(`Arm AMR` + `Tray AMR`)** 프로젝트입니다.
 
 ## 1. 디렉터리 구조 및 파트별 작업 구역
 
@@ -12,10 +12,12 @@ echo_trash/
 ├── docs/                            # 프로젝트 기획·시스템 명세·회의 시트·인터페이스(ICD)
 │   ├── 00_KICKOFF_AGENDA.md         # 킥오프 회의 진행 및 결정 체크시트
 │   ├── 01_BR_DRAFT.md               # 비즈니스/서비스 기획서 (BR)
-│   ├── 02_SR_DRAFT.md               # 시스템 요구사항 명세 및 상태 흐름도 (SR)
+│   ├── 02_SR_DRAFT.md               # 시스템 요구사항 명세 및 상위 상태 흐름도 (SR)
 │   ├── 03_MASTER_PLAN_WBS.md        # 일정표(~12/4) 및 4인 역할 분담 (WBS)
 │   ├── 04_ICD_TEMPLATE.md           # 파트 간 ROS 2 토픽/서비스/좌표계 약속 (ICD)
-│   └── 05_DEV_ENV_AND_NETWORK.md    # 스위치망(10.10.0.x + Wi-Fi) 및 원격 연동 가이드
+│   ├── 05_DEV_ENV_AND_NETWORK.md    # 스위치망(10.10.0.x + Wi-Fi) 및 원격 연동 가이드
+│   ├── 06_MODULE_ARCHITECTURE.md    # 파트별 경계·입출력 배선 및 단계별 통합 플로우차트
+│   └── 07_EXECUTION_PLAN_AND_CRITICAL_PATH.md # 사전 조사·페어 분담·크리티컬 패스 실행 계획서
 ├── scripts/
 │   └── ros_net_env.sh               # 유선 IP 자동 고정(FastDDS) + ROS_DOMAIN_ID 설정 스크립트
 ├── assets/                          # [Part 1 담당] 로봇/복도/장애물/쓰레기봉투 3D 에셋

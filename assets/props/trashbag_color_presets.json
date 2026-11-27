@@ -1,0 +1,55 @@
+{
+  "asset_source": "assets/props/trashbag_2k.gltf/trashbag_2k.gltf",
+  "normalized_usd": "assets/props/trashbag_2k_temp.usd",
+  "recommended_transform": {
+    "rotate_x_deg": 90.0,
+    "scale_default_20L": [0.45, 0.45, 0.45],
+    "note": "glTF Y-up -> Isaac Sim Z-up correction; 0.45 scale approximates 10~20L standard (~24x21x26cm). Adjust together with gripper opening."
+  },
+  "visual_material_recipe": {
+    "double_sided": true,
+    "disconnect_metallic_roughness_texture": true,
+    "roughness_factor": 0.25,
+    "keep_normal_texture": true,
+    "enable_opacity": false,
+    "texture_synthesis": {
+      "blur_radius_px_at_1024": 0.8,
+      "inner_rgb_formula": "clip(0.08 + img * 3.4, 0.05, 0.98)",
+      "inner_mask_formula": "clip(0.45 + chroma * 2.5 + clip(lum - 0.03, 0, 1) * 2.8, 0.45, 0.98)",
+      "wrinkle_shade": "0.85 + 0.18 * clip(lum / 0.20, 0, 1)",
+      "translucency_strength_range": [0.82, 0.92],
+      "bag_vs_inner_mix": [0.18, 0.82],
+      "label_overlay": "Volume-rate box + barcode (WASTE 20L / REUSE 20L / WASTE 10L / FOOD 5L)"
+    }
+  },
+  "presets": {
+    "kr_white_20l": {
+      "label": "우유빛 흰색 종량제 20L",
+      "rgb": [0.94, 0.95, 0.96],
+      "ink_rgb_255": [35, 75, 150],
+      "print_text": "WASTE 20L",
+      "trans_str": 0.92
+    },
+    "kr_pink_20l": {
+      "label": "연분홍 재사용 종량제 20L",
+      "rgb": [0.92, 0.78, 0.82],
+      "ink_rgb_255": [140, 35, 70],
+      "print_text": "REUSE 20L",
+      "trans_str": 0.88
+    },
+    "kr_sky_10l": {
+      "label": "연하늘 종량제 10L",
+      "rgb": [0.78, 0.89, 0.96],
+      "ink_rgb_255": [25, 80, 145],
+      "print_text": "WASTE 10L",
+      "trans_str": 0.85
+    },
+    "kr_yellow_5l": {
+      "label": "연노랑 음식물/특수 5L",
+      "rgb": [0.94, 0.89, 0.64],
+      "ink_rgb_255": [130, 95, 20],
+      "print_text": "FOOD 5L",
+      "trans_str": 0.82
+    }
+  }
+}
