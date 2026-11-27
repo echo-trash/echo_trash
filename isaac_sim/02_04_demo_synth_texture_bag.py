@@ -40,11 +40,11 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 5.0
-INNER_SPRITE_COUNT = 420
-INNER_DESATURATE_FACTOR = 0.72
-LABEL_CENTER_Y_RATIO = 0.66
-LABEL_TARGET_WIDTH_PX = 165
+INNER_BLUR_RADIUS = 2.0
+INNER_SPRITE_COUNT = 180
+INNER_DESATURATE_FACTOR = 0.90
+LABEL_CENTER_Y_RATIO = 0.62
+LABEL_TARGET_WIDTH_PX = 185
 SUBDIVIDE_LEVELS = 2
 DEFAULT_ROOT_ITEM_WEIGHT = 1.0
 # Isaac Sim 실행 중 기존 텍스처를 덮어쓰면 파일 감시 스레드와 충돌할 수 있어,
@@ -58,7 +58,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_01_white.png",
         "base_rgb": (238, 242, 246),
         "label_hint": "incheon_20L_black",
-        "inner_strength": 0.58,
+        "inner_strength": 0.68,
         "seed": 101,
     },
     {
@@ -66,7 +66,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_02_sky.png",
         "base_rgb": (155, 208, 238),
         "label_hint": "incheon_10L_blue",
-        "inner_strength": 0.52,
+        "inner_strength": 0.62,
         "seed": 202,
     },
     {
@@ -74,7 +74,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_03_orange.png",
         "base_rgb": (240, 148, 68),
         "label_hint": "incheon_30L_brown",
-        "inner_strength": 0.52,
+        "inner_strength": 0.62,
         "seed": 303,
     },
 ]
@@ -145,7 +145,7 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
     if sprites:
         chosen = rng.choices(sprites, weights=weights, k=INNER_SPRITE_COUNT)
         for sp in chosen:
-            target_sz = rng.randint(24, 54)
+            target_sz = rng.randint(32, 72)
             ratio = target_sz / max(sp.width, sp.height, 1)
             sx = ratio * rng.uniform(0.75, 1.25)
             sy = ratio * rng.uniform(0.75, 1.25)
@@ -172,7 +172,7 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
     eff_strength = np.clip(float(sample["inner_strength"]) * y_grad, 0.0, 0.72)
     mixed = base_arr * (1.0 - eff_strength) + inner_arr * eff_strength
 
-    # 2) 앞·뒷면 라벨 합성
+    # 2) 오른쪽 절반(u: 0.5~1.0, 앞/뒷면용)에만 라벨 합성; 왼쪽 절반(u: 0.0~0.5)은 라벨 없는 순수 쓰레기 타일
     bag_rgba = Image.fromarray(np.clip(mixed, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
     if label_files:
         hint = sample.get("label_hint", "")
@@ -182,8 +182,8 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
         scale = LABEL_TARGET_WIDTH_PX / max(lbl.width, 1)
         lbl_rs = lbl.resize((LABEL_TARGET_WIDTH_PX, max(16, int(lbl.height * scale))), Image.BILINEAR)
         cy = int(h * LABEL_CENTER_Y_RATIO)
-        for center_x in (int(w * 0.25), int(w * 0.75)):
-            bag_rgba.alpha_composite(lbl_rs, (center_x - lbl_rs.width // 2, cy - lbl_rs.height // 2))
+        center_x = int(w * 0.75)
+        bag_rgba.alpha_composite(lbl_rs, (center_x - lbl_rs.width // 2, cy - lbl_rs.height // 2))
 
     bag_img = bag_rgba.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.4))
     tmp_path = synth_dir / f".tmp_{sample['out_png']}"
@@ -247,13 +247,12 @@ if HAS_ISAAC:
                 mesh_prim.RemoveProperty(attr_name)
 
     def _apply_cylindrical_uv(mesh_prim: Usd.Prim) -> None:
+        """주름·날개에서의 찰흙 왜곡을 막기 위해 법선 방향별 Triplanar(Box) UV를 적용합니다."""
         mesh = UsdGeom.Mesh(mesh_prim)
         raw_pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float32)
         fvc = np.array(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int32)
         fvi = np.array(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32)
 
-        # glTF->USD 변환 시 중간 노드의 회전(예: RotateX 90)으로 로컬 축이 Z-up과 다를 수 있으므로
-        # 실제 월드 좌표계(+Z가 위쪽 꼬다리 방향)로 변환해 원통 UV를 계산
         xform_cache = UsdGeom.XformCache(Usd.TimeCode.Default())
         l2w = xform_cache.GetLocalToWorldTransform(mesh_prim)
         w_pts = np.array(
@@ -264,14 +263,11 @@ if HAS_ISAAC:
             dtype=np.float32,
         )
 
-        cx, cy = float(w_pts[:, 0].mean()), float(w_pts[:, 1].mean())
-        # 바닥에 눕혀진 날개 면에서도 v가 멈추지 않도록 높이(z)에서 중심 반경(r)의 일부를 빼서 전개 거리로 매핑
-        radii_all = np.hypot(w_pts[:, 0] - cx, w_pts[:, 1] - cy)
-        surf_h = w_pts[:, 2] - 0.45 * radii_all
-        h_min = float(surf_h.min())
-        h_span = max(float(surf_h.max()) - h_min, 1e-4)
+        bmin = w_pts.min(axis=0)
+        bmax = w_pts.max(axis=0)
+        span = np.maximum(bmax - bmin, 1e-4)
+        norm_pts = (w_pts - bmin) / span
 
-        # 공식 API로 기존 st primvar(+indices)를 통째로 제거한 뒤 faceVarying으로 새로 생성
         primvars_api = UsdGeom.PrimvarsAPI(mesh)
         if primvars_api.HasPrimvar("st"):
             primvars_api.RemovePrimvar("st")
@@ -281,20 +277,30 @@ if HAS_ISAAC:
         for cnt in fvc:
             face_indices = fvi[idx : idx + cnt]
             idx += cnt
-            radii = [float(radii_all[vi]) for vi in face_indices]
-            max_r = max(radii) if radii else 1e-4
-            fu = [(math.atan2(float(w_pts[vi, 1]) - cy, float(w_pts[vi, 0]) - cx) + math.pi) / (2.0 * math.pi) for vi in face_indices]
-            # USD 표준: v=0이 이미지 하단(바닥/날개 끝), v=1이 이미지 상단(꼬다리)
-            fv = [(float(surf_h[vi]) - h_min) / h_span for vi in face_indices]
-            if max(fu) - min(fu) > 0.5:
-                fu = [u + 1.0 if u < 0.5 else u for u in fu]
-            # 극점(중심축 근처) 버텍스는 이웃 u 평균으로 맞춰 꼬다리/바닥 소용돌이 왜곡 방지
-            valid_u = [u for u, r in zip(fu, radii) if r >= 0.08 * max_r]
-            if valid_u and len(valid_u) < len(fu):
-                mean_u = sum(valid_u) / len(valid_u)
-                fu = [mean_u if r < 0.08 * max_r else u for u, r in zip(fu, radii)]
-            for u, v in zip(fu, fv):
-                uv_list.append(Gf.Vec2f(float(u), float(v)))
+            p0, p1, p2 = w_pts[face_indices[0]], w_pts[face_indices[1]], w_pts[face_indices[2]]
+            n = np.cross(p1 - p0, p2 - p0)
+            an = np.abs(n)
+
+            if an[2] >= an[0] and an[2] >= an[1]:
+                # 윗면 / 바닥 날개 -> 왼쪽 절반(순수 쓰레기) X-Y 1:1 투영
+                for vi in face_indices:
+                    u = 0.02 + float(norm_pts[vi, 0]) * 0.46
+                    v = 0.05 + float(norm_pts[vi, 1]) * 0.65
+                    uv_list.append(Gf.Vec2f(u, v))
+            elif an[0] >= an[1]:
+                # 앞 / 뒷면(+X / -X) -> 오른쪽 절반(라벨 + 쓰레기), 방향별 좌우 반전 보정
+                flip_y = n[0] < 0
+                for vi in face_indices:
+                    uy = 1.0 - float(norm_pts[vi, 1]) if flip_y else float(norm_pts[vi, 1])
+                    u = 0.52 + uy * 0.46
+                    v = 0.02 + float(norm_pts[vi, 2]) * 0.96
+                    uv_list.append(Gf.Vec2f(u, v))
+            else:
+                # 좌 / 우 옆면 -> 왼쪽 절반(순수 쓰레기) X-Z 투영
+                for vi in face_indices:
+                    u = 0.02 + float(norm_pts[vi, 0]) * 0.46
+                    v = 0.02 + float(norm_pts[vi, 2]) * 0.96
+                    uv_list.append(Gf.Vec2f(u, v))
 
         st_pv = primvars_api.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
         st_pv.Set(Vt.Vec2fArray(uv_list))
