@@ -38,9 +38,10 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 6
-LABEL_CENTER_Y_RATIO = 0.65
-LABEL_TARGET_WIDTH_PX = 145
+INNER_BLUR_RADIUS = 3.5
+INNER_SPRITE_COUNT = 110
+LABEL_CENTER_Y_RATIO = 0.68
+LABEL_TARGET_WIDTH_PX = 185
 DEFAULT_ROOT_ITEM_WEIGHT = 1.0
 
 # 생성할 3가지 샘플 조합
@@ -50,7 +51,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_01_white.png",
         "base_rgb": (240, 244, 248),
         "label_hint": "incheon_20L_black",
-        "inner_strength": 0.55,
+        "inner_strength": 0.72,
         "seed": 101,
     },
     {
@@ -58,7 +59,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_02_sky.png",
         "base_rgb": (155, 208, 238),
         "label_hint": "incheon_10L_blue",
-        "inner_strength": 0.50,
+        "inner_strength": 0.68,
         "seed": 202,
     },
     {
@@ -66,7 +67,7 @@ DEMO_SAMPLES: List[Dict] = [
         "out_png": "demo_synth_03_orange.png",
         "base_rgb": (240, 148, 68),
         "label_hint": "incheon_30L_brown",
-        "inner_strength": 0.45,
+        "inner_strength": 0.68,
         "seed": 303,
     },
 ]
@@ -126,12 +127,12 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
     rng = random.Random(sample["seed"])
     base_rgb: Tuple[int, int, int] = sample["base_rgb"]
 
-    # 1) 내부 쓰레기 레이어
+    # 1) 내부 쓰레기 레이어 (촘촘하게 꽉 채워 빈 공간 최소화)
     inner_img = Image.new("RGBA", (w, h), (*base_rgb, 255))
     if sprites:
-        chosen = rng.choices(sprites, weights=weights, k=38)
+        chosen = rng.choices(sprites, weights=weights, k=INNER_SPRITE_COUNT)
         for sp in chosen:
-            target_sz = rng.randint(65, 145)
+            target_sz = rng.randint(55, 155)
             ratio = target_sz / max(sp.width, sp.height, 1)
             sx = ratio * rng.uniform(0.65, 1.35)
             sy = ratio * rng.uniform(0.65, 1.35)
@@ -140,7 +141,7 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
                 Image.BILINEAR,
             ).rotate(rng.uniform(0, 360), expand=True, resample=Image.BILINEAR)
             cx = rng.randint(0, w)
-            cy = rng.randint(int(h * 0.25), int(h * 0.90))
+            cy = rng.randint(int(h * 0.28), int(h * 0.94))
             for ox in (-w, 0, w):
                 inner_img.alpha_composite(sp_rs, (cx + ox - sp_rs.width // 2, cy - sp_rs.height // 2))
         inner_rgb = inner_img.convert("RGB")
@@ -151,8 +152,8 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
     inner_arr = np.asarray(inner_blur, dtype=np.float32)
     base_arr = np.full((h, w, 3), base_rgb, dtype=np.float32)
 
-    y_grad = np.linspace(0.25, 1.0, h, dtype=np.float32)[:, None, None]
-    eff_strength = np.clip(float(sample["inner_strength"]) * y_grad, 0.0, 0.85)
+    y_grad = np.linspace(0.20, 1.0, h, dtype=np.float32)[:, None, None]
+    eff_strength = np.clip(float(sample["inner_strength"]) * y_grad, 0.0, 0.88)
     mixed = base_arr * (1.0 - eff_strength) + inner_arr * eff_strength
 
     # 2) 앞·뒷면 라벨 합성
@@ -177,20 +178,33 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict) -> Path:
 if HAS_ISAAC:
     def _apply_cylindrical_uv(mesh_prim: Usd.Prim) -> None:
         mesh = UsdGeom.Mesh(mesh_prim)
-        pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float32)
+        raw_pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float32)
         fvc = np.array(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int32)
         fvi = np.array(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32)
-        cx, cy = float(pts[:, 0].mean()), float(pts[:, 1].mean())
-        z_min = float(pts[:, 2].min())
-        z_span = max(float(pts[:, 2].max()) - z_min, 1e-4)
+
+        # glTF->USD 변환 시 중간 노드의 회전(예: RotateX 90)으로 로컬 축이 Z-up과 다를 수 있으므로
+        # 실제 월드 좌표계(+Z가 위쪽 꼬다리 방향)로 변환해 원통 UV를 계산
+        xform_cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+        l2w = xform_cache.GetLocalToWorldTransform(mesh_prim)
+        w_pts = np.array(
+            [
+                [p[0], p[1], p[2]]
+                for p in (l2w.Transform(Gf.Vec3d(float(pt[0]), float(pt[1]), float(pt[2]))) for pt in raw_pts)
+            ],
+            dtype=np.float32,
+        )
+
+        cx, cy = float(w_pts[:, 0].mean()), float(w_pts[:, 1].mean())
+        z_min = float(w_pts[:, 2].min())
+        z_span = max(float(w_pts[:, 2].max()) - z_min, 1e-4)
 
         uv_list = []
         idx = 0
         for cnt in fvc:
             face_indices = fvi[idx : idx + cnt]
             idx += cnt
-            fu = [(math.atan2(float(pts[vi, 1]) - cy, float(pts[vi, 0]) - cx) + math.pi) / (2.0 * math.pi) for vi in face_indices]
-            fv = [(float(pts[vi, 2]) - z_min) / z_span for vi in face_indices]
+            fu = [(math.atan2(float(w_pts[vi, 1]) - cy, float(w_pts[vi, 0]) - cx) + math.pi) / (2.0 * math.pi) for vi in face_indices]
+            fv = [(float(w_pts[vi, 2]) - z_min) / z_span for vi in face_indices]
             if max(fu) - min(fu) > 0.5:
                 fu = [u + 1.0 if u < 0.5 else u for u in fu]
             for u, v in zip(fu, fv):
