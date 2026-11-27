@@ -1,9 +1,9 @@
-name: Notify Slack on Main Push
+name: Notify Slack on Push and Commit PR
 
 on:
   push:
     branches:
-      - main
+      - "**"
 
 jobs:
   notify:
@@ -17,8 +17,10 @@ jobs:
       - name: Send Slack notification
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_PR_WEBHOOK_URL: ${{ secrets.SLACK_PR_WEBHOOK_URL }}
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.sha }}
           COMPARE_URL: ${{ github.event.compare }}
@@ -27,15 +29,13 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import re
           import subprocess
           import sys
+          import urllib.parse
           import urllib.request
 
-          webhook_url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
-          if not webhook_url:
-              print("SLACK_WEBHOOK_URL secret is empty.", file=sys.stderr)
-              sys.exit(1)
-
+          branch = os.environ.get("BRANCH_NAME", "").strip()
           actor = os.environ.get("GITHUB_ACTOR", "unknown")
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           before_sha = os.environ.get("BEFORE_SHA", "")
@@ -43,29 +43,42 @@ jobs:
           compare_url = os.environ.get("COMPARE_URL", "")
           commits = json.loads(os.environ.get("COMMITS_JSON", "[]") or "[]")
 
-          commit_lines = []
-          for c in commits[:5]:
-              sha = c.get("id", "")[:7]
-              msg = (c.get("message") or "").splitlines()[0]
-              author = (c.get("author") or {}).get("name") or actor
-              commit_lines.append(f"• `{sha}` {msg} _({author})_")
-          if len(commits) > 5:
-              commit_lines.append(f"• ... 외 {len(commits) - 5}개 커밋")
-          if not commit_lines:
-              commit_lines.append(f"• `{after_sha[:7]}` (커밋 정보 없음)")
+          pr_pattern = re.compile(r"\[(PR|리뷰요청|통합요청|머지요청)\]", re.IGNORECASE)
 
-          changed_files = []
-          if before_sha and not set(before_sha) == {"0"}:
+          if branch != "main":
+              pr_commits = [c for c in commits if pr_pattern.search(c.get("message") or "")]
+              if not pr_commits:
+                  print(f"Branch '{branch}' push has no [PR] commit keyword. Skipping Slack notification.")
+                  sys.exit(0)
+              webhook_url = (
+                  os.environ.get("SLACK_PR_WEBHOOK_URL", "").strip()
+                  or os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+              )
+          else:
+              pr_commits = []
+              webhook_url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+
+          if not webhook_url:
+              print("SLACK_WEBHOOK_URL secret is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          def get_changed_files(diff_range):
               res = subprocess.run(
-                  ["git", "diff", "--name-only", before_sha, after_sha],
+                  ["git", "diff", "--name-only"] + diff_range,
                   capture_output=True,
                   text=True,
                   check=False,
               )
               if res.returncode == 0:
-                  changed_files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+                  return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+              return []
 
-          shared_prefixes = ("docs/", "AGENTS.md", "src/common_interfaces/")
+          changed_files = []
+          if branch != "main":
+              changed_files = get_changed_files(["origin/main...HEAD"])
+          if not changed_files and before_sha and set(before_sha) != {"0"}:
+              changed_files = get_changed_files([before_sha, after_sha])
+
           has_shared_changes = any(
               f == "AGENTS.md" or f.startswith(("docs/", "src/common_interfaces/"))
               for f in changed_files
@@ -75,21 +88,65 @@ jobs:
           if len(changed_files) > 8:
               file_lines.append(f"• ... 외 {len(changed_files) - 8}개 파일")
 
-          parts = [
-              f"📢 *[{repo}] `main` 브랜치 업데이트* (by *{actor}*)",
-          ]
-          if has_shared_changes:
-              parts.append("⚠️ *공용 문서(`docs/`), `AGENTS.md` 또는 공용 인터페이스(`src/common_interfaces/`) 변경 포함*")
+          if branch == "main":
+              commit_lines = []
+              for c in commits[:5]:
+                  sha = c.get("id", "")[:7]
+                  msg = (c.get("message") or "").splitlines()[0]
+                  author = (c.get("author") or {}).get("name") or actor
+                  commit_lines.append(f"• `{sha}` {msg} _({author})_")
+              if len(commits) > 5:
+                  commit_lines.append(f"• ... 외 {len(commits) - 5}개 커밋")
+              if not commit_lines:
+                  commit_lines.append(f"• `{after_sha[:7]}` (커밋 정보 없음)")
 
-          parts.append("*커밋 내역:*\n" + "\n".join(commit_lines))
+              parts = [
+                  f"📢 *[{repo}] `main` 브랜치 업데이트* (by *{actor}*)",
+              ]
+              if has_shared_changes:
+                  parts.append("⚠️ *공용 문서(`docs/`), `AGENTS.md` 또는 공용 인터페이스(`src/common_interfaces/`) 변경 포함*")
 
-          if file_lines:
-              parts.append("*변경 파일:*\n" + "\n".join(file_lines))
+              parts.append("*커밋 내역:*\n" + "\n".join(commit_lines))
 
-          footer = "💡 작업 전 `git pull origin main` 으로 최신 내용을 반영해 주세요."
-          if compare_url:
-              footer += f" (<{compare_url}|변경 내용 보기>)"
-          parts.append(footer)
+              if file_lines:
+                  parts.append("*변경 파일:*\n" + "\n".join(file_lines))
+
+              footer = "💡 작업 전 `git pull origin main` 으로 최신 내용을 반영해 주세요."
+              if compare_url:
+                  footer += f" (<{compare_url}|변경 내용 보기>)"
+              parts.append(footer)
+          else:
+              pr_blocks = []
+              for c in pr_commits[:3]:
+                  sha = c.get("id", "")[:7]
+                  lines = [line.rstrip() for line in (c.get("message") or "").strip().splitlines()]
+                  title = lines[0] if lines else "(제목 없음)"
+                  body = "\n".join(lines[1:]).strip()
+                  author = (c.get("author") or {}).get("name") or actor
+                  block = f"🔹 `{sha}` *{title}* _({author})_"
+                  if body:
+                      quoted_body = "\n".join(f"> {b}" for b in body.splitlines())
+                      block += f"\n{quoted_body}"
+                  pr_blocks.append(block)
+
+              parts = [
+                  f"🔔 *[{repo}] 브랜치 통합(PR) 요청 도착* — 브랜치: `{branch}` (by *{actor}*)",
+              ]
+              if has_shared_changes:
+                  parts.append("🚨 *주의: 공용 문서(`docs/`), `AGENTS.md` 또는 공용 인터페이스(`src/common_interfaces/`) 변경이 포함되어 있습니다!*")
+
+              parts.append("*통합 요청(PR) 내용:*\n" + "\n\n".join(pr_blocks))
+
+              if file_lines:
+                  parts.append("*`main` 대비 변경 파일:*\n" + "\n".join(file_lines))
+
+              encoded_branch = urllib.parse.quote(branch, safe="")
+              pr_compare_url = f"https://github.com/{repo}/compare/main...{encoded_branch}?expand=1"
+              parts.append(
+                  f"🛠️ *리드 검토 및 병합 안내:*\n"
+                  f"• <{pr_compare_url}|🔍 GitHub에서 `main...{branch}` Diff 확인 / PR 열기>\n"
+                  f"• 로컬 병합: `git fetch origin && git switch main && git merge origin/{branch}`"
+              )
 
           payload = json.dumps({"text": "\n\n".join(parts)}).encode("utf-8")
           req = urllib.request.Request(
