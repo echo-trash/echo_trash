@@ -35,6 +35,7 @@
     "body_mass": 1.5,
     "platter_mass": 1.2
   },
+  "steer_fold": true,
   "stand": {
     "mass_kg": 12.653,
     "height": 0.12,

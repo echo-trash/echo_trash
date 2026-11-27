@@ -362,6 +362,21 @@ if C.WHEEL_BRAKE_ENABLED:
         ("holdTime", D, C.WHEEL_BRAKE_HOLD_S, None), ("brakeStiffness", D, C.WHEEL_BRAKE_STIFFNESS, None),
         ("cmdEps", D, C.WHEEL_BRAKE_CMD_EPS, None),
     ] + script_inputs(C.MM_DIR / "wheel_brake_script.py"), outputs=[("brakeEngaged", Sdf.ValueTypeNames.Bool)])
+if C.STEER_FOLD_ENABLED:
+    # 조향 보정 (Arm AMR 과 같은 스크립트): 원본 조향 노드 대신 같은 cmd 로 바퀴별 굴러가는 방향을 계산해
+    # ±180° 경계 뒤집힘을 막고, 실제 바퀴가 정렬될 때까지 굴리지 않음. cmd 는 인터록까지 거친 최종 값
+    DA = Sdf.ValueTypeNames.DoubleArray
+    add_graph_node("steer_fold", "omni.graph.scriptnode.ScriptNode", exec_in=f"{SWC}/script_node.outputs:execOut", inputs=[
+        ("Linear_X", D, None, cmd_src["x"]), ("Linear_Y", D, None, cmd_src["y"]), ("Angular_Z", D, None, cmd_src["z"]),
+        ("linearGain", D, float(orig.GetAttribute("inputs:linearGain").Get()), None),
+        ("angularGain", D, float(orig.GetAttribute("inputs:angularGain").Get()), None),
+    ] + script_inputs(C.MM_DIR / "steer_fold_script.py"), outputs=[("Steer_Position_Command", DA), ("Wheel_Velocity_Command", DA)])
+    for ctrl, attr, out in (("articulation_controller", "positionCommand", "Steer_Position_Command"),
+                            ("articulation_controller_01", "velocityCommand", "Wheel_Velocity_Command")):
+        cp = stage.GetPrimAtPath(f"{SWC}/{ctrl}")
+        cp.GetAttribute(f"inputs:{attr}").SetConnections([Sdf.Path(f"{SWC}/steer_fold.outputs:{out}")])
+        cp.GetAttribute("inputs:execIn").SetConnections([Sdf.Path(f"{SWC}/steer_fold.outputs:execOut")])
+    report["steer_fold"] = True
 
 # ---------------------------------------------------------------------------
 # 2. 받침대 tray_mount_link: 기둥 4개(간격 Arm AMR 과 동일) + 넓은 상판, 별도 강체 + base_link 에 Fixed

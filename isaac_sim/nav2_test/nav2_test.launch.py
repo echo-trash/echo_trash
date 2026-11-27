@@ -39,12 +39,22 @@ def _setup(context):
     out_dir = Path(tempfile.mkdtemp(prefix=f"nav2_test_{robot}_"))
     nav2_dir = Path(get_package_share_directory("nav2_bringup")) / "launch"
     slam_dir = Path(get_package_share_directory("slam_toolbox")) / "launch"
-    return [
+    map_yaml = LaunchConfiguration("map").perform(context)
+    if map_yaml:
+        # 저장된 지도로 주행: map_server + AMCL (map → <robot>/odom TF)
+        map_path = Path(map_yaml) if Path(map_yaml).is_absolute() else (HERE / map_yaml)
+        localize = IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(str(nav2_dir / "localization_launch.py")),
+            launch_arguments={"use_sim_time": "true", "map": str(map_path.resolve()),
+                              "params_file": _renamed(HERE / "amcl_params.yaml", robot, out_dir)}.items())
+    else:
         # 지도 작성 + 위치 추정 (map → <robot>/odom TF)
-        IncludeLaunchDescription(
+        localize = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(slam_dir / "online_async_launch.py")),
             launch_arguments={"use_sim_time": "true",
-                              "slam_params_file": _renamed(HERE / LaunchConfiguration("slam_params").perform(context), robot, out_dir)}.items()),
+                              "slam_params_file": _renamed(HERE / LaunchConfiguration("slam_params").perform(context), robot, out_dir)}.items())
+    return [
+        localize,
         # 경로 계획·추종·충돌 감시
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(nav2_dir / "navigation_launch.py")),
@@ -59,6 +69,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot", default_value=BASE_NAME, description="arm_robot 또는 tray_robot"),
         # 지도 저장용: slam_params:=slam_mapping_params.yaml (스캔 매칭 끔 → 시뮬 오돔 그대로, 가짜 벽 방지)
+        # 저장된 지도로 주행: map:=maps/corridor.yaml (이 폴더 기준 상대경로 또는 절대경로) → SLAM 대신 map_server + AMCL
+        DeclareLaunchArgument("map", default_value="", description="저장된 지도 yaml. 비우면 SLAM"),
         DeclareLaunchArgument("slam_params", default_value="slam_params.yaml", description="이 폴더의 slam_toolbox 설정 파일 이름"),
         OpaqueFunction(function=_setup),
     ])

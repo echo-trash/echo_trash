@@ -280,6 +280,25 @@ if C.WHEEL_BRAKE_ENABLED:
     ] + script_inputs("wheel_brake_script.py"), outputs=[("brakeEngaged", Sdf.ValueTypeNames.Bool)])
     report["wheel_brake"] = {"hold_s": C.WHEEL_BRAKE_HOLD_S, "stiffness": C.WHEEL_BRAKE_STIFFNESS}
 
+if getattr(C, "STEER_FOLD_ENABLED", False):
+    # 원본 조향 노드 출력 → [steer_fold] → 관절 컨트롤러. 각도를 [-90°, 90°] 로 접고 바퀴 속도 부호를 맞춘다
+    # (원본은 ±180° 경계에서 명령이 뒤집혀 실제 바퀴가 거의 한 바퀴씩 돌았음 — WORKLOG 19번)
+    DA = Sdf.ValueTypeNames.DoubleArray
+    # 3차: 원본과 같은 cmd 로 바퀴별 굴러가는 방향을 직접 계산 (원본 노드는 그래프에 그대로 두되 출력은 안 씀)
+    _o = stage.GetPrimAtPath(f"{SWC}/script_node")
+    add_graph_node("steer_fold", "omni.graph.scriptnode.ScriptNode", exec_in=f"{SWC}/script_node.outputs:execOut", inputs=[
+        ("Linear_X", D, None, cmd_src["x"]), ("Linear_Y", D, None, cmd_src["y"]), ("Angular_Z", D, None, cmd_src["z"]),
+        ("linearGain", D, float(_o.GetAttribute("inputs:linearGain").Get()), None),
+        ("angularGain", D, float(_o.GetAttribute("inputs:angularGain").Get()), None),
+    ] + script_inputs("steer_fold_script.py"), outputs=[("Steer_Position_Command", DA), ("Wheel_Velocity_Command", DA)])
+    # 관절 컨트롤러: 값은 접힌 출력에서, 실행은 접기 노드 다음에 (같은 프레임 안에서 순서 보장)
+    for ctrl, attr, out in (("articulation_controller", "positionCommand", "Steer_Position_Command"),
+                            ("articulation_controller_01", "velocityCommand", "Wheel_Velocity_Command")):
+        cp = stage.GetPrimAtPath(f"{SWC}/{ctrl}")
+        cp.GetAttribute(f"inputs:{attr}").SetConnections([Sdf.Path(f"{SWC}/steer_fold.outputs:{out}")])
+        cp.GetAttribute("inputs:execIn").SetConnections([Sdf.Path(f"{SWC}/steer_fold.outputs:execOut")])
+    report["steer_fold"] = True
+
 # ---------------------------------------------------------------------------
 # 2. 받침대 arm_mount_link: 별도 강체 + base_link 에 Fixed Joint
 #    (base_link 는 질량 42kg 이 명시돼 있어 자식 형상의 질량이 무시되므로 별도 링크로 만든다)

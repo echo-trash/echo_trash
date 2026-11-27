@@ -1,8 +1,8 @@
 # Echo Trash — Arm AMR(mobile_manipulator) Nav2 연동 시험용 파라미터 (Part 1 검증용, Part 2 정식 설정 아님)
 # nav2_bringup 기본 nav2_params.yaml (Jazzy) 에서 아래만 바꿔 생성:
 #   프레임 base_link → arm_robot/base_link, odom → arm_robot/odom / 토픽 /scan → /arm_robot/scan, /odom → /arm_robot/odom
-#   최종 cmd_vel → /arm_robot/cmd_vel (collision_monitor 출력) / 발자국 0.80 x 0.54 m 직사각형 / 팽창 0.35 m (복도 폭 대비 축소)
-#   MPPI DiffDrive vx 최대 0.4 m/s, wz 최대 1.0 rad/s / 로컬 코스트맵 2D obstacle_layer 4x4 m / AMCL·맵서버 제거(SLAM 사용)
+#   최종 cmd_vel → /arm_robot/cmd_vel (collision_monitor 출력) / 발자국 0.80 x 0.54 m 직사각형 / 팽창 0.75 m + 차체 여유 0.05 m, 후진 금지 (11-27 변경, WORKLOG 19번)
+#   MPPI DiffDrive vx 최대 0.4 m/s, wz 최대 1.0 rad/s / 로컬 코스트맵 2D obstacle_layer 4x4 m / SLAM 기본, map:= 주면 맵서버+AMCL(amcl_params.yaml)
 bt_navigator:
   ros__parameters:
     global_frame: map
@@ -24,7 +24,7 @@ bt_navigator:
     - follow_path_error_code
 controller_server:
   ros__parameters:
-    controller_frequency: 20.0
+    controller_frequency: 10.0   # 차체 모양 충돌 검사(consider_footprint) 켠 뒤 실제 10 Hz 밖에 안 나옴 (11-27)
     costmap_update_timeout: 0.3
     min_x_velocity_threshold: 0.001
     min_y_velocity_threshold: 0.5
@@ -48,8 +48,8 @@ controller_server:
       yaw_goal_tolerance: 0.2
     FollowPath:
       plugin: nav2_mppi_controller::MPPIController
-      time_steps: 56
-      model_dt: 0.05
+      time_steps: 28     # model_dt 0.1 x 28 = 2.8 s 예측 (이전 0.05 x 56 과 같은 길이, 계산량 절반) (11-27)
+      model_dt: 0.1      # 제어 주기 10 Hz(0.1 s) 보다 작으면 MPPI 설정 오류 → 같게 맞춤 (11-27)
       batch_size: 2000
       ax_max: 3.0
       ax_min: -3.0
@@ -60,7 +60,7 @@ controller_server:
       vy_std: 0.2
       wz_std: 0.4
       vx_max: 0.4
-      vx_min: -0.2
+      vx_min: 0.0     # 후진 금지 (11-27): 후진 때 조향 각도가 ±180° 를 넘어 바퀴가 반 바퀴씩 뒤집힘 (WORKLOG 19번)
       vy_max: 0.5
       wz_max: 1.0
       iteration_count: 1
@@ -110,7 +110,7 @@ controller_server:
         cost_weight: 3.81
         near_collision_cost: 253
         critical_cost: 300.0
-        consider_footprint: false
+        consider_footprint: true   # 직사각형 차체로 충돌 검사 (원 근사로는 회전 시 모서리 충돌을 못 봄)
         collision_cost: 1000000.0
         near_goal_distance: 1.0
         trajectory_point_step: 2
@@ -153,13 +153,14 @@ local_costmap:
       - inflation_layer
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        cost_scaling_factor: 5.0
-        inflation_radius: 0.35
+        cost_scaling_factor: 2.0   # 5.0 이면 장애물 0.5 m 지점 비용이 최대의 ~30% → 경로가 상자에 붙음 (11-27)
+        inflation_radius: 0.75   # 장애물 크게 보기: 0.55 는 상자 모서리에 닿음(기울기 11.5°) → 0.75 (11-27, 3차)
       static_layer:
         plugin: nav2_costmap_2d::StaticLayer
         map_subscribe_transient_local: true
       always_send_full_costmap: true
       footprint: '[[0.40, 0.27], [0.40, -0.27], [-0.40, -0.27], [-0.40, 0.27]]'
+      footprint_padding: 0.05   # 차체를 사방 5 cm 크게 봄 (11-27, 3차)
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
@@ -206,10 +207,11 @@ global_costmap:
         map_subscribe_transient_local: true
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        cost_scaling_factor: 5.0
-        inflation_radius: 0.35
+        cost_scaling_factor: 2.0   # 5.0 이면 장애물 0.5 m 지점 비용이 최대의 ~30% → 경로가 상자에 붙음 (11-27)
+        inflation_radius: 0.75   # 장애물 크게 보기: 0.55 는 상자 모서리에 닿음(기울기 11.5°) → 0.75 (11-27, 3차)
       always_send_full_costmap: true
       footprint: '[[0.40, 0.27], [0.40, -0.27], [-0.40, -0.27], [-0.40, 0.27]]'
+      footprint_padding: 0.05   # 차체를 사방 5 cm 크게 봄 (11-27, 3차)
 planner_server:
   ros__parameters:
     expected_planner_frequency: 20.0
