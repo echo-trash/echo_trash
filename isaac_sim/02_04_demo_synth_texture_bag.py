@@ -40,9 +40,15 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 2.0
-INNER_SPRITE_COUNT = 180
-INNER_DESATURATE_FACTOR = 0.90
+# 다층 깊이(Multi-Depth) 광학 근사 파라미터: (스프라이트 수, 크기범위, 블러반경, 채도유지, 강도배율)
+DEPTH_LAYERS = [
+    # Layer 1: 깊은 내부 (공기층 거리 큼 -> 강한 산란/블러, 은은한 채움)
+    {"count": 180, "sz_range": (38, 92), "blur": 16.0, "sat": 0.55, "str_mul": 0.48, "contact_mask": False},
+    # Layer 2: 중간 깊이 (적당한 산란)
+    {"count": 70,  "sz_range": (32, 76), "blur": 6.5,  "sat": 0.78, "str_mul": 0.72, "contact_mask": False},
+    # Layer 3: 비닐 밀착 접촉면 (d_obj ≈ 0 -> Contact Hardening: 중앙 선명, 가장자리 페이드)
+    {"count": 22,  "sz_range": (38, 82), "blur": 1.2,  "sat": 0.95, "str_mul": 1.05, "contact_mask": True},
+]
 LABEL_CENTER_Y_RATIO = 0.62
 LABEL_TARGET_WIDTH_PX = 185
 SUBDIVIDE_LEVELS = 2
@@ -122,8 +128,23 @@ def _load_weighted_inner_items(inner_root: Path) -> Tuple[List[Image.Image], Lis
     return sprites, weights
 
 
+def _apply_radial_contact_mask(sp_rgba: Image.Image) -> Image.Image:
+    """비닐에 꽉 닿은 중앙부만 또렷하고, 비닐이 뜨는 가장자리는 부드럽게 페이드되는 접촉 마스크."""
+    arr = np.asarray(sp_rgba, dtype=np.float32).copy()
+    hh, ww = arr.shape[:2]
+    yy, xx = np.mgrid[0:hh, 0:ww]
+    nx = (xx - ww * 0.5) / max(ww * 0.5, 1.0)
+    ny = (yy - hh * 0.5) / max(hh * 0.5, 1.0)
+    r = np.hypot(nx, ny)
+    # 중심(r<=0.45)은 1.0 유지, 가장자리(r>=0.98)로 갈수록 0.0으로 부드럽게 감쇠
+    falloff = np.clip((0.98 - r) / 0.53, 0.0, 1.0)
+    falloff = falloff * falloff * (3.0 - 2.0 * falloff)  # smoothstep
+    arr[:, :, 3] *= falloff
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA")
+
+
 def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = True) -> Path:
-    """지정된 샘플 설정(색상·라벨·시드·비침 강도)으로 1024x512 합성 PNG를 생성합니다."""
+    """다층 깊이(Multi-Depth) 블러 + 접촉면(Contact Hardening) 광학 근사로 1024x512 합성 PNG를 생성합니다."""
     synth_dir = pack_dir / "textures_synth"
     synth_dir.mkdir(parents=True, exist_ok=True)
     out_path = synth_dir / sample["out_png"]
@@ -139,38 +160,46 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
     w, h = 1024, 512
     rng = random.Random(sample["seed"])
     base_rgb: Tuple[int, int, int] = sample["base_rgb"]
+    base_strength = float(sample["inner_strength"])
 
-    # 1) 내부 쓰레기 레이어 (작고 촘촘하게 채운 뒤 부드럽게 블러 + 채도 완화)
-    inner_img = Image.new("RGBA", (w, h), (*base_rgb, 255))
+    # 높이별 비침 그라데이션 (위쪽 꼬다리 빈 공간 -> 아래쪽 내용물 밀집)
+    y_grad = np.linspace(0.12, 1.0, h, dtype=np.float32)[:, None, None]
+    mixed = np.full((h, w, 3), base_rgb, dtype=np.float32)
+
     if sprites:
-        chosen = rng.choices(sprites, weights=weights, k=INNER_SPRITE_COUNT)
-        for sp in chosen:
-            target_sz = rng.randint(32, 72)
-            ratio = target_sz / max(sp.width, sp.height, 1)
-            sx = ratio * rng.uniform(0.75, 1.25)
-            sy = ratio * rng.uniform(0.75, 1.25)
-            sp_rs = sp.resize(
-                (max(14, int(sp.width * sx)), max(14, int(sp.height * sy))),
-                Image.BILINEAR,
-            ).rotate(rng.uniform(0, 360), expand=True, resample=Image.BILINEAR)
-            cx = rng.randint(0, w)
-            cy = rng.randint(int(h * 0.30), int(h * 0.95))
-            for ox in (-w, 0, w):
-                inner_img.alpha_composite(sp_rs, (cx + ox - sp_rs.width // 2, cy - sp_rs.height // 2))
-        inner_rgb = inner_img.convert("RGB")
-    else:
-        inner_rgb = Image.new("RGB", (w, h), base_rgb)
+        for layer in DEPTH_LAYERS:
+            layer_img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            chosen = rng.choices(sprites, weights=weights, k=layer["count"])
+            sz_lo, sz_hi = layer["sz_range"]
+            for sp in chosen:
+                target_sz = rng.randint(sz_lo, sz_hi)
+                ratio = target_sz / max(sp.width, sp.height, 1)
+                sx = ratio * rng.uniform(0.75, 1.25)
+                sy = ratio * rng.uniform(0.75, 1.25)
+                sp_rs = sp.resize(
+                    (max(14, int(sp.width * sx)), max(14, int(sp.height * sy))),
+                    Image.BILINEAR,
+                ).rotate(rng.uniform(0, 360), expand=True, resample=Image.BILINEAR)
+                if layer["contact_mask"]:
+                    sp_rs = _apply_radial_contact_mask(sp_rs)
+                cx = rng.randint(0, w)
+                cy = rng.randint(int(h * 0.30), int(h * 0.94))
+                for ox in (-w, 0, w):
+                    layer_img.alpha_composite(sp_rs, (cx + ox - sp_rs.width // 2, cy - sp_rs.height // 2))
 
-    inner_blur = inner_rgb.filter(ImageFilter.GaussianBlur(radius=INNER_BLUR_RADIUS))
-    inner_arr = np.asarray(inner_blur, dtype=np.float32)
-    # 비닐을 투과할 때 원색이 죽고 부드럽게 보이는 효과 (채도 완화)
-    luma = inner_arr.mean(axis=2, keepdims=True)
-    inner_arr = luma * (1.0 - INNER_DESATURATE_FACTOR) + inner_arr * INNER_DESATURATE_FACTOR
-    base_arr = np.full((h, w, 3), base_rgb, dtype=np.float32)
+            # 레이어별 물리적 산란 블러 (RGB와 Alpha 모두 함께 흐림)
+            layer_blur = layer_img.filter(ImageFilter.GaussianBlur(radius=layer["blur"]))
+            arr = np.asarray(layer_blur, dtype=np.float32)
+            rgb = arr[:, :, :3]
+            alpha = arr[:, :, 3:4] / 255.0
 
-    y_grad = np.linspace(0.15, 1.0, h, dtype=np.float32)[:, None, None]
-    eff_strength = np.clip(float(sample["inner_strength"]) * y_grad, 0.0, 0.72)
-    mixed = base_arr * (1.0 - eff_strength) + inner_arr * eff_strength
+            # 깊이별 채도 감쇠 (멀수록 우유빛/무채색에 가까워짐)
+            sat = layer["sat"]
+            luma = rgb.mean(axis=2, keepdims=True)
+            rgb = luma * (1.0 - sat) + rgb * sat
+
+            eff_a = np.clip(alpha * base_strength * layer["str_mul"] * y_grad, 0.0, 0.85)
+            mixed = mixed * (1.0 - eff_a) + rgb * eff_a
 
     # 2) 오른쪽 절반(u: 0.5~1.0, 앞/뒷면용)에만 라벨 합성; 왼쪽 절반(u: 0.0~0.5)은 라벨 없는 순수 쓰레기 타일
     bag_rgba = Image.fromarray(np.clip(mixed, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
@@ -185,11 +214,11 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
         center_x = int(w * 0.75)
         bag_rgba.alpha_composite(lbl_rs, (center_x - lbl_rs.width // 2, cy - lbl_rs.height // 2))
 
-    bag_img = bag_rgba.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.4))
+    bag_img = bag_rgba.convert("RGB").filter(ImageFilter.GaussianBlur(radius=0.3))
     tmp_path = synth_dir / f".tmp_{sample['out_png']}"
     bag_img.save(tmp_path, format="PNG")
     os.replace(tmp_path, out_path)
-    print(f"[DemoSynth] 생성 완료: {out_path.name} (sprites={len(sprites)}, label={sample.get('label_hint')})")
+    print(f"[DemoSynth] Multi-Depth 생성 완료: {out_path.name} (sprites={len(sprites)}, label={sample.get('label_hint')})")
     return out_path
 
 
