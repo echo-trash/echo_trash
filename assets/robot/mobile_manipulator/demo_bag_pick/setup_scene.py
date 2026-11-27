@@ -22,10 +22,19 @@ ctx = omni.usd.get_context(); ctx.open_stage(str(ROOT / "assets/scenes/corridor_
 st = ctx.get_stage(); st.SetEditTarget(Usd.EditTarget(st.GetSessionLayer()))
 PhysxSchema.PhysxSceneAPI.Apply(st.GetPrimAtPath("/physicsScene")).CreateTimeStepsPerSecondAttr(120)
 UsdLux.DomeLight.Define(st, "/World/TestDome").CreateIntensityAttr(800)
-for path, usd, xy, yaw in [("/World/tray_amr", "tray_amr/tray_amr.usd", (-7.748, 2.840), 0.0),   # 엘리베이터 앞 (spawn_bags 가 Arm 옆으로 옮김),
-                           ("/World/arm_amr", "mobile_manipulator/mobile_manipulator.usd", (-2.5, -1.7), 180.0)]:
+# 시작 위치 = 시나리오대로 엘리베이터 앞 (각 로봇 config 의 SPAWN_ELEVATOR: x, y, yaw_deg)
+import importlib.util
+def _cfg(rel):
+    spec = importlib.util.spec_from_file_location("_cfg_" + Path(rel).stem, ROOT / rel); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+_tray_sp = _cfg("assets/robot/tray_amr/tray_config.py").SPAWN_ELEVATOR
+_arm_sp = _cfg("assets/robot/mobile_manipulator/mm_config.py").SPAWN_ELEVATOR
+# 지도 작성 때는 builtins._with_tray = False → Arm AMR 만 (Tray 가 라이다에 찍혀 지도에 박히는 것 방지)
+WITH_TRAY = getattr(builtins, "_with_tray", True)
+ROBOTS = [("/World/tray_amr", "tray_amr/tray_amr.usd", _tray_sp[:2], _tray_sp[2])] if WITH_TRAY else []
+ROBOTS.append(("/World/arm_amr", "mobile_manipulator/mobile_manipulator.usd", _arm_sp[:2], _arm_sp[2]))
+for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)
 from isaacsim.core.utils.viewports import set_camera_view
-set_camera_view(eye=[-0.8, -0.2, 2.0], target=[-2.5, -1.7, 0.8])
+set_camera_view(eye=[-5.6, 1.0, 2.2], target=[-7.5, 2.7, 0.5])
 print("scene ready")

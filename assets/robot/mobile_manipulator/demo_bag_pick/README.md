@@ -6,8 +6,8 @@ Stop 하면 봉투·로봇이 처음 자리로 돌아가고, 다시 Play 하면 
 ## 실행 순서 (Isaac Sim GUI, Script Editor 또는 VS Code Isaac 익스텐션으로 파일 실행)
 `__file__` 이 안 잡히는 실행 방식이면 먼저 `ECHO_TRASH_ROOT=<저장소 루트>` 환경변수를 지정하고 Isaac 을 켭니다.
 
-1. `setup_scene.py` — 복도 씬 + 두 로봇 배치
-2. `spawn_bags.py` — (Stop 상태) 봉투 3개 + Tray 를 Arm 오른쪽 0.75 m 에 배치
+1. `setup_scene.py` — 복도 씬 + 두 로봇을 시나리오 시작 위치(엘리베이터 앞, 각 config 의 `SPAWN_ELEVATOR`)에 배치
+2. `spawn_bags.py` — (Stop 상태) Arm 을 데모 위치(-2.5, -1.7)로 옮기고 봉투 3개 + Tray 를 Arm 오른쪽 0.75 m 에 배치
 3. `autoplay.py` — Play 버튼에 집기·적재(`pick_place_bags.py`)를 연결
 4. GUI 에서 **Play** (약 64 초)
 

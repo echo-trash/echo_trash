@@ -229,7 +229,7 @@ if __name__ == "__main__":
     print(f"LiDAR 스캔 z {LIDAR_SCAN_Z:.3f} m < 상판 아랫면 z {STAND.top_z - STAND.plate_thickness:.3f} m")
 
 # ---------------------------------------------------------------------------
-# 복도 맵(assets/scenes/corridor_env/corridor_env.usd) 스폰 위치 — 엘리베이터 앞 (2026-11-27 GUI 에서 지정)
+# 복도 맵(assets/scenes/corridor_env/corridor_env.usd) 스폰 위치 — 엘리베이터 앞 (2026-11-27 GUI 에서 지정, 같은 날 Arm 과 나란히 재지정)
 # (x, y, yaw_deg) 월드 좌표. 1차 정책의 '시작 위치'(추후 만재 시 복귀 지점)로도 사용
 # ---------------------------------------------------------------------------
-SPAWN_ELEVATOR = (-7.748, 2.840, 0.0)
+SPAWN_ELEVATOR = (-7.5, 3.05, 180.0)     # Arm AMR(mm_config.SPAWN_ELEVATOR) 왼쪽 0.75 m, 같은 방향

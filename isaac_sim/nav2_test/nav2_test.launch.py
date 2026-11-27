@@ -44,7 +44,7 @@ def _setup(context):
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(slam_dir / "online_async_launch.py")),
             launch_arguments={"use_sim_time": "true",
-                              "slam_params_file": _renamed(HERE / "slam_params.yaml", robot, out_dir)}.items()),
+                              "slam_params_file": _renamed(HERE / LaunchConfiguration("slam_params").perform(context), robot, out_dir)}.items()),
         # 경로 계획·추종·충돌 감시
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(nav2_dir / "navigation_launch.py")),
@@ -58,5 +58,7 @@ def _setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot", default_value=BASE_NAME, description="arm_robot 또는 tray_robot"),
+        # 지도 저장용: slam_params:=slam_mapping_params.yaml (스캔 매칭 끔 → 시뮬 오돔 그대로, 가짜 벽 방지)
+        DeclareLaunchArgument("slam_params", default_value="slam_params.yaml", description="이 폴더의 slam_toolbox 설정 파일 이름"),
         OpaqueFunction(function=_setup),
     ])
