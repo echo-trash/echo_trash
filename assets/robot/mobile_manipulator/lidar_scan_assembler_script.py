@@ -10,10 +10,13 @@
 - 1회전 주기(1/scanRateHz)마다 최근 1.5 회전 안에 갱신된 칸만 담아 발행, 나머지는 inf (반사 없음)
 - 시간은 점군 메시지의 시뮬레이션 시간 스탬프를 그대로 사용 (/clock 과 일치)
 - Stop → Play 로 시간이 되돌아가면 칸을 비우고 새로 시작
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): 모든 ScriptNode 가 전역 이름 공간 하나를 같이 쓴다
+  → 전역 이름은 `_ls_` 접두어, 상태는 노드 경로별 dict (Arm·Tray 처럼 LiDAR 가 여러 대여도 섞이지 않게)
 """
 import numpy as np
 
-_st = {}
+_ls_states = globals().get("_ls_states", {})
 
 
 def setup(db):
@@ -21,6 +24,7 @@ def setup(db):
 
 
 def cleanup(db):
+    _st = _ls_states.pop(str(db.node.get_prim_path()), None) or {}
     node = _st.get("node")
     if node is not None:
         try:
@@ -29,10 +33,9 @@ def cleanup(db):
             _st["context"].shutdown()
         except Exception:
             pass
-    _st.clear()
 
 
-def _xy_from_cloud(msg):
+def _ls_xy_from_cloud(msg):
     """PointCloud2 → (N, 2) float32 x, y (필드 오프셋을 읽어 numpy 로 바로 변환)"""
     off = {f.name: f.offset for f in msg.fields}
     if "x" not in off or "y" not in off or msg.point_step == 0:
@@ -43,7 +46,7 @@ def _xy_from_cloud(msg):
     return np.stack([x, y], axis=1)
 
 
-def _init(db):
+def _ls_init(db, _st):
     # Isaac 내부 rclpy 를 쓰되, 다른 코드(테스트 스크립트 등)의 기본 context 와 섞이지 않게 전용 context 사용
     import rclpy
     from rclpy.context import Context
@@ -64,10 +67,10 @@ def _init(db):
     # 발행은 RELIABLE: rviz(기본 RELIABLE 구독)와 Nav2(BEST_EFFORT 구독) 모두 연결됨.
     # BEST_EFFORT 로 발행하면 RELIABLE 구독자(rviz 기본값)와 QoS 불일치로 연결되지 않는다.
     _st["pub"] = node.create_publisher(LaserScan, str(db.inputs.outputTopic), 10)
-    node.create_subscription(PointCloud2, str(db.inputs.inputTopic), lambda m: _on_cloud(db, m), qos_profile_sensor_data)
+    node.create_subscription(PointCloud2, str(db.inputs.inputTopic), lambda m, _st=_st: _ls_on_cloud(db, _st, m), qos_profile_sensor_data)
 
 
-def _on_cloud(db, msg):
+def _ls_on_cloud(db, _st, msg):
     t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
     if _st["last_t"] is not None and t + 1e-6 < _st["last_t"]:
         # Stop → Play: 시뮬레이션 시간이 되돌아감 → 이전 스캔 버리기
@@ -76,7 +79,7 @@ def _on_cloud(db, msg):
         _st["last_pub"] = None
     _st["last_t"] = t
 
-    xy = _xy_from_cloud(msg)
+    xy = _ls_xy_from_cloud(msg)
     if len(xy):
         r = np.hypot(xy[:, 0], xy[:, 1])
         ok = np.isfinite(r) & (r >= float(db.inputs.rangeMin)) & (r <= float(db.inputs.rangeMax))
@@ -97,11 +100,11 @@ def _on_cloud(db, msg):
         _st["last_pub"] = t
         return
     if t - _st["last_pub"] >= period - 1e-6:
-        _publish(db, msg.header.stamp, t, period)
+        _ls_publish(db, _st, msg.header.stamp, t, period)
         _st["last_pub"] = t
 
 
-def _publish(db, stamp, t, period):
+def _ls_publish(db, _st, stamp, t, period):
     n = _st["n"]
     m = _st["LaserScan"]()
     m.header.stamp = stamp
@@ -120,8 +123,9 @@ def _publish(db, stamp, t, period):
 
 
 def compute(db):
+    _st = _ls_states.setdefault(str(db.node.get_prim_path()), {})
     if "node" not in _st:
-        _init(db)
+        _ls_init(db, _st)
     # 매 tick 마다 도착한 점군 메시지를 처리 (블로킹 없음)
     for _ in range(8):
         _st["executor"].spin_once(timeout_sec=0.0)

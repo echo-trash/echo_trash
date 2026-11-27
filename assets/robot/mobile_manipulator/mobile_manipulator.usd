@@ -21,7 +21,7 @@
             string boundCamera = "/OmniverseKit_Persp"
         }
         dictionary echo_trash = {
-            string arm = "./third_party/m0609_rg2_d455/m0609_rg2_d455.usd"
+            string arm = "../../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd"
             string base = "./third_party/ranger_mini/Ranger Mini.usda"
             string generator = "build_robot.py"
         }
@@ -134,20 +134,24 @@ def Xform "mobile_manipulator" (
 
 입력: Linear_X/Y, Angular_Z (수신 값), msgCount (Counter 출력), deltaSeconds, timeout(s)
 출력: Linear_X/Y, Angular_Z (안전 처리된 값), timedOut
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): 모든 ScriptNode 가 전역 이름 공간 하나를 같이 쓴다
+  → 전역 이름은 `_wd_` 접두어, 상태는 노드 경로별 dict (로봇 여러 대여도 섞이지 않게)
 \"\"\"
 
-_state = {}
+_wd_states = globals().get(\"_wd_states\", {})
 
 
 def setup(db):
-    _state.clear()
+    _wd_states.pop(str(db.node.get_prim_path()), None)
 
 
 def cleanup(db):
-    _state.clear()
+    _wd_states.pop(str(db.node.get_prim_path()), None)
 
 
 def compute(db):
+    _state = _wd_states.setdefault(str(db.node.get_prim_path()), {})
     dt = float(db.inputs.deltaSeconds or 0.0)
     if dt <= 1e-6 or dt > 0.1:
         dt = 1.0 / 60.0
@@ -216,34 +220,67 @@ cmd_vel 이 0 이어도 정지 중에 0.3~1 mm/s 로 천천히 굴러간다 (WOR
 입력: Desired_Linear_Velocity_X/Y, Desired_Angular_Velocity (원본 조향 노드와 같은 연결), deltaSeconds,
       holdTime(s), brakeStiffness(텐서 API 단위, 회전 관절은 1/rad), cmdEps
 출력: brakeEngaged (True = 브레이크 걸림)
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): Isaac 의 모든 ScriptNode 는 전역 이름 공간 하나를 같이 쓴다.
+  → 다른 스크립트와 겹치지 않게 모든 전역 이름에 `_wb_` 접두어,
+  → 로봇이 여러 대여도 섞이지 않게 상태는 노드 경로별 dict 에 저장.
 \"\"\"
 import numpy as np
 from isaacsim.core.simulation_manager import SimulationManager
 
-_WHEELS = (\"fl_wheel\", \"rl_wheel\", \"rr_wheel\", \"fr_wheel\")
-_state = {}
+_wb_WHEELS = (\"fl_wheel\", \"rl_wheel\", \"rr_wheel\", \"fr_wheel\")
+# 노드 경로 → 상태. 같은 스크립트를 가진 노드가 나중에 초기화돼도 기존 상태를 지우지 않게 이어 받음
+_wb_states = globals().get(\"_wb_states\", {})
+_wb_own = globals().get(\"_wb_own\", {})      # 공유 뷰가 무효일 때 직접 만든 물리 뷰 (모든 브레이크 노드 공용)
+
+
+def _wb_key(db):
+    return str(db.node.get_prim_path())
 
 
 def setup(db):
-    _state.clear()
+    _wb_states.pop(_wb_key(db), None)
 
 
 def cleanup(db):
-    _state.clear()
+    _wb_states.pop(_wb_key(db), None)
 
 
-def _init(db, sim_view):
+def _wb_get_sim_view():
+    \"\"\"물리 텐서 뷰. 재생 중 prim 삭제(봉투 디스폰 등)로 Isaac 공유 뷰가 무효화되면 직접 새로 만든다.
+    (공유 뷰는 다음 Play 전까지 다시 만들어지지 않아 'invalidated' 에러가 매 프레임 남 — WORKLOG 13번)\"\"\"
+    sv = SimulationManager.get_physics_sim_view()
+    if sv is not None and sv.is_valid:
+        return sv
+    import omni.timeline
+    if not omni.timeline.get_timeline_interface().is_playing():
+        return None
+    own = _wb_own.get(\"view\")
+    if own is None or not own.is_valid:
+        import omni.physics.tensors as pt
+        import omni.usd
+        own = pt.create_simulation_view(\"numpy\", stage_id=omni.usd.get_context().get_stage_id())
+        own.set_subspace_roots(\"/\")
+        print(f\"[wb] 공유 물리 뷰 무효 → 직접 생성 (shared={sv}, valid={getattr(sv, 'is_valid', None)})\", flush=True)
+        _wb_own[\"view\"] = own
+    return own
+
+
+def _wb_init(db, st, sim_view):
     # 노드 경로 = <로봇>/steering_wheel_controller/wheel_brake → 로봇 루트에서 Articulation Root(base_link) 찾기
-    robot_root = str(db.node.get_prim_path()).rsplit(\"/\", 2)[0]
+    robot_root = _wb_key(db).rsplit(\"/\", 2)[0]
     view = sim_view.create_articulation_view(robot_root + \"/base_link\")
     names = list(view.shared_metatype.dof_names)
-    _state.clear()
-    _state.update(sim_view=sim_view, view=view, idx=np.array([names.index(w) for w in _WHEELS]),
-                  rows=np.arange(view.count, dtype=np.int32), still=0.0, engaged=False)
+    # 뷰만 교체하고 still/engaged 는 유지: 재생 중 뷰가 다시 만들어질 때 '브레이크 걸림' 상태를 잊으면
+    # PhysX 에 남아 있는 stiffness 를 풀지 못해 로봇이 계속 멈춰 있게 된다
+    st.update(sim_view=sim_view, view=view, idx=np.array([names.index(w) for w in _wb_WHEELS]),
+              rows=np.arange(view.count, dtype=np.int32))
+    st.setdefault(\"still\", 0.0)
+    st.setdefault(\"engaged\", False)
 
 
-def _set_wheel_stiffness(value, hold_positions=False):
-    v, idx, rows = _state[\"view\"], _state[\"idx\"], _state[\"rows\"]
+def _wb_set_wheel_stiffness(st, value, hold_positions=False):
+    v, idx, rows = st[\"view\"], st[\"idx\"], st[\"rows\"]
     if hold_positions:
         # 현재 바퀴 각도를 목표로 → 그 자리에 고정
         q = v.get_dof_positions().reshape(v.count, v.max_dofs)
@@ -256,13 +293,15 @@ def _set_wheel_stiffness(value, hold_positions=False):
 
 
 def compute(db):
-    sim_view = SimulationManager.get_physics_sim_view()
-    if sim_view is None or not sim_view.is_valid:
-        _state.clear()          # Stop 상태: 다음 Play 때 다시 초기화
+    key = _wb_key(db)
+    sim_view = _wb_get_sim_view()
+    if sim_view is None:
+        _wb_states.pop(key, None)    # Stop 상태: 다음 Play 때 다시 초기화
         db.outputs.brakeEngaged = False
         return True
-    if _state.get(\"sim_view\") is not sim_view or not _state[\"view\"].check():
-        _init(db, sim_view)
+    st = _wb_states.setdefault(key, {})
+    if st.get(\"sim_view\") is not sim_view or not st[\"view\"].check():
+        _wb_init(db, st, sim_view)
 
     eps = float(db.inputs.cmdEps or 1e-3)
     cmd_active = (abs(db.inputs.Desired_Linear_Velocity_X) > eps or abs(db.inputs.Desired_Linear_Velocity_Y) > eps
@@ -272,17 +311,17 @@ def compute(db):
         dt = 1.0 / 60.0
 
     if cmd_active:
-        _state[\"still\"] = 0.0
-        if _state[\"engaged\"]:
-            _set_wheel_stiffness(0.0)           # 브레이크 해제 → 원본 속도 제어로 주행
-            _state[\"engaged\"] = False
+        st[\"still\"] = 0.0
+        if st[\"engaged\"]:
+            _wb_set_wheel_stiffness(st, 0.0)           # 브레이크 해제 → 원본 속도 제어로 주행
+            st[\"engaged\"] = False
     else:
-        _state[\"still\"] += dt
-        if not _state[\"engaged\"] and _state[\"still\"] >= float(db.inputs.holdTime):
-            _set_wheel_stiffness(float(db.inputs.brakeStiffness), hold_positions=True)
-            _state[\"engaged\"] = True
+        st[\"still\"] += dt
+        if not st[\"engaged\"] and st[\"still\"] >= float(db.inputs.holdTime):
+            _wb_set_wheel_stiffness(st, float(db.inputs.brakeStiffness), hold_positions=True)
+            st[\"engaged\"] = True
 
-    db.outputs.brakeEngaged = _state[\"engaged\"]
+    db.outputs.brakeEngaged = st[\"engaged\"]
     return True
 """
             custom token inputs:scriptPath
@@ -481,19 +520,175 @@ def compute(db):
         }
     }
 
-    def Xform "m0609_rg2" (
-        prepend references = @./third_party/m0609_rg2_d455/m0609_rg2_d455.usd@
+    def Xform "m1013_2fgp20" (
+        prepend references = @../../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/ArmComparison/M1013_Row2>
     )
     {
         quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:scale = (1, 1, 1)
         double3 xformOp:translate = (-0.015, 0, 0.6799999999999999)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
 
-        over "root_joint" (
-            active = false
-        )
+        over "Model"
         {
+            over "base_link"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (-0.000012, -0.00006, 0.050723)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+
+                over "joint_1"
+                {
+                    float state:angular:physics:position = 0
+                    float state:angular:physics:velocity = 0
+                }
+            }
+
+            over "link_1"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (0.00007, 0.044281, -0.009173006)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0.1525000035762787)
+
+                over "joint_2"
+                {
+                    float state:angular:physics:position = 0
+                    float state:angular:physics:velocity = 0
+                }
+            }
+
+            over "link_2"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (0.26608953, -0.00004753789, 0.1548178)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.49989816546440125, -0.5001018047332764, -0.4999999701976776, -0.4999999701976776)
+                double3 xformOp:translate = (0, 0.03449999913573265, 0.1525000035762787)
+
+                over "joint_3"
+                {
+                    float state:angular:physics:position = 0
+                    float state:angular:physics:velocity = 0
+                }
+            }
+
+            over "link_3"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (-0.0000049684295, -0.009316166, 0.044541836)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.707034707069397, -0.7071787118911743, 0.00014403462409973145, 2.9802322387695312e-8)
+                double3 xformOp:translate = (0, 0.034626271575689316, 0.7724999189376831)
+
+                over "joint_4"
+                {
+                    float state:angular:physics:position = 0
+                    float state:angular:physics:velocity = 0
+                }
+            }
+
+            over "link_4"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (-0.000069370275, 0.08862973, -0.18349989)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.9999998807907104, 0, 0.00010185856808675453, -0.00010183715494349599)
+                double3 xformOp:translate = (0.0001139010491897352, 0.03474019840359688, 1.3314998149871826)
+
+                over "joint_5"
+                {
+                    float state:angular:physics:position = 0
+                    float state:angular:physics:velocity = 0
+                }
+            }
+
+            over "link_5"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (-0.00013729844, 0.0004633332, 0.03187987)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.707034707069397, -0.7071787118911743, 0.00014403462409973145, 2.9809598345309496e-8)
+                double3 xformOp:translate = (0.0001139010491897352, 0.03474019840359688, 1.3314998149871826)
+
+                over "joint_6"
+                {
+                    float state:angular:physics:position = 0
+                    float state:angular:physics:velocity = 0
+                }
+            }
+
+            over "link_6"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                point3f physics:centerOfMass = (-0.00027641174, -0.000057062436, -0.052279916)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.9999998807907104, 0, 0.00010185856808675453, -0.00010183714766753837)
+                double3 xformOp:translate = (0.00013855584256816655, 0.034764859825372696, 1.4524997472763062)
+            }
+
+            over "base"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0.44999998807907104)
+            }
+
+            over "tool0"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+                quatd xformOp:orient = (0.0000719788295100443, 0.7071787118911743, -0.0000719788295100443, 0.707034707069397)
+                double3 xformOp:translate = (0.00013855584256816655, 0.034764859825372696, 1.4524997472763062)
+            }
+
+            over "root_joint" (
+                active = false
+            )
+            {
+            }
+        }
+
+        over "Tool_2FGP20"
+        {
+            matrix4d xformOp:transform = ( (0.7039026953840316, -0.7101834482953382, -0.01266614599917449, 0), (0.7101414000693559, 0.7040097205968829, -0.0083349084487691, 0), (0.014836403929247288, -0.00312779034438297, 0.9998850081832394, 0), (-0.7596409227914467, 0.044742370887446814, 0.9689182405533947, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            over "Housing"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+
+                def Xform "realsense_d455" (
+                    prepend references = @./third_party/m0609_rg2_d455/rsd455/rsd455.usd@
+                )
+                {
+                    quatd xformOp:orient = (0.9961946980917455, 0, 0.08715574274765803, 0)
+                    double3 xformOp:translate = (0.1, 0, 0.115)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+                    over "RSD455" (
+                        apiSchemas = ["PhysicsMassAPI"]
+                    )
+                    {
+                    }
+                }
+            }
+
+            over "FingerNegative"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+            }
+
+            over "FingerPositive"
+            {
+                vector3f physics:angularVelocity = (0, 0, 0)
+                vector3f physics:velocity = (0, 0, 0)
+            }
         }
     }
 
@@ -512,7 +707,7 @@ def compute(db):
         def PhysicsFixedJoint "arm_base_joint"
         {
             rel physics:body0 = </mobile_manipulator/arm_mount_link>
-            rel physics:body1 = </mobile_manipulator/m0609_rg2/base_link>
+            rel physics:body1 = </mobile_manipulator/m1013_2fgp20/Model/base_link>
             point3f physics:localPos0 = (0, 0, 0.35)
             point3f physics:localPos1 = (0, 0, 0)
             quatf physics:localRot0 = (1, 0, 0, 0)
@@ -659,16 +854,15 @@ def compute(db):
             custom rel inputs:targetPrims = [
                 </mobile_manipulator/arm_mount_link>,
                 </mobile_manipulator/arm_mount_link/arm_base_link>,
-                </mobile_manipulator/m0609_rg2/link_1>,
-                </mobile_manipulator/m0609_rg2/link_2>,
-                </mobile_manipulator/m0609_rg2/link_3>,
-                </mobile_manipulator/m0609_rg2/link_4>,
-                </mobile_manipulator/m0609_rg2/link_5>,
-                </mobile_manipulator/m0609_rg2/link_6>,
-                </mobile_manipulator/m0609_rg2/link_6/tool0>,
-                </mobile_manipulator/m0609_rg2/link_6/gripper_center>,
-                </mobile_manipulator/m0609_rg2/gripper_body>,
-                </mobile_manipulator/m0609_rg2/angle_bracket/realsense_d455>,
+                </mobile_manipulator/m1013_2fgp20/Model/link_1>,
+                </mobile_manipulator/m1013_2fgp20/Model/link_2>,
+                </mobile_manipulator/m1013_2fgp20/Model/link_3>,
+                </mobile_manipulator/m1013_2fgp20/Model/link_4>,
+                </mobile_manipulator/m1013_2fgp20/Model/link_5>,
+                </mobile_manipulator/m1013_2fgp20/Model/link_6>,
+                </mobile_manipulator/m1013_2fgp20/Model/tool0>,
+                </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing>,
+                </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing/realsense_d455>,
             ] (
                 customData = {
                     dictionary omni = {
@@ -947,10 +1141,13 @@ def compute(db):
 - 1회전 주기(1/scanRateHz)마다 최근 1.5 회전 안에 갱신된 칸만 담아 발행, 나머지는 inf (반사 없음)
 - 시간은 점군 메시지의 시뮬레이션 시간 스탬프를 그대로 사용 (/clock 과 일치)
 - Stop → Play 로 시간이 되돌아가면 칸을 비우고 새로 시작
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): 모든 ScriptNode 가 전역 이름 공간 하나를 같이 쓴다
+  → 전역 이름은 `_ls_` 접두어, 상태는 노드 경로별 dict (Arm·Tray 처럼 LiDAR 가 여러 대여도 섞이지 않게)
 """
 import numpy as np
 
-_st = {}
+_ls_states = globals().get("_ls_states", {})
 
 
 def setup(db):
@@ -958,6 +1155,7 @@ def setup(db):
 
 
 def cleanup(db):
+    _st = _ls_states.pop(str(db.node.get_prim_path()), None) or {}
     node = _st.get("node")
     if node is not None:
         try:
@@ -966,10 +1164,9 @@ def cleanup(db):
             _st["context"].shutdown()
         except Exception:
             pass
-    _st.clear()
 
 
-def _xy_from_cloud(msg):
+def _ls_xy_from_cloud(msg):
     """PointCloud2 → (N, 2) float32 x, y (필드 오프셋을 읽어 numpy 로 바로 변환)"""
     off = {f.name: f.offset for f in msg.fields}
     if "x" not in off or "y" not in off or msg.point_step == 0:
@@ -980,7 +1177,7 @@ def _xy_from_cloud(msg):
     return np.stack([x, y], axis=1)
 
 
-def _init(db):
+def _ls_init(db, _st):
     # Isaac 내부 rclpy 를 쓰되, 다른 코드(테스트 스크립트 등)의 기본 context 와 섞이지 않게 전용 context 사용
     import rclpy
     from rclpy.context import Context
@@ -998,11 +1195,13 @@ def _init(db):
     _st.update(context=ctx, node=node, executor=ex, LaserScan=LaserScan, n=n_bins,
                ranges=np.full(n_bins, np.inf, dtype=np.float32), stamp=np.full(n_bins, -1e9),
                last_pub=None, last_t=None)
-    _st["pub"] = node.create_publisher(LaserScan, str(db.inputs.outputTopic), qos_profile_sensor_data)
-    node.create_subscription(PointCloud2, str(db.inputs.inputTopic), lambda m: _on_cloud(db, m), qos_profile_sensor_data)
+    # 발행은 RELIABLE: rviz(기본 RELIABLE 구독)와 Nav2(BEST_EFFORT 구독) 모두 연결됨.
+    # BEST_EFFORT 로 발행하면 RELIABLE 구독자(rviz 기본값)와 QoS 불일치로 연결되지 않는다.
+    _st["pub"] = node.create_publisher(LaserScan, str(db.inputs.outputTopic), 10)
+    node.create_subscription(PointCloud2, str(db.inputs.inputTopic), lambda m, _st=_st: _ls_on_cloud(db, _st, m), qos_profile_sensor_data)
 
 
-def _on_cloud(db, msg):
+def _ls_on_cloud(db, _st, msg):
     t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
     if _st["last_t"] is not None and t + 1e-6 < _st["last_t"]:
         # Stop → Play: 시뮬레이션 시간이 되돌아감 → 이전 스캔 버리기
@@ -1011,7 +1210,7 @@ def _on_cloud(db, msg):
         _st["last_pub"] = None
     _st["last_t"] = t
 
-    xy = _xy_from_cloud(msg)
+    xy = _ls_xy_from_cloud(msg)
     if len(xy):
         r = np.hypot(xy[:, 0], xy[:, 1])
         ok = np.isfinite(r) & (r >= float(db.inputs.rangeMin)) & (r <= float(db.inputs.rangeMax))
@@ -1032,11 +1231,11 @@ def _on_cloud(db, msg):
         _st["last_pub"] = t
         return
     if t - _st["last_pub"] >= period - 1e-6:
-        _publish(db, msg.header.stamp, t, period)
+        _ls_publish(db, _st, msg.header.stamp, t, period)
         _st["last_pub"] = t
 
 
-def _publish(db, stamp, t, period):
+def _ls_publish(db, _st, stamp, t, period):
     n = _st["n"]
     m = _st["LaserScan"]()
     m.header.stamp = stamp
@@ -1055,8 +1254,9 @@ def _publish(db, stamp, t, period):
 
 
 def compute(db):
+    _st = _ls_states.setdefault(str(db.node.get_prim_path()), {})
     if "node" not in _st:
-        _init(db)
+        _ls_init(db, _st)
     # 매 tick 마다 도착한 점군 메시지를 처리 (블로킹 없음)
     for _ in range(8):
         _st["executor"].spin_once(timeout_sec=0.0)

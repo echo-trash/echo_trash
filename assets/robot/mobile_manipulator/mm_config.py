@@ -82,6 +82,10 @@ class ArmSpec:
     use_mimic_joints: bool = True
     tf_links: List[str] = field(default_factory=list)   # TF 로 내보낼 팔 링크 (팔 prim 기준 경로)
     mount_yaw: float = 0.0            # 받침대 위 장착 yaw (rad). 0 = 팔 +X 가 AMR 전방
+    usd_prim: str = ""                # 팔 USD 안에서 참조할 prim 경로 (빈 값 = defaultPrim)
+    com_fix_vendor: str = ""          # 두산 m1013.usd (COM 좌표계 보정 기준, mobile_manipulator.usd 기준 상대경로). 빈 값 = 보정 안 함
+    wrist_camera_parent: str = ""     # 손목 RGB-D(D455) 를 붙일 링크 (팔 prim 기준). 빈 값 = 팔 USD 에 이미 포함
+    wrist_camera_pose: tuple = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))   # 부모 링크 기준 (xyz m, rpy deg)
 
 
 ARM = ArmSpec(
@@ -102,6 +106,73 @@ ARM = ArmSpec(
               "link_6/tool0", "link_6/gripper_center", "gripper_body",
               "angle_bracket/realsense_d455"],
 )
+
+# 후보 팔: 두산 M1013 + OnRobot 2FGP20 (팀원 브랜치 feat/part1-m1013-2fgp20 의 조립 씬을 참조, 복사 안 함)
+#   에셋 준비: bash isaac_sim/m1013_2fgp20/prepare_assets.sh ~/isaacsim  (vendor/ 는 git 제외)
+#   선택: 환경변수 ECHO_ARM=m1013 → 출력 mobile_manipulator_m1013.usd (기본 M0609 빌드·파일은 그대로)
+#   Lula IK 설정(URDF/descriptor)은 아직 없음 → 시험은 관절 각도 직접 지정
+ARM_M1013 = ArmSpec(
+    name="m1013_2fgp20",
+    usd_rel="../../../isaac_sim/m1013_2fgp20/m1013_2fgp20.usda",
+    prim_name="m1013_2fgp20",
+    base_link="M1013/Model/base_link",
+    world_fixed_joint="M1013/Model/root_joint",
+    arm_joints=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+    urdf=Path(),
+    descriptor=Path(),
+    tcp_frame="tool0",
+    ee_prim="M1013/Tool_2FGP20/Housing",
+    gripper_joints=["FingerNegativeSlide", "FingerPositiveSlide"],
+    gripper_open=[0.0, 0.0],
+    gripper_closed=[0.13, -0.13],     # m, 스트로크 최대 0.13 (README)
+    use_mimic_joints=False,
+    tf_links=["M1013/Model/link_1", "M1013/Model/link_2", "M1013/Model/link_3", "M1013/Model/link_4",
+              "M1013/Model/link_5", "M1013/Model/link_6", "M1013/Model/tool0", "M1013/Tool_2FGP20/Housing"],
+)
+
+# 확정 팔 (2026-11-27 팀 결정): 두산 M1013 + OnRobot 2FGP20 'A안'(커스텀 패드 핑거) — Part 4 브랜치 feat/part4-2fgp20-grasp-control
+#   Part 4 스냅샷(isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd)의 /World/ArmComparison/M1013_Row2 만 참조 (복사·수정 안 함)
+#   스냅샷은 인양 시험 중 자세·COM(두산 원본과 같은 루트 좌표 COM 버그)을 그대로 담고 있음 → build_robot.py 가 영점 자세·링크 COM 으로 보정
+#   손목 RGB-D: M0609 에 쓰던 RealSense D455 를 그리퍼 Housing 윗면에 장착 (그리퍼 접근 방향 +X 를 보도록, 10° 아래로)
+#   Lula IK/RMPflow 설정(URDF·충돌 구)은 아직 없음
+ARM_M1013A = ArmSpec(
+    name="m1013_2fgp20_a",
+    usd_rel="../../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd",
+    usd_prim="/World/ArmComparison/M1013_Row2",
+    prim_name="m1013_2fgp20",
+    base_link="Model/base_link",
+    world_fixed_joint="Model/root_joint",
+    arm_joints=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+    urdf=Path(),
+    descriptor=Path(),
+    tcp_frame="tool0",
+    ee_prim="Tool_2FGP20/Housing",
+    gripper_joints=["FingerNegativeSlide", "FingerPositiveSlide"],
+    gripper_open=[0.0, 0.0],
+    gripper_closed=[0.13, -0.13],     # m, 슬라이드 한계 (Part 4 시험은 ±0.08 m 에서 20 L 봉투 파지)
+    use_mimic_joints=False,
+    com_fix_vendor="../../robots/comparison/m1013.usd",
+    wrist_camera_parent="Tool_2FGP20/Housing",
+    wrist_camera_pose=((0.10, 0.0, 0.115), (0.0, 10.0, 0.0)),
+    tf_links=["Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
+              "Model/tool0", "Tool_2FGP20/Housing", "Tool_2FGP20/Housing/realsense_d455"],
+)
+ARM_M0609 = ARM
+ARM_M1013.com_fix_vendor = "../../../isaac_sim/m1013_2fgp20/vendor/m1013.usd"
+
+# 팔 선택 (환경변수 ECHO_ARM): 기본 = 확정 팔 m1013a → mobile_manipulator.usd
+#   m0609 (이전 기본, 비교용) → mobile_manipulator_m0609.usd / m1013 (Part1 브랜치 조립, 비교용) → mobile_manipulator_m1013.usd
+import os as _os  # noqa: E402
+ARM_VARIANT = _os.environ.get("ECHO_ARM", "m1013a")
+if ARM_VARIANT == "m1013a":
+    ARM = ARM_M1013A
+elif ARM_VARIANT == "m1013":
+    ARM = ARM_M1013
+    OUTPUT_USD = ASSET_DIR / "mobile_manipulator_m1013.usd"
+elif ARM_VARIANT == "m0609":
+    OUTPUT_USD = ASSET_DIR / "mobile_manipulator_m0609.usd"
+else:
+    raise ValueError(f"ECHO_ARM={ARM_VARIANT} (m1013a / m0609 / m1013)")
 
 # 팔 자세 (deg 로 적고 사용할 때 rad 변환)
 ARM_HOME_DEG = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]       # 수업 L7~L9 홈 (TCP 하향)

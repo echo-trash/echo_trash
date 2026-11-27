@@ -329,7 +329,10 @@ set_pose(arm_base_frame, (0, 0, S.height), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1
 # 3. 로봇팔 참조 + World 고정 관절 해제 + 받침대에 Fixed Joint
 # ---------------------------------------------------------------------------
 arm = stage.DefinePrim(ARM_ROOT, "Xform")
-arm.GetReferences().AddReference(C.ARM.usd_rel)
+if C.ARM.usd_prim:
+    arm.GetReferences().AddReference(C.ARM.usd_rel, C.ARM.usd_prim)   # 큰 씬 파일 안의 팔 prim 하나만 참조
+else:
+    arm.GetReferences().AddReference(C.ARM.usd_rel)
 simulation_app.update()
 arm_q = Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat())
 arm_t = (S.center_xy[0], S.center_xy[1], S.top_z)
@@ -345,6 +348,83 @@ xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(arm_q)
 if orig_scale is not None:
     xf.AddScaleOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(orig_scale))
 report["arm_original_scale"] = list(orig_scale) if orig_scale is not None else None
+
+if C.ARM.com_fix_vendor:
+    _MODEL = C.ARM.base_link.rsplit("/", 1)[0]          # 팔 prim 기준 두산 모델 경로 (M1013/Model 또는 Model)
+    _TOOL = C.ARM.ee_prim.rsplit("/", 1)[0]             # 그리퍼 루트 (M1013/Tool_2FGP20 또는 Tool_2FGP20)
+    # 팀원 조립 씬은 실험용 바닥(Floor 6×6 m 충돌체)·PhysicsScene·조명까지 같은 /World 안에 있음 → 통째로 참조하면
+    #  받침대 높이(0.68 m)에 보이지 않는 6 m 바닥이 생겨 팔이 막히고 차체를 들어 올림 → 로봇과 무관한 prim 은 끈다
+    for extra in ("Floor", "PhysicsScene", "DomeLight"):
+        xp = stage.GetPrimAtPath(f"{ARM_ROOT}/{extra}")
+        if xp.IsValid():
+            xp.SetActive(False)
+            report.setdefault("m1013_disabled_scene_prims", []).append(extra)
+    # 두산 공식 m1013.usd 의 링크 질량중심(physics:centerOfMass)이 링크 좌표가 아니라 로봇 바닥(/Root/m1013) 좌표로 적혀 있음
+    #  (예: link_6 COM z=1.400 = 영점 자세에서의 높이) → 팔을 접으면 질량이 1 m 이상 떨어진 곳에 있는 것처럼 계산됨
+    #  원본(vendor)은 그대로 두고, 영점 자세의 링크 자세로 링크 좌표 COM 을 계산해 우리 USD 에서만 덮어씀
+    vendor_path = (OUT.parent / C.ARM.com_fix_vendor).resolve()
+    if not vendor_path.exists():
+        raise FileNotFoundError(f"COM 보정 기준 {vendor_path} 없음")
+    vst = Usd.Stage.Open(str(vendor_path))
+    vroot_inv = UsdGeom.Xformable(vst.GetPrimAtPath("/Root/m1013")).ComputeLocalToWorldTransform(0).GetInverse()
+    fixed = {}
+    for vp in vst.Traverse():
+        if vp.HasAPI(UsdPhysics.MassAPI) and (UsdPhysics.MassAPI(vp).GetMassAttr().Get() or 0) > 0.01:
+            T = UsdGeom.Xformable(vp).ComputeLocalToWorldTransform(0) * vroot_inv
+            c_local = T.GetInverse().Transform(Gf.Vec3d(*UsdPhysics.MassAPI(vp).GetCenterOfMassAttr().Get()))
+            dst = stage.GetPrimAtPath(f"{ARM_ROOT}/{_MODEL}/{vp.GetName()}")
+            if dst.IsValid():
+                UsdPhysics.MassAPI(dst).GetCenterOfMassAttr().Set(Gf.Vec3f(*c_local))
+                fixed[vp.GetName()] = [round(v, 4) for v in c_local]
+    report["m1013_com_fixed_local"] = fixed
+    # 팀원 조립 씬에는 저장 당시(동작 중)의 링크 자세·관절 상태가 들어 있어, 물리 시작 전에는 팔이 차 옆에 흩어져 보임
+    #  → 링크 자세를 원본 영점 자세로, 관절 상태를 0 으로 덮어씀 (Play 전에도 받침대 위에 바르게 표시)
+    for vp in vst.Traverse():
+        dst = stage.GetPrimAtPath(f"{ARM_ROOT}/{_MODEL}/{vp.GetName()}") if vp.GetParent().GetPath() == "/Root/m1013" else None
+        if dst is None or not dst.IsValid() or not vp.IsA(UsdGeom.Xformable):
+            continue
+        for a in ("xformOp:translate", "xformOp:orient"):
+            if vp.HasAttribute(a) and dst.HasAttribute(a):
+                dst.GetAttribute(a).Set(vp.GetAttribute(a).Get())
+        for a in ("physics:velocity", "physics:angularVelocity"):
+            if dst.HasAttribute(a):
+                dst.GetAttribute(a).Set(Gf.Vec3f(0, 0, 0))
+    for jp in Usd.PrimRange(stage.GetPrimAtPath(f"{ARM_ROOT}/{_MODEL}")):
+        for a in ("state:angular:physics:position", "state:angular:physics:velocity"):
+            if jp.HasAttribute(a):
+                jp.GetAttribute(a).Set(0.0)
+    # 그리퍼(Tool_2FGP20)도 저장 당시 위치에 떠 있음 → WristMount 관절 정의(tool0 ↔ Housing)대로 손목 끝에 맞춤
+    tool = stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}")
+    wm = UsdPhysics.FixedJoint(stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}/WristMount"))
+    tool0_w = UsdGeom.Xformable(stage.GetPrimAtPath(f"{ARM_ROOT}/{_MODEL}/tool0")).ComputeLocalToWorldTransform(0)
+    j_off = Gf.Matrix4d().SetRotate(Gf.Quatd(wm.GetLocalRot0Attr().Get())) * Gf.Matrix4d().SetTranslate(Gf.Vec3d(wm.GetLocalPos0Attr().Get()))
+    housing_w = j_off * tool0_w                                      # 원하는 Housing 월드 자세
+    h_prim = stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}/Housing")
+    h_local = UsdGeom.Xformable(h_prim).GetLocalTransformation()      # Tool_2FGP20 기준 Housing
+    parent_w = UsdGeom.Xformable(tool.GetParent()).ComputeLocalToWorldTransform(0)
+    tool_local = h_local.GetInverse() * housing_w * parent_w.GetInverse()
+    UsdGeom.Xformable(tool).MakeMatrixXform().Set(tool_local)
+    for n in ("Housing", "FingerNegative", "FingerPositive"):
+        q = stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}/{n}")
+        for a in ("physics:velocity", "physics:angularVelocity"):
+            if q.HasAttribute(a):
+                q.GetAttribute(a).Set(Gf.Vec3f(0, 0, 0))
+
+if C.ARM.wrist_camera_parent:
+    # 손목 RGB-D (RealSense D455): 그리퍼 링크의 자식으로 붙여 같은 강체로 움직임
+    #  D455 에셋의 RSD455 는 자체 강체(RigidBodyAPI) → 그대로면 따로 떨어짐. M0609 에셋과 같이 질량만 남기고 강체 해제
+    cam_xyz, cam_rpy = C.ARM.wrist_camera_pose
+    cam = stage.DefinePrim(f"{ARM_ROOT}/{C.ARM.wrist_camera_parent}/realsense_d455", "Xform")
+    cam.GetReferences().AddReference("./third_party/m0609_rg2_d455/rsd455/rsd455.usd")
+    rot = Gf.Rotation(Gf.Vec3d(1, 0, 0), cam_rpy[0]) * Gf.Rotation(Gf.Vec3d(0, 1, 0), cam_rpy[1]) * Gf.Rotation(Gf.Vec3d(0, 0, 1), cam_rpy[2])
+    set_pose(cam, cam_xyz, Gf.Quatd(rot.GetQuat()))
+    simulation_app.update()
+    rs = stage.GetPrimAtPath(f"{cam.GetPath()}/RSD455")
+    if rs.IsValid():
+        rs.SetMetadata("apiSchemas", Sdf.TokenListOp.CreateExplicit(["PhysicsMassAPI"]))
+    else:
+        warn("D455 에셋 안에 RSD455 prim 없음")
+    report["wrist_camera"] = {"parent": C.ARM.wrist_camera_parent, "xyz": list(cam_xyz), "rpy_deg": list(cam_rpy)}
 
 wf = stage.GetPrimAtPath(f"{ARM_ROOT}/{C.ARM.world_fixed_joint}")
 if wf.IsValid():
@@ -589,8 +669,13 @@ mimic = [n for n in joints if stage.GetPrimAtPath(f"{ARM_ROOT}/joints/{n}").IsVa
          and any(s.startswith("PhysxMimicJointAPI") for s in stage.GetPrimAtPath(f"{ARM_ROOT}/joints/{n}").GetAppliedSchemas())]
 report["mimic_joints"] = mimic
 drv = {}
+# 관절 prim 위치는 팔 USD 마다 다름 (M0609: <팔>/joints/<이름>, M1013: <링크>/<이름>) → 이름으로 찾기
+_arm_joint_prims = {q.GetName(): q for q in Usd.PrimRange(stage.GetPrimAtPath(ARM_ROOT)) if q.IsA(UsdPhysics.Joint)}
 for n in C.ARM.arm_joints + C.ARM.gripper_joints:
-    p = stage.GetPrimAtPath(f"{ARM_ROOT}/joints/{n}")
+    p = _arm_joint_prims.get(n)
+    if p is None:
+        warn(f"팔 관절 {n} 을 찾지 못함")
+        continue
     drv[n] = {k: p.GetAttribute(a).Get() for k, a in (("lower_deg", "physics:lowerLimit"), ("upper_deg", "physics:upperLimit"),
                                                      ("stiffness", "drive:angular:physics:stiffness"),
                                                      ("damping", "drive:angular:physics:damping"),
@@ -674,7 +759,7 @@ Sdf.Layer.FindOrOpen(str(OUT)).Reload()
 
 abs_paths = [a for a in Sdf.Layer.FindOrOpen(str(OUT)).GetCompositionAssetDependencies() if a.startswith("/")]
 report["absolute_asset_paths_in_root_layer"] = abs_paths
-rep_path = OUT.parent / "build_report.json"
+rep_path = OUT.parent / ("build_report.json" if C.ARM_VARIANT == "m1013a" else f"build_report_{C.ARM_VARIANT}.json")
 rep_path.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 print(json.dumps({k: v for k, v in report.items() if k not in ("bodies", "aabb", "arm_drives_kept")}, indent=2,
                  ensure_ascii=False, default=str))

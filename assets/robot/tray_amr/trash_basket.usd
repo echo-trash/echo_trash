@@ -1,0 +1,110 @@
+#usda 1.0
+(
+    customLayerData = {
+        dictionary echo_trash = {
+            string asset = "trash_basket"
+            string generator = "build_tray_amr.py"
+        }
+    }
+    defaultPrim = "trash_basket"
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "trash_basket" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "MaterialBindingAPI", "PhysicsMassAPI"]
+)
+{
+    rel material:binding:physics = </trash_basket/physics_material> (
+        bindMaterialAs = "weakerThanDescendants"
+    )
+    point3f physics:centerOfMass = (0, 0, 0.12685005)
+    float3 physics:diagonalInertia = (0.14924619, 0.22850616, 0.29863387)
+    float physics:mass = 3
+
+    def Material "physics_material" (
+        prepend apiSchemas = ["PhysicsMaterialAPI"]
+    )
+    {
+        float physics:dynamicFriction = 0.5
+        float physics:restitution = 0
+        float physics:staticFriction = 0.6
+    }
+
+    def Xform "geometry"
+    {
+        def Cube "bottom" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.004
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.15, 0.45, 0.25)]
+            double size = 1
+            double3 xformOp:scale = (0.7, 0.5, 0.01)
+            double3 xformOp:translate = (0, 0, 0.005)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "wall_front" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.004
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.15, 0.45, 0.25)]
+            double size = 1
+            double3 xformOp:scale = (0.01, 0.5, 0.33999999999999997)
+            double3 xformOp:translate = (0.345, 0, 0.18)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "wall_back" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.004
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.15, 0.45, 0.25)]
+            double size = 1
+            double3 xformOp:scale = (0.01, 0.5, 0.33999999999999997)
+            double3 xformOp:translate = (-0.345, 0, 0.18)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "wall_left" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.004
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.15, 0.45, 0.25)]
+            double size = 1
+            double3 xformOp:scale = (0.6799999999999999, 0.01, 0.33999999999999997)
+            double3 xformOp:translate = (0, 0.245, 0.18)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "wall_right" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.004
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.15, 0.45, 0.25)]
+            double size = 1
+            double3 xformOp:scale = (0.6799999999999999, 0.01, 0.33999999999999997)
+            double3 xformOp:translate = (0, -0.245, 0.18)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    def Xform "tray_link"
+    {
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:translate = (0, 0, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+    }
+}
+

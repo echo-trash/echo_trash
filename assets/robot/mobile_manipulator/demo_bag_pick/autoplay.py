@@ -1,0 +1,45 @@
+# 4단계: Play 버튼 → 1 s 안정화 후 봉투 집기 → Tray 바구니 적재 자동 실행 (Stop 하면 봉투·로봇이 처음 자리로 돌아감 → 다시 Play 로 반복)
+import builtins, carb, omni.kit.app, omni.timeline
+import os
+from pathlib import Path
+def _repo_root():
+    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 우선, 없으면 이 파일 위치(…/assets/robot/mobile_manipulator/demo_bag_pick/)에서 4단계 위
+    if os.environ.get("ECHO_TRASH_ROOT"):
+        return Path(os.environ["ECHO_TRASH_ROOT"]).resolve()
+    f = globals().get("__file__")
+    if f:
+        return Path(f).resolve().parents[4]
+    raise RuntimeError("ECHO_TRASH_ROOT 환경변수를 저장소 루트로 지정하세요")
+ROOT = _repo_root()
+PLACE = str(ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/pick_place_bags.py")
+START_DELAY_S = 1.0
+for k in ("_ap_tl_sub", "_ap_upd_sub"):
+    s = getattr(builtins, k, None)
+    if s is not None: s.unsubscribe(); setattr(builtins, k, None)
+tl = omni.timeline.get_timeline_interface()
+builtins._ap_armed = False
+
+def _on_update(e):
+    if not builtins._ap_armed or not tl.is_playing() or tl.get_current_time() < START_DELAY_S:
+        return
+    from isaacsim.core.simulation_manager import SimulationManager
+    if SimulationManager.get_physics_sim_view() is None:
+        return
+    builtins._ap_armed = False
+    try:
+        exec(compile(open(PLACE).read(), PLACE, "exec"), {"__name__": "__autoplay__", "__file__": PLACE})
+        carb.log_warn("[autoplay] 봉투 집기 → 트레이 적재 시작")
+    except Exception as ex:
+        carb.log_error(f"[autoplay] 실패: {ex}")
+
+def _on_tl(e):
+    if e.type == int(omni.timeline.TimelineEventType.PLAY):
+        builtins._ap_armed = True
+    elif e.type == int(omni.timeline.TimelineEventType.STOP):
+        builtins._ap_armed = False
+        s = getattr(builtins, "_pick_sub", None)
+        if s is not None: s.unsubscribe(); builtins._pick_sub = None
+
+builtins._ap_tl_sub = tl.get_timeline_event_stream().create_subscription_to_pop(_on_tl)
+builtins._ap_upd_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(_on_update)
+print("autoplay armed")

@@ -34,11 +34,57 @@
     ],
     "top_z_in_base": 0.6799999999999999
   },
-  "arm_original_scale": [
-    1.0,
-    1.0,
-    1.0
-  ],
+  "arm_original_scale": null,
+  "m1013_com_fixed_local": {
+    "base_link": [
+      -0.0,
+      -0.0001,
+      0.0507
+    ],
+    "link_1": [
+      0.0001,
+      0.0443,
+      -0.0092
+    ],
+    "link_2": [
+      0.2661,
+      -0.0,
+      0.1548
+    ],
+    "link_3": [
+      -0.0,
+      -0.0093,
+      0.0445
+    ],
+    "link_4": [
+      -0.0001,
+      0.0886,
+      -0.1835
+    ],
+    "link_5": [
+      -0.0001,
+      0.0005,
+      0.0319
+    ],
+    "link_6": [
+      -0.0003,
+      -0.0001,
+      -0.0523
+    ]
+  },
+  "wrist_camera": {
+    "parent": "Tool_2FGP20/Housing",
+    "xyz": [
+      0.1,
+      0.0,
+      0.115
+    ],
+    "rpy_deg": [
+      0.0,
+      10.0,
+      0.0
+    ]
+  },
   "lidar_prim": "/mobile_manipulator/base_link/lidar_link/rplidar_s2e/RPLidar_S2E",
   "lidar_asset": null,
   "lidar_near_range_original": 0.05000000074505806,
@@ -57,63 +103,64 @@
     "/mobile_manipulator/base_link"
   ],
   "self_collisions": false,
-  "active_joints": 25,
-  "mimic_joints": [
-    "right_inner_finger_joint",
-    "left_inner_knuckle_joint",
-    "left_outer_knuckle_joint",
-    "left_inner_finger_joint",
-    "right_inner_knuckle_joint"
-  ],
+  "active_joints": 21,
+  "mimic_joints": [],
   "arm_drives_kept": {
     "joint_1": {
-      "lower_deg": -360.0008239746094,
-      "upper_deg": 360.0008239746094,
-      "stiffness": 25316552.0,
-      "damping": 1.0,
-      "max_force": 163.0
+      "lower_deg": -360.0,
+      "upper_deg": 360.0,
+      "stiffness": 566.6666870117188,
+      "damping": 56.66669845581055,
+      "max_force": 20400.0
     },
     "joint_2": {
-      "lower_deg": -360.0008239746094,
-      "upper_deg": 360.0008239746094,
-      "stiffness": 100.0,
-      "damping": 10.0,
-      "max_force": 163.0
+      "lower_deg": -360.0,
+      "upper_deg": 360.0,
+      "stiffness": 566.6666870117188,
+      "damping": 56.66669845581055,
+      "max_force": 20400.0
     },
     "joint_3": {
-      "lower_deg": -150.00035095214844,
-      "upper_deg": 150.00035095214844,
-      "stiffness": 118680.0,
-      "damping": 882.3256225585938,
-      "max_force": 96.0
+      "lower_deg": -160.0,
+      "upper_deg": 160.0,
+      "stiffness": 266.66668701171875,
+      "damping": 26.66670036315918,
+      "max_force": 9600.0
     },
     "joint_4": {
-      "lower_deg": -360.0008239746094,
-      "upper_deg": 360.0008239746094,
-      "stiffness": 867.8599853515625,
-      "damping": 15.59525203704834,
-      "max_force": 50.0
+      "lower_deg": -360.0,
+      "upper_deg": 360.0,
+      "stiffness": 75.0,
+      "damping": 7.5,
+      "max_force": 2700.0
     },
     "joint_5": {
-      "lower_deg": -360.0008239746094,
-      "upper_deg": 360.0008239746094,
-      "stiffness": 61.720001220703125,
-      "damping": 1.3562262058258057,
-      "max_force": 50.0
+      "lower_deg": -360.0,
+      "upper_deg": 360.0,
+      "stiffness": 75.0,
+      "damping": 7.5,
+      "max_force": 2700.0
     },
     "joint_6": {
-      "lower_deg": -360.0008239746094,
-      "upper_deg": 360.0008239746094,
-      "stiffness": 48.36000061035156,
-      "damping": 0.3266303539276123,
-      "max_force": 50.0
+      "lower_deg": -360.0,
+      "upper_deg": 360.0,
+      "stiffness": 75.0,
+      "damping": 7.5,
+      "max_force": 2700.0
     },
-    "finger_joint": {
+    "FingerNegativeSlide": {
       "lower_deg": 0.0,
-      "upper_deg": 67.60901641845703,
-      "stiffness": 0.7009999752044678,
-      "damping": 0.00034579139901325107,
-      "max_force": 50.0
+      "upper_deg": 0.12999999523162842,
+      "stiffness": null,
+      "damping": null,
+      "max_force": null
+    },
+    "FingerPositiveSlide": {
+      "lower_deg": -0.12999999523162842,
+      "upper_deg": 0.0,
+      "stiffness": null,
+      "damping": null,
+      "max_force": null
     }
   },
   "aabb_overlaps": {
@@ -126,11 +173,11 @@
       ]
     },
     "stand~arm_base_link": {
-      "overlap": true,
+      "overlap": false,
       "intersection_extent": [
-        0.2064,
+        0.2144,
         0.2662,
-        0.0452
+        0.0
       ]
     },
     "lidar_housing~base_collision": {
@@ -201,26 +248,14 @@
     ],
     "arm_base_link": [
       [
-        -0.1302,
-        -0.3397,
-        0.6348
+        -0.1382,
+        -0.349,
+        0.68
       ],
       [
         0.0762,
         0.0912,
-        0.732
-      ]
-    ],
-    "arm_link_1": [
-      [
-        -0.085,
-        -0.0681,
-        0.7326
-      ],
-      [
-        0.055,
-        0.0871,
-        0.925
+        0.7358
       ]
     ],
     "pillar_0": [
@@ -289,15 +324,15 @@
     0.0,
     0.68
   ],
-  "total_mass_kg": 92.16,
+  "total_mass_kg": 101.1,
   "total_com_xyz": [
-    -0.0179,
-    0.0222,
-    0.6075
+    -0.0158,
+    0.0329,
+    0.7248
   ],
-  "com_support_margin_m": 0.1628,
-  "static_tip_accel_lateral_mps2": 2.63,
-  "static_tip_accel_long_mps2": 3.8,
+  "com_support_margin_m": 0.1521,
+  "static_tip_accel_lateral_mps2": 2.06,
+  "static_tip_accel_long_mps2": 3.21,
   "bodies": [
     [
       "/base_link",
@@ -340,68 +375,52 @@
       7.737
     ],
     [
-      "/m0609_rg2/base_link",
-      3.18
+      "/m1013_2fgp20/Model/base_link",
+      3.722
     ],
     [
-      "/m0609_rg2/link_1",
-      5.02
+      "/m1013_2fgp20/Model/base",
+      0.0
     ],
     [
-      "/m0609_rg2/link_2",
-      8.04
+      "/m1013_2fgp20/Model/link_1",
+      7.446
     ],
     [
-      "/m0609_rg2/link_3",
-      3.6
+      "/m1013_2fgp20/Model/link_2",
+      10.569
     ],
     [
-      "/m0609_rg2/link_4",
-      3.57
+      "/m1013_2fgp20/Model/link_3",
+      3.614
     ],
     [
-      "/m0609_rg2/link_5",
-      2.83
+      "/m1013_2fgp20/Model/link_4",
+      3.785
     ],
     [
-      "/m0609_rg2/link_6",
-      1.16
+      "/m1013_2fgp20/Model/link_5",
+      2.598
     ],
     [
-      "/m0609_rg2/quick_changer",
-      0.058
+      "/m1013_2fgp20/Model/link_6",
+      1.128
     ],
     [
-      "/m0609_rg2/angle_bracket",
-      0.198
+      "/m1013_2fgp20/Model/tool0",
+      0.0
     ],
     [
-      "/m0609_rg2/gripper_body",
-      0.571
+      "/m1013_2fgp20/Tool_2FGP20/Housing",
+      3.7
     ],
     [
-      "/m0609_rg2/right_outer_knuckle",
-      0.042
+      "/m1013_2fgp20/Tool_2FGP20/FingerNegative",
+      0.4
     ],
     [
-      "/m0609_rg2/right_inner_finger",
-      0.032
-    ],
-    [
-      "/m0609_rg2/left_inner_knuckle",
-      0.024
-    ],
-    [
-      "/m0609_rg2/left_outer_knuckle",
-      0.042
-    ],
-    [
-      "/m0609_rg2/left_inner_finger",
-      0.032
-    ],
-    [
-      "/m0609_rg2/right_inner_knuckle",
-      0.024
+      "/m1013_2fgp20/Tool_2FGP20/FingerPositive",
+      0.4
     ]
   ],
   "absolute_asset_paths_in_root_layer": []

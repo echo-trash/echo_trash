@@ -10,20 +10,24 @@
 
 입력: Linear_X/Y, Angular_Z (수신 값), msgCount (Counter 출력), deltaSeconds, timeout(s)
 출력: Linear_X/Y, Angular_Z (안전 처리된 값), timedOut
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): 모든 ScriptNode 가 전역 이름 공간 하나를 같이 쓴다
+  → 전역 이름은 `_wd_` 접두어, 상태는 노드 경로별 dict (로봇 여러 대여도 섞이지 않게)
 """
 
-_state = {}
+_wd_states = globals().get("_wd_states", {})
 
 
 def setup(db):
-    _state.clear()
+    _wd_states.pop(str(db.node.get_prim_path()), None)
 
 
 def cleanup(db):
-    _state.clear()
+    _wd_states.pop(str(db.node.get_prim_path()), None)
 
 
 def compute(db):
+    _state = _wd_states.setdefault(str(db.node.get_prim_path()), {})
     dt = float(db.inputs.deltaSeconds or 0.0)
     if dt <= 1e-6 or dt > 0.1:
         dt = 1.0 / 60.0
