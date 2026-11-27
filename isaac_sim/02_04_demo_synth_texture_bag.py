@@ -40,10 +40,10 @@ DEMO_ORIGIN_POS = (20.0, 2.5, 0.0)
 SPACING_M = 0.65
 TARGET_HEIGHT_M = 0.28
 
-INNER_BLUR_RADIUS = 5.5
-INNER_SPRITE_COUNT = 300
+INNER_BLUR_RADIUS = 5.0
+INNER_SPRITE_COUNT = 420
 INNER_DESATURATE_FACTOR = 0.72
-LABEL_CENTER_Y_RATIO = 0.70
+LABEL_CENTER_Y_RATIO = 0.66
 LABEL_TARGET_WIDTH_PX = 165
 SUBDIVIDE_LEVELS = 2
 DEFAULT_ROOT_ITEM_WEIGHT = 1.0
@@ -145,7 +145,7 @@ def synthesize_bag_texture(pack_dir: Path, sample: Dict, force_regen: bool = Tru
     if sprites:
         chosen = rng.choices(sprites, weights=weights, k=INNER_SPRITE_COUNT)
         for sp in chosen:
-            target_sz = rng.randint(28, 74)
+            target_sz = rng.randint(24, 54)
             ratio = target_sz / max(sp.width, sp.height, 1)
             sx = ratio * rng.uniform(0.75, 1.25)
             sy = ratio * rng.uniform(0.75, 1.25)
@@ -265,8 +265,11 @@ if HAS_ISAAC:
         )
 
         cx, cy = float(w_pts[:, 0].mean()), float(w_pts[:, 1].mean())
-        z_min = float(w_pts[:, 2].min())
-        z_span = max(float(w_pts[:, 2].max()) - z_min, 1e-4)
+        # 바닥에 눕혀진 날개 면에서도 v가 멈추지 않도록 높이(z)에서 중심 반경(r)의 일부를 빼서 전개 거리로 매핑
+        radii_all = np.hypot(w_pts[:, 0] - cx, w_pts[:, 1] - cy)
+        surf_h = w_pts[:, 2] - 0.45 * radii_all
+        h_min = float(surf_h.min())
+        h_span = max(float(surf_h.max()) - h_min, 1e-4)
 
         # 공식 API로 기존 st primvar(+indices)를 통째로 제거한 뒤 faceVarying으로 새로 생성
         primvars_api = UsdGeom.PrimvarsAPI(mesh)
@@ -278,11 +281,11 @@ if HAS_ISAAC:
         for cnt in fvc:
             face_indices = fvi[idx : idx + cnt]
             idx += cnt
-            radii = [math.hypot(float(w_pts[vi, 0]) - cx, float(w_pts[vi, 1]) - cy) for vi in face_indices]
+            radii = [float(radii_all[vi]) for vi in face_indices]
             max_r = max(radii) if radii else 1e-4
             fu = [(math.atan2(float(w_pts[vi, 1]) - cy, float(w_pts[vi, 0]) - cx) + math.pi) / (2.0 * math.pi) for vi in face_indices]
-            # USD 표준: v=0이 이미지 하단(y=h, 바닥 z_min), v=1이 이미지 상단(y=0, 꼬다리 z_max)
-            fv = [(float(w_pts[vi, 2]) - z_min) / z_span for vi in face_indices]
+            # USD 표준: v=0이 이미지 하단(바닥/날개 끝), v=1이 이미지 상단(꼬다리)
+            fv = [(float(surf_h[vi]) - h_min) / h_span for vi in face_indices]
             if max(fu) - min(fu) > 0.5:
                 fu = [u + 1.0 if u < 0.5 else u for u in fu]
             # 극점(중심축 근처) 버텍스는 이웃 u 평균으로 맞춰 꼬다리/바닥 소용돌이 왜곡 방지
