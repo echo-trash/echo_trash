@@ -31,7 +31,7 @@ def _repo_root():
 
 ROOT = _repo_root()
 tl = omni.timeline.get_timeline_interface()
-VARIANT = getattr(builtins, "_arm_variant", None) or "m1013a"
+VARIANT = getattr(builtins, "_arm_variant", None) or "m0609c"
 
 if not tl.is_playing():
     # ---------- ① 씬 준비 ----------

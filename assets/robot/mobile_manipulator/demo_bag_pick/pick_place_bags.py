@@ -6,7 +6,7 @@ from pxr import Usd, UsdGeom, UsdPhysics, Gf
 from isaacsim.core.simulation_manager import SimulationManager
 
 ARM = getattr(builtins, "_arm_prim", "/World/arm_amr/m1013_2fgp20")     # setup_scene.py 가 팔 선택에 맞춰 지정
-VARIANT = getattr(builtins, "_arm_variant", "m1013a")
+VARIANT = getattr(builtins, "_arm_variant", "m0609c")
 # 팔별 파지 방식
 #  m1013a: 수평 접근, Housing 기준 0.28 m 파지, 슬라이드 위치 목표 ±0.12 (닿으면 최대 힘으로 쥠), 집기 → 트레이 적재까지
 #  m0609c: 팀원 M0609 시험(isaac_sim/M0609_FORCE_GRASP.md) 방식 — Housing 기준 0.295 m, 봉투 중심 7 cm 아래 + 15 mm 더 밀어 넣기,

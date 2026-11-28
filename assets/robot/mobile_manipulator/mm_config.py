@@ -196,7 +196,7 @@ ARM_M1013.com_fix_vendor = "../../../isaac_sim/m1013_2fgp20/vendor/m1013.usd"
 #   m0609 (이전 기본, 비교용) → mobile_manipulator_m0609.usd / m1013 (Part1 브랜치 조립, 비교용) → mobile_manipulator_m1013.usd
 #   m0609c (M0609 + 2FGP20 곡면 핑거, 11-28 팀원 파지 확인) → mobile_manipulator_m0609c.usd
 import os as _os  # noqa: E402
-ARM_VARIANT = _os.environ.get("ECHO_ARM", "m1013a")
+ARM_VARIANT = _os.environ.get("ECHO_ARM", "m0609c")   # 기본 팔 m0609c (2026-11-28 변경: M1013 AMR 전복 → M0609+2FGP20 곡면 핑거)
 if ARM_VARIANT == "m1013a":
     ARM = ARM_M1013A
 elif ARM_VARIANT == "m1013":

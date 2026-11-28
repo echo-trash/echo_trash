@@ -520,6 +520,13 @@
   (`mm_config.SELF_COLLISION_ENABLED`, `SELF_COLLISION_FILTER_GAP`). 제외 쌍 목록은 build_report 의 `self_collision_filtered_pairs`.
 - 확인할 것: 재빌드 후 제외 쌍 개수·목록, Play 직후 폭주 없음, 집기 데모·주행 재시험.
 
+## 23. 기본 팔을 M0609C 로 변경 (2026-11-28)
+- **이유**: 팀원 시험에서 M1013 AMR 이 넘어짐. M0609 + 2FGP20 곡면 핑거(m0609c)는 20L 봉투 5 kg 집기 → Tray 적재 성공 (차체 최대 기울기 0.0003°, 21번).
+- **변경**: 환경변수 `ECHO_ARM` / `builtins._arm_variant` 가 없을 때 기본값 `m1013a` → `m0609c`
+  (`mm_config.py`, `demo_bag_pick/setup_scene.py`, `pick_place_bags.py`, `spawn_bags.py`, `drive_sway_probe.py`).
+- **영향**: 기본 빌드 결과 파일 = `mobile_manipulator_m0609c.usd` (`mobile_manipulator.usd` 는 M1013A 로 그대로 남음).
+  M1013A 를 쓰려면 `ECHO_ARM=m1013a` (빌드·실행) 또는 `builtins._arm_variant = "m1013a"` (Script Editor).
+
 ## 작업 방식 메모
 
 - 팀원 원격용 Isaac(포트 8226, 도메인 123)은 건드리지 않고, 작업용 Isaac 을 따로 실행(포트 8227, 도메인 87)
