@@ -21,12 +21,14 @@ description: >-
    git pull origin main
    git checkout -b <카테고리>/<대상-핵심작업>
    ```
-   - **카테고리 구분**:
+   - **카테고리 구분 (6종)**:
      - `feat/` : 새 기능·모델·환경 추가 *(예: `feat/tray-amr-model`, `feat/depth-3d-pose`, `feat/arm-grasp-motion`)*
      - `improve/` : 기존 기능 개선·물리/주행 튜닝 *(예: `improve/trashbag-physics`, `improve/prestop-alignment`)*
-     - `fix/` : 버그·오류·충돌 수정 *(예: `fix/gripper-slip`, `fix/tf-tree-mismatch`)*
+     - `fix/` : 원인이 명확한 단순 버그·오류 수정 *(예: `fix/tf-tree-mismatch`)*
+     - `troubleshoot/` : 원인 추적·실험이 필요한 기술 이슈 디버깅 및 기록 *(예: `troubleshoot/ranger-dual-rotation`, `troubleshoot/gripper-bag-slip`)*
      - `integrate/` : 모듈 간 연동 및 통합 테스트 *(예: `integrate/nav-vision`, `integrate/corridor-e2e`)*
      - `docs/` : 문서·설정 수정 *(예: `docs/icd-topic-update`)*
+   - **트러블슈팅 브랜치 작업 시**: `docs/troubleshooting/TEMPLATE.md`를 복사해 브랜치명과 같은 이름(`docs/troubleshooting/<대상-이슈>.md`)으로 6항목(`재현 조건`, `Before`, `예상되는 원인`, `실제 근본 원인`, `해결 방법`, `After`)을 기록하세요. 해결 후 별도 브랜치를 새로 파지 말고 **해당 `troubleshoot/` 브랜치에서 임시 디버그 파일만 제외하고 최종 수정 코드 + 트러블슈팅 문서만 `git add`해 `[PR]` 커밋으로 `main`에 병합**합니다.
    - *(주의: 중간 저장할 때마다 브랜치를 새로 만들지 말고, 해당 작업 단위가 `main`에 병합될 때까지 같은 브랜치를 계속 사용하세요.)*
 
 ## 2. 작업 저장 및 커밋 (일반 저장 vs `[PR]` 통합 요청 판단)

@@ -29,7 +29,7 @@
 - **Part 2 (주행 & 총괄 상태머신)**: `src/part2_nav_coordinator/`
 - **Part 3 (카메라 비전 인지)**: `src/part3_perception/`
 - **Part 4 (로봇팔 파지 & 트레이 하차)**: `src/part4_manipulation/`
-- **공용 관리 구역 (팀장 승인 필수)**: `AGENTS.md`, `docs/`, `src/common_interfaces/`
+- **공용 관리 구역 (팀장 승인 필수)**: `AGENTS.md`, `docs/`, `src/common_interfaces/` *(단, `docs/troubleshooting/` 폴더에는 모든 파트 팀원이 자신의 이슈 파일 `<대상-이슈>.md`를 자유롭게 신규 추가·작성할 수 있음)*
 
 > **중요 행동 지침**: 파트 담당자와 작업 중 다른 파트의 폴더나 공용 인터페이스(`docs/04_ICD_TEMPLATE.md`, `common_interfaces`)를 바꿔야 할 상황이 생기면 **절대 임의로 수정하지 마세요.** 대신 사용자에게 *"이 변경은 다른 팀원과 연결된 공용 약속이므로 팀장님께 먼저 공유·합의해야 합니다"*라고 안내하고 전달할 요약 문구를 작성해 주세요.
 
@@ -60,12 +60,16 @@
 
 1. **`main` 브랜치 직접 작업 금지 및 직관적인 브랜치 명명 규칙**:
    - 현재 브랜치가 `main`이면 작업 전에 반드시 **`<카테고리>/<대상-핵심작업>`** 형식의 작업 브랜치를 만들어 전환하세요 (`part1`, `part2` 같은 번호나 자잘한 실험명 대신 **무슨 작업인지 한눈에 알 수 있는 영문 2~3단어** 사용).
-   - **카테고리 (5종)**:
+   - **카테고리 (6종)**:
      - `feat/` : 새로운 기능·로봇 모델·환경 추가 *(예: `feat/tray-amr-model`, `feat/trashbag-detection`, `feat/arm-grasp-motion`)*
      - `improve/` : 기존 기능 개선·파라미터/물리 튜닝·고도화 *(예: `improve/trashbag-physics`, `improve/prestop-alignment`)*
-     - `fix/` : 버그·오류·TF/토픽 불일치·충돌 수정 *(예: `fix/gripper-slip`, `fix/camera-tf-offset`)*
+     - `fix/` : 원인이 명확한 단순 버그·오류·TF/토픽 불일치 수정 *(예: `fix/camera-tf-offset`)*
+     - `troubleshoot/` : 원인 추적·가설 검증이 필요한 기술 이슈 디버깅 및 트러블슈팅 기록 *(예: `troubleshoot/ranger-dual-rotation`, `troubleshoot/lidar-scan-drop`)*
      - `integrate/` : 두 모듈 이상 연동 및 통합 테스트 *(예: `integrate/nav-vision`, `integrate/corridor-e2e`)*
      - `docs/` : 문서·설정·가이드 수정 *(예: `docs/update-icd`)*
+   - **트러블슈팅 브랜치 & 기록 통합 규칙 (`troubleshoot/<대상-이슈>`)**:
+     - 브랜치 이름과 1:1로 대응되는 문서 **`docs/troubleshooting/<대상-이슈>.md`**를 `docs/troubleshooting/TEMPLATE.md` 포맷에 따라 작성합니다 (**6항목 필수**: `재현 조건`, `Before`, `예상되는 원인`, `실제 근본 원인`, `해결 방법`, `After`).
+     - 별도 `main`용 브랜치를 또 만들지 않고, **같은 `troubleshoot/<대상-이슈>` 브랜치에서 선택적 스테이징**으로 임시 디버그 파일은 제외하고 **① 최종 수정 코드 + ② `docs/troubleshooting/<대상-이슈>.md`(및 캡처 이미지)**만 커밋해 `[PR]`로 `main`에 그대로 병합합니다.
    - **브랜치 유지 원칙**: 중간 저장 때마다 새 브랜치를 파지 말고, 해당 작업 단위가 `[PR]` 커밋으로 `main`에 병합될 때까지 같은 브랜치를 유지하세요. `main` 병합이 끝난 뒤 다음 작업 단위로 넘어갈 때만 최신 `main`에서 새 작업 브랜치를 생성합니다.
 2. **선택적 스테이징**: `git add .` 또는 `git add -A`를 쓰지 마세요. `git status`를 먼저 확인한 뒤 **실제 작업한 파일 경로만 지정해 `git add`** 하세요 (`build/`, `install/`, `log/`, 임시 백업 파일 유입 차단).
 3. **파괴적 명령 금지**: `git push --force`, `git reset --hard`, `git clean -fd`는 절대 실행하지 마세요. 병합 충돌(Merge Conflict)이 발생하면 임의로 덮어쓰지 말고 사용자에게 상황을 쉽게 설명한 뒤 팀장과 함께 해결하도록 안내하세요.
