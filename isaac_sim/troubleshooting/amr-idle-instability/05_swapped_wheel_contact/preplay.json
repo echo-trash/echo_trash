@@ -1,0 +1,605 @@
+{
+  "floor_z_m": 3.725290284584126e-10,
+  "wheels": {
+    "M0609/fl": {
+      "collider": "/World/ArmComparison/M0609/ArmAMR/fl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        12.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609/fr": {
+      "collider": "/World/ArmComparison/M0609/ArmAMR/fr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        11.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609/rl": {
+      "collider": "/World/ArmComparison/M0609/ArmAMR/rl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        12.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609/rr": {
+      "collider": "/World/ArmComparison/M0609/ArmAMR/rr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        11.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_2/fl": {
+      "collider": "/World/ArmComparison/M0609_2/ArmAMR/fl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        6.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_2/fr": {
+      "collider": "/World/ArmComparison/M0609_2/ArmAMR/fr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        5.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_2/rl": {
+      "collider": "/World/ArmComparison/M0609_2/ArmAMR/rl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        6.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_2/rr": {
+      "collider": "/World/ArmComparison/M0609_2/ArmAMR/rr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        5.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_3/fl": {
+      "collider": "/World/ArmComparison/M0609_3/ArmAMR/fl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        0.1850000023841858,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_3/fr": {
+      "collider": "/World/ArmComparison/M0609_3/ArmAMR/fr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        -0.1850000023841858,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_3/rl": {
+      "collider": "/World/ArmComparison/M0609_3/ArmAMR/rl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        0.1850000023841858,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M0609_3/rr": {
+      "collider": "/World/ArmComparison/M0609_3/ArmAMR/rr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        -0.1850000023841858,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013/fl": {
+      "collider": "/World/ArmComparison/M1013/ArmAMR/fl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        18.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013/fr": {
+      "collider": "/World/ArmComparison/M1013/ArmAMR/fr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        17.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013/rl": {
+      "collider": "/World/ArmComparison/M1013/ArmAMR/rl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        18.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013/rr": {
+      "collider": "/World/ArmComparison/M1013/ArmAMR/rr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        17.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_2/fl": {
+      "collider": "/World/ArmComparison/M1013_2/ArmAMR/fl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        24.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_2/fr": {
+      "collider": "/World/ArmComparison/M1013_2/ArmAMR/fr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        23.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_2/rl": {
+      "collider": "/World/ArmComparison/M1013_2/ArmAMR/rl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        24.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_2/rr": {
+      "collider": "/World/ArmComparison/M1013_2/ArmAMR/rr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        23.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_3/fl": {
+      "collider": "/World/ArmComparison/M1013_3/ArmAMR/fl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        30.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_3/fr": {
+      "collider": "/World/ArmComparison/M1013_3/ArmAMR/fr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        0.2409999966621399,
+        29.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_3/rl": {
+      "collider": "/World/ArmComparison/M1013_3/ArmAMR/rl_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        30.185000002384186,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "M1013_3/rr": {
+      "collider": "/World/ArmComparison/M1013_3/ArmAMR/rr_wheel_link/collisions/mesh_0/cylinder",
+      "gap_m": 0.005130176399744078,
+      "wheel_center_m": [
+        -0.2529999911785126,
+        29.814999997615814,
+        0.10016199946403503
+      ],
+      "wheel_quat_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity_m_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular_velocity_deg_s": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  }
+}
