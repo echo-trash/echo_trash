@@ -272,6 +272,11 @@ _STEER_SLEW_RAD_S = np.deg2rad(180.0)
 _ALIGN_FULL_RAD = np.deg2rad(12.0)
 _ALIGN_ZERO_RAD = np.deg2rad(40.0)
 
+_prev_pos_cmd = np.zeros(4)
+_prev_vel_unscaled = np.zeros(4)
+_steer_actual = np.zeros(4)
+_has_prev_steer = False
+
 
 def _wrap_to_pi(angle):
     return (angle + np.pi) % (2 * np.pi) - np.pi
@@ -303,24 +308,22 @@ def _align_scale(err):
 
 
 def setup(db):
-    state = db.internal_state
-    state.prev_pos_cmd = np.zeros(4)
-    state.prev_vel_unscaled = np.zeros(4)
-    state.steer_actual = np.zeros(4)
-    state.has_prev_steer = False
+    global _prev_pos_cmd, _prev_vel_unscaled, _steer_actual, _has_prev_steer
+    _prev_pos_cmd = np.zeros(4)
+    _prev_vel_unscaled = np.zeros(4)
+    _steer_actual = np.zeros(4)
+    _has_prev_steer = False
 
 
 def cleanup(db):
-    state = db.internal_state
-    state.has_prev_steer = False
-    state.prev_vel_unscaled = np.zeros(4)
-    state.steer_actual = np.zeros(4)
+    global _has_prev_steer, _prev_vel_unscaled, _steer_actual
+    _has_prev_steer = False
+    _prev_vel_unscaled = np.zeros(4)
+    _steer_actual = np.zeros(4)
 
 
 def compute(db):
-    state = db.internal_state
-    if not hasattr(state, "has_prev_steer"):
-        setup(db)
+    global _prev_pos_cmd, _prev_vel_unscaled, _steer_actual, _has_prev_steer
 
     linear_gain = float(getattr(db.inputs, \"linearGain\", _DEFAULT_LINEAR_GAIN))
     angular_gain = float(getattr(db.inputs, \"angularGain\", _DEFAULT_ANGULAR_GAIN))
@@ -354,13 +357,13 @@ def compute(db):
         speed = np.linalg.norm([vx_total, vy_total])
 
         if speed < _SPEED_EPS:
-            pos_cmd[i] = state.prev_pos_cmd[i] if state.has_prev_steer else 0.0
+            pos_cmd[i] = _prev_pos_cmd[i] if _has_prev_steer else 0.0
             vel_cmd[i] = 0.0
         else:
-            ref = state.steer_actual[i] if state.has_prev_steer else 0.0
+            ref = _steer_actual[i] if _has_prev_steer else 0.0
             pos_cmd[i], vel_cmd[i] = _pick_steer_and_wheel_speed(angle, speed, ref)
-            if state.has_prev_steer:
-                pv = state.prev_vel_unscaled[i]
+            if _has_prev_steer:
+                pv = _prev_vel_unscaled[i]
                 nv = vel_cmd[i]
                 if (
                     abs(pv) > _SPEED_EPS
@@ -378,17 +381,17 @@ def compute(db):
     max_step = _STEER_SLEW_RAD_S * dt
     aligns = np.ones(4)
     for i in range(4):
-        err = _angle_diff(pos_cmd[i], state.steer_actual[i])
-        state.steer_actual[i] = _wrap_to_pi(
-            state.steer_actual[i] + np.clip(err, -max_step, max_step)
+        err = _angle_diff(pos_cmd[i], _steer_actual[i])
+        _steer_actual[i] = _wrap_to_pi(
+            _steer_actual[i] + np.clip(err, -max_step, max_step)
         )
-        aligns[i] = _align_scale(_angle_diff(pos_cmd[i], state.steer_actual[i]))
+        aligns[i] = _align_scale(_angle_diff(pos_cmd[i], _steer_actual[i]))
     vel_cmd *= float(np.min(aligns))
     vel_cmd[:] *= linear_gain
 
-    state.prev_vel_unscaled = ik_vel
-    state.prev_pos_cmd = pos_cmd.copy()
-    state.has_prev_steer = True
+    _prev_vel_unscaled = ik_vel
+    _prev_pos_cmd = pos_cmd.copy()
+    _has_prev_steer = True
 
     db.outputs.Steer_Position_Command = pos_cmd
     db.outputs.Wheel_Velocity_Command = vel_cmd

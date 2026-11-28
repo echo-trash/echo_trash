@@ -86,7 +86,17 @@ def set_pose(prim, t, q=Gf.Quatd(1, 0, 0, 0)):
     xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(q))
 
 
-def add_box(stage, path, center, size, color, collision=True):
+def _apply_physx_collision(prim, contact_offset=None, rest_offset=None):
+    UsdPhysics.CollisionAPI.Apply(prim)
+    if contact_offset is not None or rest_offset is not None:
+        pcol = PhysxSchema.PhysxCollisionAPI.Apply(prim)
+        if contact_offset is not None:
+            pcol.CreateContactOffsetAttr(float(contact_offset))
+        if rest_offset is not None:
+            pcol.CreateRestOffsetAttr(float(rest_offset))
+
+
+def add_box(stage, path, center, size, color, collision=True, visible=True, contact_offset=None, rest_offset=None):
     """크기 1 Cube + scale 로 박스 생성 (새로 만드는 받침대 형상에만 scale 사용)"""
     cube = UsdGeom.Cube.Define(stage, path)
     cube.CreateSizeAttr(1.0)
@@ -94,8 +104,10 @@ def add_box(stage, path, center, size, color, collision=True):
     xf.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*center))
     xf.AddScaleOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*size))
     cube.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+    if not visible:
+        UsdGeom.Imageable(cube).MakeInvisible()
     if collision:
-        UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+        _apply_physx_collision(cube.GetPrim(), contact_offset=contact_offset, rest_offset=rest_offset)
     return cube
 
 
@@ -175,10 +187,15 @@ for name, val in art_attrs.items():
     if val is not None and base_prim.GetAttribute(name):
         base_prim.GetAttribute(name).Set(val)
 # 병합 Articulation 의 solver 반복 횟수: 원본 팔(64/4)과 Ranger(32/1) 중 큰 값 (팔 파지 안정성 유지)
-# self-collision 은 두 원본 모두 False → 그대로 유지 (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 켜면 폭주)
+# self-collision 은 두 원본 모두 False (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 그냥 켜면 폭주)
+#  → 여기서는 일단 끄고, 6-1 에서 겹친 쌍을 제외한 뒤 켬 (C.SELF_COLLISION_ENABLED)
 base_prim.GetAttribute("physxArticulation:enabledSelfCollisions").Set(False)
 base_prim.GetAttribute("physxArticulation:solverPositionIterationCount").Set(64)
-base_prim.GetAttribute("physxArticulation:solverVelocityIterationCount").Set(4)
+base_prim.GetAttribute("physxArticulation:solverVelocityIterationCount").Set(C.SOLVER_VELOCITY_ITERATIONS)
+if C.CHASSIS_FULL_COLLIDER_ENABLED:
+    add_box(stage, f"{BASE}/chassis_full_collider", C.CHASSIS_FULL_COLLIDER_CENTER, C.CHASSIS_FULL_COLLIDER_SIZE,
+            (0.2, 0.2, 0.2), collision=True, visible=False,
+            contact_offset=C.COLLIDER_CONTACT_OFFSET, rest_offset=C.COLLIDER_REST_OFFSET)
 # 기존 조향 컨트롤러 노드는 그대로 두고 대상 prim 만 새 Articulation Root(base_link) 로 지정
 for n in ("articulation_controller", "articulation_controller_01"):
     rel = stage.GetPrimAtPath(f"{ROOT}/steering_wheel_controller/{n}").GetRelationship("inputs:targetPrim")
@@ -320,6 +337,10 @@ for i, (x, y) in enumerate(pillar_xy):
     add_box(stage, f"{geo}/pillar_{i}", (x, y, ph / 2), (px, py, ph), gray)
 
 # 질량/관성 (박스 근사, 평행축 정리)
+if C.MOUNT_CORE_COLLIDER_ENABLED:
+    add_box(stage, f"{MOUNT}/mount_core_collider", C.MOUNT_CORE_COLLIDER_CENTER, C.MOUNT_CORE_COLLIDER_SIZE,
+            gray, collision=True, visible=False,
+            contact_offset=C.COLLIDER_CONTACT_OFFSET, rest_offset=C.COLLIDER_REST_OFFSET)
 m_plate = S.plate_density * sx * sy * S.plate_thickness
 m_pillar = S.pillar_linear_mass * ph
 parts = [(m_plate, np.array([0, 0, S.height - S.plate_thickness / 2]), np.array([sx, sy, S.plate_thickness]))]
@@ -342,7 +363,7 @@ report["stand"] = {"mass_kg": round(m_tot, 3), "com_in_mount": np.round(com, 4).
 
 # 팔 장착 기준 프레임 (TF: arm_base_link)
 arm_base_frame = stage.DefinePrim(f"{MOUNT}/{C.FRAME_ARM_BASE}", "Xform")
-set_pose(arm_base_frame, (0, 0, S.height), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
+set_pose(arm_base_frame, (0, 0, S.height + C.ARM.mount_z_offset), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
 
 # ---------------------------------------------------------------------------
 # 3. 로봇팔 참조 + World 고정 관절 해제 + 받침대에 Fixed Joint
@@ -354,7 +375,7 @@ else:
     arm.GetReferences().AddReference(C.ARM.usd_rel)
 simulation_app.update()
 arm_q = Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat())
-arm_t = (S.center_xy[0], S.center_xy[1], S.top_z)
+arm_t = (S.center_xy[0], S.center_xy[1], S.top_z + C.ARM.mount_z_offset)   # 팔 바닥면이 상판 윗면에 닿게
 # 원본 scale 값 보존 (Scale 변경 금지)
 orig_scale = None
 for op in UsdGeom.Xformable(arm).GetOrderedXformOps():
@@ -451,7 +472,41 @@ if wf.IsValid():
 else:
     warn(f"World 고정 관절 {C.ARM.world_fixed_joint} 를 찾지 못함")
 
+# 팔 USD 안의 별도 ArticulationRoot 제거 (예: M0609 곡면 그리퍼 시험 월드의 Tool_2FGP20)
+#  Root 가 둘이면 그리퍼가 '따로 노는 로봇' 으로 잡혀 WristMount 고정 관절이 두 articulation 사이 외부 관절이 됨
+#  → 차체 base_link 하나만 Root 로 두고 그리퍼 슬라이드 관절도 같은 articulation 에서 제어
+for rel in C.ARM.extra_articulation_roots:
+    xr = stage.GetPrimAtPath(f"{ARM_ROOT}/{rel}")
+    if not xr.IsValid():
+        warn(f"제거할 ArticulationRoot {rel} 를 찾지 못함")
+        continue
+    xr.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    xr.RemoveAPI(PhysxSchema.PhysxArticulationAPI)
+    report.setdefault("arm_extra_articulation_roots_removed", []).append(rel)
+
 arm_base = f"{ARM_ROOT}/{C.ARM.base_link}"
+if C.M0609_BASE_CYLINDER_COLLIDER_ENABLED and C.ARM_VARIANT == "m0609c":
+    orig_col = stage.GetPrimAtPath(f"{arm_base}/collisions")
+    if orig_col.IsValid() and orig_col.HasAttribute("physics:collisionEnabled"):
+        orig_col.GetAttribute("physics:collisionEnabled").Set(False)
+    cyl = UsdGeom.Cylinder.Define(stage, f"{arm_base}/base_cylinder_collider")
+    cyl.CreateRadiusAttr(C.M0609_BASE_CYLINDER_RADIUS)
+    cyl.CreateHeightAttr(C.M0609_BASE_CYLINDER_HEIGHT)
+    cyl.CreateAxisAttr("Z")
+    UsdGeom.Xformable(cyl).AddTranslateOp(UsdGeom.XformOp.PrecisionDouble).Set(
+        Gf.Vec3d(0.0, 0.0, C.M0609_BASE_CYLINDER_CENTER_Z)
+    )
+    UsdGeom.Imageable(cyl).MakeInvisible()
+    _apply_physx_collision(
+        cyl.GetPrim(),
+        contact_offset=C.COLLIDER_CONTACT_OFFSET,
+        rest_offset=C.COLLIDER_REST_OFFSET,
+    )
+    report["m0609_base_cylinder_collider"] = {
+        "radius": C.M0609_BASE_CYLINDER_RADIUS,
+        "height": C.M0609_BASE_CYLINDER_HEIGHT,
+        "center_z": C.M0609_BASE_CYLINDER_CENTER_Z,
+    }
 j1 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_mount_joint")
 j1.CreateBody0Rel().SetTargets([BASE])
 j1.CreateBody1Rel().SetTargets([MOUNT])
@@ -462,7 +517,7 @@ j1.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
 j2 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_base_joint")
 j2.CreateBody0Rel().SetTargets([MOUNT])
 j2.CreateBody1Rel().SetTargets([arm_base])
-j2.CreateLocalPos0Attr(Gf.Vec3f(0, 0, S.height))
+j2.CreateLocalPos0Attr(Gf.Vec3f(0, 0, S.height + C.ARM.mount_z_offset))
 j2.CreateLocalRot0Attr(Gf.Quatf(arm_q))
 j2.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0))
 j2.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
@@ -480,13 +535,15 @@ for rel_name, targets in (("isaac:physics:robotJoints", [f"{JOINTS}/arm_mount_jo
 # ---------------------------------------------------------------------------
 lidar_link = stage.DefinePrim(f"{BASE}/{C.PRIM_LIDAR}", "Xform")
 set_pose(lidar_link, (S.center_xy[0], S.center_xy[1], C.LIDAR_SCAN_Z))
-# 하우징은 스캔 평면 '아래'에만 (평면을 가리면 모든 빔이 막힘), 충돌체 없음
+# 하우징은 스캔 평면 '아래'에만 (평면을 가리면 모든 빔이 막힘)
 housing = UsdGeom.Cylinder.Define(stage, f"{BASE}/{C.PRIM_LIDAR}/housing")
 housing.CreateRadiusAttr(C.LIDAR_HOUSING_RADIUS)
 housing.CreateHeightAttr(C.LIDAR_HOUSING_HEIGHT)
 housing.CreateAxisAttr("Z")
 UsdGeom.Xformable(housing).AddTranslateOp().Set(Gf.Vec3d(0, 0, -0.005 - C.LIDAR_HOUSING_HEIGHT / 2))
 housing.CreateDisplayColorAttr([Gf.Vec3f(0.08, 0.08, 0.09)])
+if C.SENSOR_HOUSING_COLLISION_ENABLED:
+    _apply_physx_collision(housing.GetPrim(), contact_offset=C.COLLIDER_CONTACT_OFFSET, rest_offset=C.COLLIDER_REST_OFFSET)
 
 ok, lidar_prim = omni.kit.commands.execute(
     "IsaacSensorCreateRtxLidar",
@@ -544,7 +601,8 @@ optical = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL
 # ROS optical: +Z 시선, +X 오른쪽, +Y 아래
 set_pose(optical, (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, -1), (1, 0, 0)))
 body = add_box(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/housing", (-0.015, 0, 0), (0.026, 0.124, 0.029),
-               (0.12, 0.12, 0.13), collision=False)
+               (0.12, 0.12, 0.13), collision=C.SENSOR_HOUSING_COLLISION_ENABLED,
+               contact_offset=C.COLLIDER_CONTACT_OFFSET, rest_offset=C.COLLIDER_REST_OFFSET)
 report["front_camera"] = {"focal_mm": round(focal, 3), "vfov_deg": round(math.degrees(2 * math.atan((hap * h / w / 2) / focal)), 2),
                           "xyz": list(C.FRONT_CAM_XYZ), "pitch_deg": C.FRONT_CAM_PITCH_DEG}
 
@@ -665,6 +723,58 @@ if missing_tf:
     warn(f"TF 대상 팔 링크 없음: {missing_tf}")
 
 # ---------------------------------------------------------------------------
+# 6-0. 팔 관절 현실 토크 제한 적용 (지정된 경우)
+# ---------------------------------------------------------------------------
+if C.ARM.joint_max_force:
+    _arm_joints_map = {q.GetName(): q for q in Usd.PrimRange(stage.GetPrimAtPath(ARM_ROOT)) if q.IsA(UsdPhysics.Joint)}
+    for jname, fmax in C.ARM.joint_max_force.items():
+        jp = _arm_joints_map.get(jname)
+        if jp is not None and jp.HasAttribute("drive:angular:physics:maxForce"):
+            jp.GetAttribute("drive:angular:physics:maxForce").Set(float(fmax))
+    report["joint_max_force_overrides"] = dict(C.ARM.joint_max_force)
+
+# ---------------------------------------------------------------------------
+# 6-1. 자기 충돌 켜기 + 원래 붙어 있는 강체 쌍만 제외 (팔이 차체·받침대·라이다를 관통하던 문제, 11-28)
+#   영점 자세(팔 똑바로 섬)에서 충돌체 AABB 가 SELF_COLLISION_FILTER_GAP 안으로 붙은 쌍 = 바퀴↔차체, 조향↔바퀴,
+#   팔 바닥↔받침대, 이웃 링크, 그리퍼 몸체↔손가락 등 → FilteredPairsAPI 로 제외. 나머지(그리퍼·손목 ↔ 차체 등)는 충돌함
+# ---------------------------------------------------------------------------
+if C.SELF_COLLISION_ENABLED:
+    bodies = [p for p in Usd.PrimRange(root) if p.IsActive() and p.HasAPI(UsdPhysics.RigidBodyAPI)]
+    body_set = {str(b.GetPath()) for b in bodies}
+
+    def collider_aabb(body):
+        """이 강체에 속한 충돌체만의 월드 AABB (자식 강체 아래는 제외)"""
+        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+        it = iter(Usd.PrimRange(body, Usd.TraverseInstanceProxies()))
+        for q in it:
+            if q != body and str(q.GetPath()) in body_set:
+                it.PruneChildren(); continue
+            if not q.IsActive() or not q.HasAPI(UsdPhysics.CollisionAPI):
+                continue
+            en = q.GetAttribute("physics:collisionEnabled")
+            if en and en.Get() is False:
+                continue
+            a, b = world_aabb(stage, str(q.GetPath()), ("default", "guide", "proxy"))
+            lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+        return lo, hi
+
+    boxes_c = {str(b.GetPath()): collider_aabb(b) for b in bodies}
+    boxes_c = {k: v for k, v in boxes_c.items() if np.all(np.isfinite(v[0]))}
+    keys = sorted(boxes_c)
+    g = C.SELF_COLLISION_FILTER_GAP
+    filtered = []
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            (alo, ahi), (blo, bhi) = boxes_c[a], boxes_c[b]
+            if np.all(alo - g <= bhi) and np.all(blo - g <= ahi):
+                UsdPhysics.FilteredPairsAPI.Apply(stage.GetPrimAtPath(a)).CreateFilteredPairsRel().AddTarget(Sdf.Path(b))
+                filtered.append([a.replace(ROOT, ""), b.replace(ROOT, "")])
+    base_prim.GetAttribute("physxArticulation:enabledSelfCollisions").Set(True)
+    report["self_collision_bodies"] = len(boxes_c)
+    report["self_collision_filtered_pairs"] = filtered
+    print(f"[self-collision] 강체 {len(boxes_c)} 개, 충돌 제외 쌍 {len(filtered)} 개 / 전체 {len(keys) * (len(keys) - 1) // 2}")
+
+# ---------------------------------------------------------------------------
 # 7. 검사: Articulation Root 개수, 관절 구성, 충돌체 중첩(AABB), 질량/무게중심
 # ---------------------------------------------------------------------------
 roots = [str(p.GetPath()) for p in Usd.PrimRange(root) if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
@@ -702,10 +812,11 @@ for n in C.ARM.arm_joints + C.ARM.gripper_joints:
 report["arm_drives_kept"] = drv
 
 # 충돌체 AABB 중첩 (정지 자세 = USD 초기 자세)
+arm_base_col_path = f"{arm_base}/base_cylinder_collider" if stage.GetPrimAtPath(f"{arm_base}/base_cylinder_collider").IsValid() else f"{arm_base}/collisions"
 coll_groups = {
     "base_collision": f"{BASE}/collisions",
     "stand": f"{MOUNT}/geometry",
-    "arm_base_link": f"{arm_base}/collisions",
+    "arm_base_link": arm_base_col_path,
     "arm_link_1": f"{ARM_ROOT}/link_1/collisions",
 }
 boxes = {k: world_aabb(stage, v) for k, v in coll_groups.items() if stage.GetPrimAtPath(v).IsValid()}
@@ -723,8 +834,8 @@ report["aabb_overlaps"] = overlaps
 report["aabb"] = {k: [np.round(v[0], 4).tolist(), np.round(v[1], 4).tolist()] for k, v in boxes.items()}
 arm_base_world = UsdGeom.Xformable(stage.GetPrimAtPath(arm_base)).ComputeLocalToWorldTransform(0).ExtractTranslation()
 report["arm_base_link_world"] = list(np.round(arm_base_world, 4))
-if abs(arm_base_world[2] - S.top_z) > 1e-4:
-    warn(f"팔 base_link 높이 {arm_base_world[2]:.4f} != 상판 {S.top_z:.4f} (원본 팔 base_link 오프셋 확인)")
+if abs(arm_base_world[2] - (S.top_z + C.ARM.mount_z_offset)) > 1e-4:
+    warn(f"팔 base_link 높이 {arm_base_world[2]:.4f} != 상판 {S.top_z:.4f} + 오프셋 {C.ARM.mount_z_offset} (원본 팔 base_link 오프셋 확인)")
 
 # 전체 질량/무게중심 (각 강체 MassAPI 값 사용, 정지 자세)
 tot_m, tot_c, rows = 0.0, np.zeros(3), []

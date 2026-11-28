@@ -94,7 +94,7 @@ rec.add("1. Play 안정성 (3s 정지)", bool(np.ptp(zs) < 0.03 and rp.max() < 3
         f"z 범위 {zs.min():.4f}~{zs.max():.4f} m (초기 {z0:.4f}), 최대 roll/pitch {rp.max():.2f} deg, 수평 drift {xy_drift*1000:.1f} mm")
 ref_mount = relative_pose(obs["base_pose"], obs["mount_pose"])
 ref_arm = relative_pose(obs["base_pose"], obs["arm_base_pose"])
-exp_arm = np.array([C.STAND.center_xy[0], C.STAND.center_xy[1], C.STAND.top_z])
+exp_arm = np.array([C.STAND.center_xy[0], C.STAND.center_xy[1], C.STAND.top_z + C.ARM.mount_z_offset])
 rec.add("받침대 위 팔 장착 위치", bool(np.linalg.norm(ref_arm[0] - exp_arm) < 0.005),
         f"base_link→arm base = {np.round(ref_arm[0], 4)} (설계 {np.round(exp_arm, 4)})")
 rec.add("ROS odom 수신", drive.odom_count > 0, f"/{C.ROS_NAMESPACE}/{C.TOPIC_ODOM} {drive.odom_count}개")

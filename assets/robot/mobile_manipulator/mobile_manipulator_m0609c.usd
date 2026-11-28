@@ -1,0 +1,1466 @@
+#usda 1.0
+(
+    customLayerData = {
+        dictionary cameraSettings = {
+            dictionary Front = {
+                double3 position = (5, 0, 0)
+                double radius = 5
+            }
+            dictionary Perspective = {
+                double3 position = (5, 5, 5)
+                double3 target = (-3.978038431995401e-8, -3.978038254359717e-8, 7.95607677517296e-8)
+            }
+            dictionary Right = {
+                double3 position = (0, -5, 0)
+                double radius = 5
+            }
+            dictionary Top = {
+                double3 position = (0, 0, 5)
+                double radius = 5
+            }
+            string boundCamera = "/OmniverseKit_Persp"
+        }
+        dictionary echo_trash = {
+            string arm = "../../../isaac_sim/m0609_force_grasp_world.usda"
+            string base = "./third_party/ranger_mini/Ranger Mini.usda"
+            string generator = "build_robot.py"
+        }
+        dictionary renderSettings = {
+        }
+    }
+    defaultPrim = "mobile_manipulator"
+    endTimeCode = 1000000
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+
+def Xform "mobile_manipulator" (
+    delete apiSchemas = ["PhysicsArticulationRootAPI", "PhysxArticulationAPI"]
+    prepend references = @./third_party/ranger_mini/Ranger Mini.usda@
+    variants = {
+        string Physics = "physx"
+        string ROS = "ros2"
+    }
+)
+{
+    prepend rel isaac:physics:robotJoints = [
+        </mobile_manipulator/joints/arm_mount_joint>,
+        </mobile_manipulator/joints/arm_base_joint>,
+    ]
+    prepend rel isaac:physics:robotLinks = </mobile_manipulator/arm_mount_link>
+
+    over "steering_wheel_controller"
+    {
+        over "script_node"
+        {
+            custom double inputs:Desired_Angular_Velocity
+            double inputs:Desired_Angular_Velocity.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Angular_Z>
+            custom double inputs:Desired_Linear_Velocity_X
+            double inputs:Desired_Linear_Velocity_X.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Linear_X>
+            custom double inputs:Desired_Linear_Velocity_Y
+            double inputs:Desired_Linear_Velocity_Y.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Linear_Y>
+            custom token inputs:scriptPath
+        }
+
+        over "articulation_controller"
+        {
+            custom uint inputs:execIn
+            uint inputs:execIn.connect = </mobile_manipulator/steering_wheel_controller/steer_fold.outputs:execOut>
+            custom double[] inputs:positionCommand
+            double[] inputs:positionCommand.connect = </mobile_manipulator/steering_wheel_controller/steer_fold.outputs:Steer_Position_Command>
+            custom rel inputs:targetPrim = </mobile_manipulator/base_link>
+        }
+
+        over "articulation_controller_01"
+        {
+            custom uint inputs:execIn
+            uint inputs:execIn.connect = </mobile_manipulator/steering_wheel_controller/steer_fold.outputs:execOut>
+            custom rel inputs:targetPrim = </mobile_manipulator/base_link>
+            custom double[] inputs:velocityCommand
+            double[] inputs:velocityCommand.connect = </mobile_manipulator/steering_wheel_controller/steer_fold.outputs:Wheel_Velocity_Command>
+        }
+
+        over "ros2_subscribe_twist"
+        {
+            custom string inputs:nodeNamespace = "arm_robot"
+            custom string inputs:topicName = "cmd_vel"
+        }
+
+        def OmniGraphNode "cmd_msg_counter"
+        {
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            uint inputs:execIn.connect = </mobile_manipulator/steering_wheel_controller/ros2_subscribe_twist.outputs:execOut>
+            custom uint inputs:reset (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            token node:type = "omni.graph.action.Counter"
+            int node:typeVersion = 2
+            custom int outputs:count
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom int state:count
+        }
+
+        def OmniGraphNode "cmd_watchdog"
+        {
+            custom double inputs:Angular_Z
+            double inputs:Angular_Z.connect = </mobile_manipulator/steering_wheel_controller/break_3_vector.outputs:z>
+            custom double inputs:deltaSeconds
+            double inputs:deltaSeconds.connect = </mobile_manipulator/steering_wheel_controller/OnPlaybackTick.outputs:deltaSeconds>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            uint inputs:execIn.connect = </mobile_manipulator/steering_wheel_controller/OnPlaybackTick.outputs:tick>
+            custom double inputs:Linear_X
+            double inputs:Linear_X.connect = </mobile_manipulator/steering_wheel_controller/break_3_vector_01.outputs:x>
+            custom double inputs:Linear_Y
+            double inputs:Linear_Y.connect = </mobile_manipulator/steering_wheel_controller/break_3_vector_01.outputs:y>
+            custom int inputs:msgCount
+            int inputs:msgCount.connect = </mobile_manipulator/steering_wheel_controller/cmd_msg_counter.outputs:count>
+            custom string inputs:script = """\"\"\"cmd_vel 타임아웃 (OmniGraph ScriptNode 본문) — build_robot.py 가 이 파일 내용을 USD 안에 그대로 넣는다.
+
+왜 필요한가: Isaac 의 cmd_vel 수신 노드(ROS2SubscribeTwist)는 마지막 메시지를 계속 유지한다.
+발행 쪽(Nav2, teleop)이 0 을 보내지 않고 끊기면 로봇이 마지막 속도로 계속 달린다 (WORKLOG 10번).
+
+동작:
+- 수신 노드가 메시지를 받을 때마다 Counter 노드가 1씩 올라간다 → 이 값이 바뀌면 '새 메시지 도착'
+- 마지막 메시지 후 timeout 초가 지나면 출력 속도를 0 으로 → 원본 4륜 조향 컨트롤러가 정지, 이어서 정지 브레이크가 걸림
+- 메시지가 다시 오면 즉시 원래 값을 통과
+
+입력: Linear_X/Y, Angular_Z (수신 값), msgCount (Counter 출력), deltaSeconds, timeout(s)
+출력: Linear_X/Y, Angular_Z (안전 처리된 값), timedOut
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): 모든 ScriptNode 가 전역 이름 공간 하나를 같이 쓴다
+  → 전역 이름은 `_wd_` 접두어, 상태는 노드 경로별 dict (로봇 여러 대여도 섞이지 않게)
+\"\"\"
+
+_wd_states = globals().get(\"_wd_states\", {})
+
+
+def setup(db):
+    _wd_states.pop(str(db.node.get_prim_path()), None)
+
+
+def cleanup(db):
+    _wd_states.pop(str(db.node.get_prim_path()), None)
+
+
+def compute(db):
+    _state = _wd_states.setdefault(str(db.node.get_prim_path()), {})
+    dt = float(db.inputs.deltaSeconds or 0.0)
+    if dt <= 1e-6 or dt > 0.1:
+        dt = 1.0 / 60.0
+    count = int(db.inputs.msgCount)
+    if _state.get(\"count\") != count:
+        # 새 메시지 도착 (Play 직후 첫 프레임도 여기로 → 아래에서 timeout 미만이면 통과)
+        _state[\"count\"] = count
+        _state[\"age\"] = 0.0 if \"count_seen\" in _state else float(db.inputs.timeout)  # Play 전에 남은 값은 믿지 않음
+        _state[\"count_seen\"] = True
+    else:
+        _state[\"age\"] = _state.get(\"age\", 0.0) + dt
+
+    timed_out = _state[\"age\"] >= float(db.inputs.timeout)
+    db.outputs.Linear_X = 0.0 if timed_out else db.inputs.Linear_X
+    db.outputs.Linear_Y = 0.0 if timed_out else db.inputs.Linear_Y
+    db.outputs.Angular_Z = 0.0 if timed_out else db.inputs.Angular_Z
+    db.outputs.timedOut = timed_out
+    return True
+"""
+            custom token inputs:scriptPath
+            custom double inputs:timeout = 0.5
+            custom bool inputs:usePath = 0
+            token node:type = "omni.graph.scriptnode.ScriptNode"
+            int node:typeVersion = 2
+            custom double outputs:Angular_Z
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom double outputs:Linear_X
+            custom double outputs:Linear_Y
+            custom bool outputs:timedOut
+            custom bool state:omni_initialized
+        }
+
+        def OmniGraphNode "wheel_brake"
+        {
+            custom double inputs:brakeStiffness = 100000000
+            custom double inputs:cmdEps = 0.001
+            custom double inputs:deltaSeconds
+            double inputs:deltaSeconds.connect = </mobile_manipulator/steering_wheel_controller/OnPlaybackTick.outputs:deltaSeconds>
+            custom double inputs:Desired_Angular_Velocity
+            double inputs:Desired_Angular_Velocity.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Angular_Z>
+            custom double inputs:Desired_Linear_Velocity_X
+            double inputs:Desired_Linear_Velocity_X.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Linear_X>
+            custom double inputs:Desired_Linear_Velocity_Y
+            double inputs:Desired_Linear_Velocity_Y.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Linear_Y>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            uint inputs:execIn.connect = </mobile_manipulator/steering_wheel_controller/OnPlaybackTick.outputs:tick>
+            custom double inputs:holdTime = 0.5
+            custom string inputs:script = """\"\"\"정지 브레이크 (OmniGraph ScriptNode 본문) — build_robot.py 가 이 파일 내용을 USD 안에 그대로 넣는다.
+
+왜 필요한가: Ranger 원본 바퀴 Drive 는 '속도 0 유지(댐핑)'만 있고 위치를 붙잡지 않아,
+cmd_vel 이 0 이어도 정지 중에 0.3~1 mm/s 로 천천히 굴러간다 (WORKLOG 10번).
+
+동작:
+- cmd_vel(vx, vy, wz) 이 0 으로 holdTime 초 유지 → 바퀴 4개를 현재 각도에 위치 고정 (Drive stiffness 부여)
+- 0 이 아닌 명령이 들어오면 즉시 해제 (stiffness 0) → 원본 4륜 조향 컨트롤러가 그대로 주행
+- USD 의 Drive 값은 바꾸지 않는다. 실행 중 물리 텐서 API 로만 바꾸므로 Stop 하면 원래대로 돌아간다.
+
+입력: Desired_Linear_Velocity_X/Y, Desired_Angular_Velocity (원본 조향 노드와 같은 연결), deltaSeconds,
+      holdTime(s), brakeStiffness(텐서 API 단위, 회전 관절은 1/rad), cmdEps
+출력: brakeEngaged (True = 브레이크 걸림)
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): Isaac 의 모든 ScriptNode 는 전역 이름 공간 하나를 같이 쓴다.
+  → 다른 스크립트와 겹치지 않게 모든 전역 이름에 `_wb_` 접두어,
+  → 로봇이 여러 대여도 섞이지 않게 상태는 노드 경로별 dict 에 저장.
+\"\"\"
+import numpy as np
+from isaacsim.core.simulation_manager import SimulationManager
+
+_wb_WHEELS = (\"fl_wheel\", \"rl_wheel\", \"rr_wheel\", \"fr_wheel\")
+# 노드 경로 → 상태. 같은 스크립트를 가진 노드가 나중에 초기화돼도 기존 상태를 지우지 않게 이어 받음
+_wb_states = globals().get(\"_wb_states\", {})
+_wb_own = globals().get(\"_wb_own\", {})      # 공유 뷰가 무효일 때 직접 만든 물리 뷰 (모든 브레이크 노드 공용)
+
+
+def _wb_key(db):
+    return str(db.node.get_prim_path())
+
+
+def setup(db):
+    _wb_states.pop(_wb_key(db), None)
+
+
+def cleanup(db):
+    _wb_states.pop(_wb_key(db), None)
+
+
+def _wb_get_sim_view():
+    \"\"\"물리 텐서 뷰. 재생 중 prim 삭제(봉투 디스폰 등)로 Isaac 공유 뷰가 무효화되면 직접 새로 만든다.
+    (공유 뷰는 다음 Play 전까지 다시 만들어지지 않아 'invalidated' 에러가 매 프레임 남 — WORKLOG 13번)\"\"\"
+    sv = SimulationManager.get_physics_sim_view()
+    if sv is not None and sv.is_valid:
+        return sv
+    import omni.timeline
+    if not omni.timeline.get_timeline_interface().is_playing():
+        return None
+    own = _wb_own.get(\"view\")
+    if own is None or not own.is_valid:
+        import omni.physics.tensors as pt
+        import omni.usd
+        own = pt.create_simulation_view(\"numpy\", stage_id=omni.usd.get_context().get_stage_id())
+        own.set_subspace_roots(\"/\")
+        print(f\"[wb] 공유 물리 뷰 무효 → 직접 생성 (shared={sv}, valid={getattr(sv, 'is_valid', None)})\", flush=True)
+        _wb_own[\"view\"] = own
+    return own
+
+
+def _wb_init(db, st, sim_view):
+    # 노드 경로 = <로봇>/steering_wheel_controller/wheel_brake → 로봇 루트에서 Articulation Root(base_link) 찾기
+    robot_root = _wb_key(db).rsplit(\"/\", 2)[0]
+    view = sim_view.create_articulation_view(robot_root + \"/base_link\")
+    names = list(view.shared_metatype.dof_names)
+    # 뷰만 교체하고 still/engaged 는 유지: 재생 중 뷰가 다시 만들어질 때 '브레이크 걸림' 상태를 잊으면
+    # PhysX 에 남아 있는 stiffness 를 풀지 못해 로봇이 계속 멈춰 있게 된다
+    st.update(sim_view=sim_view, view=view, idx=np.array([names.index(w) for w in _wb_WHEELS]),
+              rows=np.arange(view.count, dtype=np.int32))
+    st.setdefault(\"still\", 0.0)
+    st.setdefault(\"engaged\", False)
+
+
+def _wb_set_wheel_stiffness(st, value, hold_positions=False):
+    v, idx, rows = st[\"view\"], st[\"idx\"], st[\"rows\"]
+    if hold_positions:
+        # 현재 바퀴 각도를 목표로 → 그 자리에 고정
+        q = v.get_dof_positions().reshape(v.count, v.max_dofs)
+        tgt = v.get_dof_position_targets().reshape(v.count, v.max_dofs).copy()
+        tgt[:, idx] = q[:, idx]
+        v.set_dof_position_targets(tgt, rows)
+    k = v.get_dof_stiffnesses().reshape(v.count, v.max_dofs).copy()
+    k[:, idx] = value
+    v.set_dof_stiffnesses(k, rows)
+
+
+def compute(db):
+    key = _wb_key(db)
+    sim_view = _wb_get_sim_view()
+    if sim_view is None:
+        _wb_states.pop(key, None)    # Stop 상태: 다음 Play 때 다시 초기화
+        db.outputs.brakeEngaged = False
+        return True
+    st = _wb_states.setdefault(key, {})
+    if st.get(\"sim_view\") is not sim_view or not st[\"view\"].check():
+        _wb_init(db, st, sim_view)
+
+    eps = float(db.inputs.cmdEps or 1e-3)
+    cmd_active = (abs(db.inputs.Desired_Linear_Velocity_X) > eps or abs(db.inputs.Desired_Linear_Velocity_Y) > eps
+                  or abs(db.inputs.Desired_Angular_Velocity) > eps)
+    dt = float(db.inputs.deltaSeconds or 0.0)
+    if dt <= 1e-6 or dt > 0.1:
+        dt = 1.0 / 60.0
+
+    if cmd_active:
+        st[\"still\"] = 0.0
+        if st[\"engaged\"]:
+            _wb_set_wheel_stiffness(st, 0.0)           # 브레이크 해제 → 원본 속도 제어로 주행
+            st[\"engaged\"] = False
+    else:
+        st[\"still\"] += dt
+        if not st[\"engaged\"] and st[\"still\"] >= float(db.inputs.holdTime):
+            _wb_set_wheel_stiffness(st, float(db.inputs.brakeStiffness), hold_positions=True)
+            st[\"engaged\"] = True
+
+    db.outputs.brakeEngaged = st[\"engaged\"]
+    return True
+"""
+            custom token inputs:scriptPath
+            custom bool inputs:usePath = 0
+            token node:type = "omni.graph.scriptnode.ScriptNode"
+            int node:typeVersion = 2
+            custom bool outputs:brakeEngaged
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom bool state:omni_initialized
+        }
+
+        def OmniGraphNode "steer_fold"
+        {
+            custom double inputs:Angular_Z
+            double inputs:Angular_Z.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Angular_Z>
+            custom double inputs:angularGain = 1.064
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            uint inputs:execIn.connect = </mobile_manipulator/steering_wheel_controller/script_node.outputs:execOut>
+            custom double inputs:Linear_X
+            double inputs:Linear_X.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Linear_X>
+            custom double inputs:Linear_Y
+            double inputs:Linear_Y.connect = </mobile_manipulator/steering_wheel_controller/cmd_watchdog.outputs:Linear_Y>
+            custom double inputs:linearGain = 11.262
+            custom string inputs:script = """\"\"\"조향 각도 접기 (OmniGraph ScriptNode 본문) — build_robot.py 가 이 파일 내용을 USD 안에 그대로 넣는다.
+
+왜 필요한가 (WORKLOG 19번, 11-27 조향 기록):
+  Ranger 원본 조향 스크립트는 각도를 ±π(±180°) 범위로 계산하고, (θ, v) == (θ+π, −v) 중 '자기 내부 추정 각도'에
+  가까운 쪽을 고른다. 내부 추정은 +π 와 −π 를 붙어 있는 각도로 보지만, 실제 조향 관절은 한계가 ±180° 라 넘어갈 수 없다.
+  → 직진 중 바퀴가 ±180° 근처에 있으면 방향이 1° 만 흔들려도 명령이 +179° ↔ −179° 로 뒤집혀,
+    실제 바퀴는 짧은 길(2°)이 아니라 반대로 거의 한 바퀴를 돈다 (69 s 주행에 바퀴당 20 회, 약 17.6 바퀴 회전).
+
+동작 (3차, 11-27): 원본 스크립트의 각도 선택을 쓰지 않고, 같은 cmd_vel 로 바퀴별 '굴러가는 방향'을 직접 계산한다.
+  ① 기본은 바퀴가 앞으로 구르는 각도 f = atan2(vy_i, vx_i) (바퀴 속도 +).
+  ② |f| 가 170° 를 넘으면(바퀴가 거의 뒤로 구름) 반대 가지 f±180° (바퀴 속도 −) 로 바꾸고,
+     |f| 가 110° 안으로 돌아오면 다시 + 가지로 (60° 히스테리시스: 경계에서 왔다 갔다 방지).
+  ②' 느린 방향 반전 무시: 바퀴 속도 0.03 m/s 미만인데 굴러가는 방향이 직전과 150° 넘게 반대면(정지 중 Nav2 회전 명령이
+     ±0.003~0.04 rad/s 로 부호만 떨림) 각도를 유지하고 바퀴를 멈춤 → 정지 상태에서 바퀴가 반 바퀴씩 덜컥이지 않음.
+  ③ 실제 정렬 대기: 실제 조향 관절 각도(물리 뷰)와 명령 차이 12° 이하 → 바퀴 속도 100 %, 40° 이상 → 0 %.
+  → 앞으로 가는 주행에서는 바퀴 각도가 제자리 회전(±127°/±54°) ↔ 직진(0°) 사이를 끊김 없이 이어서 움직여 뒤집힘이 없다.
+     뒤집힘은 후진할 때만 생기므로 Nav2 MPPI vx_min = 0 (후진 금지) 과 함께 쓴다.
+  1차(무조건 ±90° 접기): 제자리 회전 때 90° 넘으면 뒤집힘 2~10 회. 2차(직전 각도에 가장 가까운 후보): 출발 직후 4 회 남음.
+
+입력: Linear_X, Linear_Y, Angular_Z (cmd_watchdog 출력 = 원본 조향 노드와 같은 명령), linearGain, angularGain (원본 노드 값)
+출력: Steer_Position_Command, Wheel_Velocity_Command (관절 순서 fl, rl, rr, fr — 원본과 같음)
+⚠ ScriptNode 전역 이름 공간 공유 (WORKLOG 14번) → 전역 이름에 `_sf_` 접두어.
+\"\"\"
+import numpy as np
+from isaacsim.core.simulation_manager import SimulationManager
+
+# 바퀴 위치 (base_link 기준 x, y) — 원본 조향 스크립트와 같은 값·순서 (fl, rl, rr, fr)
+_sf_WHEEL_XY = np.array([[0.241, 0.185], [-0.253, 0.185], [-0.253, -0.185], [0.241, -0.185]])
+_sf_STEER = (\"fl_steering_joint\", \"rl_steering_joint\", \"rr_steering_joint\", \"fr_steering_joint\")
+_sf_REV_ON = np.deg2rad(170.0)     # + 가지 각도가 이보다 크면 − 가지로 (관절 한계 ±180° 안쪽)
+_sf_REV_OFF = np.deg2rad(110.0)    # − 가지에서 + 가지 각도가 이보다 작아지면 복귀
+_sf_ALIGN_FULL = np.deg2rad(12.0)  # 명령-실제 차이 이하 → 바퀴 속도 100 %
+_sf_ALIGN_ZERO = np.deg2rad(40.0)  # 이상 → 0 % (원본 스크립트와 같은 기준)
+_sf_SPEED_EPS = 1e-6
+_sf_FLIP_MIN_SPEED = 0.03          # m/s, 이보다 느린 '방향 반전' 명령은 무시 (정지 중 부호 떨림)
+_sf_FLIP_ANGLE = np.deg2rad(150.0)
+_sf_states = globals().get(\"_sf_states\", {})   # 노드 경로 → 상태 (로봇 여러 대여도 섞이지 않게)
+
+
+def _sf_key(db):
+    return str(db.node.get_prim_path())
+
+
+def setup(db):
+    _sf_states.pop(_sf_key(db), None)
+
+
+def cleanup(db):
+    _sf_states.pop(_sf_key(db), None)
+
+
+def _sf_wrap(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def _sf_actual(db, st):
+    \"\"\"실제 조향 관절 각도 (fl, rl, rr, fr). 물리 뷰를 못 쓰면 None\"\"\"
+    try:
+        sv = SimulationManager.get_physics_sim_view()
+        if sv is None or not sv.is_valid:
+            return None
+        if st.get(\"sv\") is not sv or not st[\"view\"].check():
+            # 노드 경로 = <로봇>/steering_wheel_controller/steer_fold → Articulation Root = <로봇>/base_link
+            view = sv.create_articulation_view(_sf_key(db).rsplit(\"/\", 2)[0] + \"/base_link\")
+            names = list(view.shared_metatype.dof_names)
+            st.update(sv=sv, view=view, idx=np.array([names.index(n) for n in _sf_STEER]))
+        v = st[\"view\"]
+        return v.get_dof_positions().reshape(v.count, v.max_dofs)[0, st[\"idx\"]].astype(float)
+    except Exception:
+        return None
+
+
+def compute(db):
+    st = _sf_states.setdefault(_sf_key(db), {})
+    prev = st.setdefault(\"prev\", np.zeros(4))      # 직전 조향 명령 (정지 중에는 그대로 유지)
+    rev = st.setdefault(\"rev\", np.zeros(4, bool))  # 바퀴별 − 가지 사용 중?
+    vx = float(db.inputs.Linear_X)
+    vy = float(db.inputs.Linear_Y)
+    wz = float(db.inputs.Angular_Z) * float(db.inputs.angularGain or 1.0)
+    gain = float(db.inputs.linearGain or 1.0)
+    out_s = prev.copy()
+    out_w = np.zeros(4)
+    for i in range(4):
+        x_i, y_i = _sf_WHEEL_XY[i]
+        X = vx - wz * y_i          # 바퀴 위치에서의 속도 (차체 기준)
+        Y = vy + wz * x_i
+        sp = float(np.hypot(X, Y))
+        if sp < _sf_SPEED_EPS:
+            continue               # 정지: 각도 유지, 바퀴 0
+        f = float(np.arctan2(Y, X))   # 바퀴가 앞으로 구르는 방향
+        travel_prev = prev[i] + (np.pi if rev[i] else 0.0)   # 직전에 굴러가던 방향
+        if sp < _sf_FLIP_MIN_SPEED and abs(_sf_wrap(f - travel_prev)) > _sf_FLIP_ANGLE:
+            continue               # 느린 반전 명령: 각도 유지, 바퀴 0
+        if not rev[i] and abs(f) > _sf_REV_ON:
+            rev[i] = True
+        elif rev[i] and abs(f) < _sf_REV_OFF:
+            rev[i] = False
+        if rev[i]:
+            out_s[i] = _sf_wrap(f + np.pi)
+            out_w[i] = -sp * gain
+        else:
+            out_s[i] = f
+            out_w[i] = sp * gain
+    st[\"prev\"] = out_s.copy()
+    # 실제 바퀴가 명령 방향을 볼 때까지 굴리지 않음 (네 바퀴 중 가장 덜 돈 바퀴 기준)
+    actual = _sf_actual(db, st)
+    if actual is not None:
+        err = float(np.max(np.abs(out_s - actual)))
+        scale = 1.0 if err <= _sf_ALIGN_FULL else 0.0 if err >= _sf_ALIGN_ZERO else \\
+            (_sf_ALIGN_ZERO - err) / (_sf_ALIGN_ZERO - _sf_ALIGN_FULL)
+        out_w *= scale
+    db.outputs.Steer_Position_Command = out_s
+    db.outputs.Wheel_Velocity_Command = out_w
+    return True
+"""
+            custom token inputs:scriptPath
+            custom bool inputs:usePath = 0
+            token node:type = "omni.graph.scriptnode.ScriptNode"
+            int node:typeVersion = 2
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom double[] outputs:Steer_Position_Command
+            custom double[] outputs:Wheel_Velocity_Command
+            custom bool state:omni_initialized
+        }
+    }
+
+    over "base_link" (
+        prepend apiSchemas = ["PhysicsArticulationRootAPI", "PhysxArticulationAPI", "PhysicsFilteredPairsAPI"]
+    )
+    {
+        string isaac:nameOverride = "arm_robot/base_link"
+        prepend rel physics:filteredPairs = [
+            </mobile_manipulator/fl_wheel_link>,
+            </mobile_manipulator/fr_wheel_link>,
+            </mobile_manipulator/rl_wheel_link>,
+            </mobile_manipulator/rr_wheel_link>,
+        ]
+        bool physxArticulation:articulationEnabled = 1
+        bool physxArticulation:enabledSelfCollisions = 1
+        float physxArticulation:sleepThreshold = 0.00005
+        int physxArticulation:solverPositionIterationCount = 64
+        int physxArticulation:solverVelocityIterationCount = 8
+        float physxArticulation:stabilizationThreshold = 0.00001
+
+        def Cube "chassis_full_collider" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.008
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.2, 0.2, 0.2)]
+            double size = 1
+            token visibility = "invisible"
+            double3 xformOp:scale = (0.752, 0.502, 0.24)
+            double3 xformOp:translate = (-0.019, 0, 0.226)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Xform "lidar_link"
+        {
+            custom string isaac:nameOverride = "arm_robot/lidar_link"
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:translate = (-0.015, 0, 0.37)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+            def Cylinder "housing" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+            )
+            {
+                uniform token axis = "Z"
+                double height = 0.035
+                float physxCollision:contactOffset = 0.008
+                float physxCollision:restOffset = 0
+                color3f[] primvars:displayColor = [(0.08, 0.08, 0.09)]
+                double radius = 0.038
+                double3 xformOp:translate = (0, 0, -0.022500000000000003)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+
+            def Xform "rplidar_s2e" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Sensors/Slamtec/RPLIDAR_S2E/Slamtec_RPLIDAR_S2E.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+                over "RPLidar_S2E"
+                {
+                    float omni:sensor:Core:nearRangeM = 0.26
+                    bool omni:sensor:Core:skipDroppingInvalidPoints = 1
+                }
+            }
+        }
+
+        def Xform "camera_link"
+        {
+            quatd xformOp:orient = (0.9659258262890683, 0, 0.25881904510252074, 0)
+            double3 xformOp:translate = (0.385, 0, 0.3)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+            def Camera "front_camera"
+            {
+                float2 clippingRange = (0.1, 10)
+                float focalLength = 11.040981
+                float horizontalAperture = 20.955
+                token projection = "perspective"
+                float verticalAperture = 11.787188
+                quatd xformOp:orient = (-0.5000000000000002, -0.5, 0.5, 0.5)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+            }
+
+            def Xform "camera_color_optical_frame"
+            {
+                quatd xformOp:orient = (-0.5000000000000002, 0.5, -0.5, 0.5)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+            }
+
+            def Cube "housing" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+            )
+            {
+                float physxCollision:contactOffset = 0.008
+                float physxCollision:restOffset = 0
+                color3f[] primvars:displayColor = [(0.12, 0.12, 0.13)]
+                double size = 1
+                double3 xformOp:scale = (0.026, 0.124, 0.029)
+                double3 xformOp:translate = (-0.015, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+    }
+
+    over "ROS_Odometry"
+    {
+        over "PublisherOdometry"
+        {
+            custom string inputs:chassisFrameId = "arm_robot/base_link"
+            custom string inputs:nodeNamespace = "arm_robot"
+            custom string inputs:odomFrameId = "arm_robot/odom"
+            custom string inputs:topicName = "odom"
+        }
+
+        over "TFOdom2Robot"
+        {
+            custom string inputs:childFrameId = "arm_robot/base_link"
+            custom string inputs:parentFrameId = "arm_robot/odom"
+        }
+
+        over "TFWorld2Odom"
+        {
+            custom uint inputs:execIn
+            uint inputs:execIn.connect = None
+        }
+    }
+
+    def Xform "arm_mount_link" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+    )
+    {
+        point3f physics:centerOfMass = (0, 0, 0.31462196)
+        float3 physics:diagonalInertia = (0.1361164, 0.1361164, 0.19267096)
+        prepend rel physics:filteredPairs = [
+            </mobile_manipulator/base_link>,
+            </mobile_manipulator/m0609_2fgp20/Model/base_link>,
+        ]
+        float physics:mass = 7.737
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:translate = (-0.015, 0, 0.33)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+        def Xform "geometry"
+        {
+            def Cube "top_plate" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                color3f[] primvars:displayColor = [(0.55, 0.56, 0.58)]
+                double size = 1
+                double3 xformOp:scale = (0.35, 0.35, 0.02)
+                double3 xformOp:translate = (0, 0, 0.33999999999999997)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "pillar_0" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                color3f[] primvars:displayColor = [(0.55, 0.56, 0.58)]
+                double size = 1
+                double3 xformOp:scale = (0.03, 0.03, 0.32999999999999996)
+                double3 xformOp:translate = (0.15999999999999998, 0.15999999999999998, 0.16499999999999998)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "pillar_1" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                color3f[] primvars:displayColor = [(0.55, 0.56, 0.58)]
+                double size = 1
+                double3 xformOp:scale = (0.03, 0.03, 0.32999999999999996)
+                double3 xformOp:translate = (0.15999999999999998, -0.15999999999999998, 0.16499999999999998)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "pillar_2" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                color3f[] primvars:displayColor = [(0.55, 0.56, 0.58)]
+                double size = 1
+                double3 xformOp:scale = (0.03, 0.03, 0.32999999999999996)
+                double3 xformOp:translate = (-0.15999999999999998, 0.15999999999999998, 0.16499999999999998)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "pillar_3" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                color3f[] primvars:displayColor = [(0.55, 0.56, 0.58)]
+                double size = 1
+                double3 xformOp:scale = (0.03, 0.03, 0.32999999999999996)
+                double3 xformOp:translate = (-0.15999999999999998, -0.15999999999999998, 0.16499999999999998)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Cube "mount_core_collider" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+        )
+        {
+            float physxCollision:contactOffset = 0.008
+            float physxCollision:restOffset = 0
+            color3f[] primvars:displayColor = [(0.55, 0.56, 0.58)]
+            double size = 1
+            token visibility = "invisible"
+            double3 xformOp:scale = (0.35, 0.35, 0.33)
+            double3 xformOp:translate = (0, 0, 0.175)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Xform "arm_base_link"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:translate = (0, 0, 0.35)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+        }
+    }
+
+    def Xform "m0609_2fgp20" (
+        prepend references = @../../../isaac_sim/m0609_force_grasp_world.usda@</World/ArmComparison/M0609>
+    )
+    {
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:translate = (-0.015, 0, 0.6799999999999999)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+        over "Tool_2FGP20" (
+            delete apiSchemas = ["PhysicsArticulationRootAPI", "PhysxArticulationAPI"]
+        )
+        {
+            over "Housing"
+            {
+                def Xform "realsense_d455" (
+                    prepend references = @./third_party/m0609_rg2_d455/rsd455/rsd455.usd@
+                )
+                {
+                    quatd xformOp:orient = (0.9961946980917455, 0, 0.08715574274765803, 0)
+                    double3 xformOp:translate = (0.1, 0, 0.115)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+                    over "RSD455" (
+                        apiSchemas = ["PhysicsMassAPI"]
+                    )
+                    {
+                    }
+                }
+            }
+
+            over "FingerNegative" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>
+            }
+
+            over "FingerPositive" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>
+            }
+        }
+
+        over "Model"
+        {
+            over "root_joint" (
+                active = false
+            )
+            {
+            }
+
+            over "base_link" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = [
+                    </mobile_manipulator/m0609_2fgp20/Model/link_1>,
+                    </mobile_manipulator/m0609_2fgp20/Model/link_2>,
+                ]
+
+                over "collisions"
+                {
+                    bool physics:collisionEnabled = 0
+                }
+
+                def Cylinder "base_cylinder_collider" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    double height = 0.052
+                    float physxCollision:contactOffset = 0.008
+                    float physxCollision:restOffset = 0
+                    double radius = 0.092
+                    token visibility = "invisible"
+                    double3 xformOp:translate = (0, 0, 0.026)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                over "joint_1"
+                {
+                    float drive:angular:physics:maxForce = 180
+                }
+            }
+
+            over "link_1" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Model/link_2>
+
+                over "joint_2"
+                {
+                    float drive:angular:physics:maxForce = 180
+                }
+            }
+
+            over "link_2" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Model/link_3>
+
+                over "joint_3"
+                {
+                    float drive:angular:physics:maxForce = 130
+                }
+            }
+
+            over "link_3" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Model/link_4>
+
+                over "joint_4"
+                {
+                    float drive:angular:physics:maxForce = 60
+                }
+            }
+
+            over "link_4" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = [
+                    </mobile_manipulator/m0609_2fgp20/Model/link_5>,
+                    </mobile_manipulator/m0609_2fgp20/Model/link_6>,
+                    </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>,
+                ]
+
+                over "joint_5"
+                {
+                    float drive:angular:physics:maxForce = 60
+                }
+            }
+
+            over "link_5" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = [
+                    </mobile_manipulator/m0609_2fgp20/Model/link_6>,
+                    </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>,
+                ]
+
+                over "joint_6"
+                {
+                    float drive:angular:physics:maxForce = 60
+                }
+            }
+
+            over "link_6" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
+            {
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>
+            }
+        }
+    }
+
+    over "joints"
+    {
+        def PhysicsFixedJoint "arm_mount_joint"
+        {
+            rel physics:body0 = </mobile_manipulator/base_link>
+            rel physics:body1 = </mobile_manipulator/arm_mount_link>
+            point3f physics:localPos0 = (-0.015, 0, 0.33)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+        }
+
+        def PhysicsFixedJoint "arm_base_joint"
+        {
+            rel physics:body0 = </mobile_manipulator/arm_mount_link>
+            rel physics:body1 = </mobile_manipulator/m0609_2fgp20/Model/base_link>
+            point3f physics:localPos0 = (0, 0, 0.35)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+        }
+    }
+
+    def OmniGraph "ROS_Sensors"
+    {
+        token evaluationMode = "Automatic"
+        token evaluator:type = "execution"
+        token fabricCacheBacking = "StageWithoutHistory"
+        int2 fileFormatVersion = (1, 9)
+        token pipelineStage = "pipelineStageSimulation"
+
+        def OmniGraphNode "OnPlaybackTick"
+        {
+            token node:type = "omni.graph.action.OnPlaybackTick"
+            int node:typeVersion = 2
+            custom double outputs:deltaSeconds
+            custom double outputs:frame
+            custom uint outputs:tick (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom double outputs:time
+        }
+
+        def OmniGraphNode "Context"
+        {
+            custom uchar inputs:domain_id
+            custom bool inputs:useDomainIDEnvVar
+            token node:type = "isaacsim.ros2.bridge.ROS2Context"
+            int node:typeVersion = 2
+            custom uint64 outputs:context
+        }
+
+        def OmniGraphNode "ReadSimTime"
+        {
+            custom uint64 inputs:referenceTimeDenominator
+            custom int64 inputs:referenceTimeNumerator
+            custom bool inputs:resetOnStop
+            token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
+            int node:typeVersion = 1
+            custom double outputs:simulationTime
+        }
+
+        def OmniGraphNode "PublishJointState"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom string inputs:nodeNamespace = "arm_robot"
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom rel inputs:targetPrim = </mobile_manipulator/base_link> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom double inputs:timeStamp
+            prepend double inputs:timeStamp.connect = </mobile_manipulator/ROS_Sensors/ReadSimTime.outputs:simulationTime>
+            custom string inputs:topicName = "joint_states"
+            token node:type = "isaacsim.ros2.bridge.ROS2PublishJointState"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "TF_Sensors"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom string inputs:nodeNamespace
+            custom rel inputs:parentPrim = </mobile_manipulator/base_link> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom bool inputs:staticPublisher = 1
+            custom rel inputs:targetPrims = [
+                </mobile_manipulator/base_link/lidar_link>,
+                </mobile_manipulator/base_link/camera_link>,
+                </mobile_manipulator/base_link/camera_link/camera_color_optical_frame>,
+            ] (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom double inputs:timeStamp
+            prepend double inputs:timeStamp.connect = </mobile_manipulator/ROS_Sensors/ReadSimTime.outputs:simulationTime>
+            custom string inputs:topicName = "tf_static"
+            token node:type = "isaacsim.ros2.bridge.ROS2PublishTransformTree"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "TF_Arm"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom string inputs:nodeNamespace
+            custom rel inputs:parentPrim = </mobile_manipulator/base_link> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom bool inputs:staticPublisher
+            custom rel inputs:targetPrims = [
+                </mobile_manipulator/arm_mount_link>,
+                </mobile_manipulator/arm_mount_link/arm_base_link>,
+                </mobile_manipulator/m0609_2fgp20/Model/link_1>,
+                </mobile_manipulator/m0609_2fgp20/Model/link_2>,
+                </mobile_manipulator/m0609_2fgp20/Model/link_3>,
+                </mobile_manipulator/m0609_2fgp20/Model/link_4>,
+                </mobile_manipulator/m0609_2fgp20/Model/link_5>,
+                </mobile_manipulator/m0609_2fgp20/Model/link_6>,
+                </mobile_manipulator/m0609_2fgp20/Model/tool0>,
+                </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>,
+                </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing/realsense_d455>,
+            ] (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom double inputs:timeStamp
+            prepend double inputs:timeStamp.connect = </mobile_manipulator/ROS_Sensors/ReadSimTime.outputs:simulationTime>
+            custom string inputs:topicName = "tf"
+            token node:type = "isaacsim.ros2.bridge.ROS2PublishTransformTree"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "LidarRenderProduct"
+        {
+            custom rel inputs:cameraPrim = </mobile_manipulator/base_link/lidar_link/rplidar_s2e/RPLidar_S2E> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom bool inputs:enabled
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom uint inputs:height
+            custom uint inputs:width
+            token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+            int node:typeVersion = 2
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom token outputs:renderProductPath
+        }
+
+        def OmniGraphNode "LidarScan"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom bool inputs:enabled
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/LidarRenderProduct.outputs:execOut>
+            custom string inputs:frameId = "arm_robot/lidar_link"
+            custom uint inputs:frameSkipCount
+            custom bool inputs:fullScan = 0
+            custom string inputs:nodeNamespace = "arm_robot"
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </mobile_manipulator/ROS_Sensors/LidarRenderProduct.outputs:renderProductPath>
+            custom bool inputs:resetSimulationTimeOnStop
+            custom bool inputs:showDebugView
+            custom string inputs:topicName = "scan_points"
+            custom token inputs:type = "point_cloud" (
+                allowedTokens = ["laser_scan", "point_cloud"]
+            )
+            custom bool inputs:useSystemTime
+            token node:type = "isaacsim.ros2.bridge.ROS2RtxLidarHelper"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "FrontCamRenderProduct"
+        {
+            custom rel inputs:cameraPrim = </mobile_manipulator/base_link/camera_link/front_camera> (
+                customData = {
+                    dictionary omni = {
+                        dictionary graph = {
+                            string relType = "target"
+                        }
+                    }
+                }
+            )
+            custom bool inputs:enabled
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom uint inputs:height = 360
+            custom uint inputs:width = 640
+            token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+            int node:typeVersion = 2
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            custom token outputs:renderProductPath
+        }
+
+        def OmniGraphNode "FrontCamRGB"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom bool inputs:enabled
+            custom bool inputs:enableSemanticLabels
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:execOut>
+            custom string inputs:frameId = "camera_color_optical_frame"
+            custom uint inputs:frameSkipCount
+            custom string inputs:nodeNamespace = "camera"
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:renderProductPath>
+            custom bool inputs:resetSimulationTimeOnStop
+            custom string inputs:semanticLabelsTopicName
+            custom float2 inputs:stereoOffset
+            custom string inputs:topicName = "rgb/image_raw"
+            custom token inputs:type = "rgb" (
+                allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d"]
+            )
+            custom bool inputs:useSystemTime
+            custom token inputs:viewport
+            token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+            int node:typeVersion = 2
+        }
+
+        def OmniGraphNode "FrontCamDepth"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom bool inputs:enabled
+            custom bool inputs:enableSemanticLabels
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:execOut>
+            custom string inputs:frameId = "camera_color_optical_frame"
+            custom uint inputs:frameSkipCount
+            custom string inputs:nodeNamespace = "camera"
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:renderProductPath>
+            custom bool inputs:resetSimulationTimeOnStop
+            custom string inputs:semanticLabelsTopicName
+            custom float2 inputs:stereoOffset
+            custom string inputs:topicName = "depth/image_rect_raw"
+            custom token inputs:type = "depth" (
+                allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d"]
+            )
+            custom bool inputs:useSystemTime
+            custom token inputs:viewport
+            token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+            int node:typeVersion = 2
+        }
+
+        def OmniGraphNode "FrontCamPoints"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom bool inputs:enabled
+            custom bool inputs:enableSemanticLabels
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:execOut>
+            custom string inputs:frameId = "camera_color_optical_frame"
+            custom uint inputs:frameSkipCount
+            custom string inputs:nodeNamespace = "camera"
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:renderProductPath>
+            custom bool inputs:resetSimulationTimeOnStop
+            custom string inputs:semanticLabelsTopicName
+            custom float2 inputs:stereoOffset
+            custom string inputs:topicName = "depth/points"
+            custom token inputs:type = "depth_pcl" (
+                allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d"]
+            )
+            custom bool inputs:useSystemTime
+            custom token inputs:viewport
+            token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+            int node:typeVersion = 2
+        }
+
+        def OmniGraphNode "FrontCamInfo"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom bool inputs:enabled
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:execOut>
+            custom string inputs:frameId = "camera_color_optical_frame"
+            custom string inputs:frameIdRight
+            custom uint inputs:frameSkipCount
+            custom string inputs:nodeNamespace = "camera"
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom token inputs:renderProductPath
+            prepend token inputs:renderProductPath.connect = </mobile_manipulator/ROS_Sensors/FrontCamRenderProduct.outputs:renderProductPath>
+            custom token inputs:renderProductPathRight
+            custom bool inputs:resetSimulationTimeOnStop
+            custom string inputs:topicName = "camera_info"
+            custom string inputs:topicNameRight
+            custom bool inputs:useSystemTime
+            token node:type = "isaacsim.ros2.bridge.ROS2CameraInfoHelper"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "PublishClock"
+        {
+            custom uint64 inputs:context
+            prepend uint64 inputs:context.connect = </mobile_manipulator/ROS_Sensors/Context.outputs:context>
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            prepend uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom string inputs:nodeNamespace
+            custom string inputs:qosProfile
+            custom uint64 inputs:queueSize
+            custom double inputs:timeStamp
+            prepend double inputs:timeStamp.connect = </mobile_manipulator/ROS_Sensors/ReadSimTime.outputs:simulationTime>
+            custom string inputs:topicName = "/clock"
+            token node:type = "isaacsim.ros2.bridge.ROS2PublishClock"
+            int node:typeVersion = 1
+        }
+
+        def OmniGraphNode "LidarScanAssembler"
+        {
+            custom uint inputs:execIn (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+            uint inputs:execIn.connect = </mobile_manipulator/ROS_Sensors/OnPlaybackTick.outputs:tick>
+            custom string inputs:frameId = "arm_robot/lidar_link"
+            custom string inputs:inputTopic = "scan_points"
+            custom string inputs:nodeNamespace = "arm_robot"
+            custom int inputs:numBins = 3200
+            custom string inputs:outputTopic = "scan"
+            custom double inputs:rangeMax = 30
+            custom double inputs:rangeMin = 0.26
+            custom double inputs:scanRateHz = 10
+            custom string inputs:script = '''"""LiDAR 스캔 조립기 (OmniGraph ScriptNode 본문) — build_robot.py 가 이 파일 내용을 USD 안에 그대로 넣는다.
+
+왜 필요한가: Isaac Sim 5.1 의 RTX LiDAR → LaserScan 변환(FlatScan)이 RPLIDAR S2E(10 Hz, 1회전 3200빔)에서
+60° 구간이 통째로 빠지거나 빗살 모양으로 빔이 빠진다 (WORKLOG 8번). 반면 같은 센서의 프레임별 점군
+(point_cloud)은 매 프레임 60° 분량이 빠짐없이 나온다.
+→ 프레임별 점군(/arm_robot/scan_points)을 받아 방위각 칸(bin)에 채워 1회전마다 LaserScan(/arm_robot/scan)을 직접 만든다.
+
+동작:
+- 점군의 각 점 (x, y) → 거리 r, 방위각 θ → θ 칸에 r 기록 (같은 칸에 여러 점이면 가까운 값)
+- 1회전 주기(1/scanRateHz)마다 최근 1.5 회전 안에 갱신된 칸만 담아 발행, 나머지는 inf (반사 없음)
+- 시간은 점군 메시지의 시뮬레이션 시간 스탬프를 그대로 사용 (/clock 과 일치)
+- Stop → Play 로 시간이 되돌아가면 칸을 비우고 새로 시작
+
+⚠ ScriptNode 이름 규칙 (WORKLOG 14번): 모든 ScriptNode 가 전역 이름 공간 하나를 같이 쓴다
+  → 전역 이름은 `_ls_` 접두어, 상태는 노드 경로별 dict (Arm·Tray 처럼 LiDAR 가 여러 대여도 섞이지 않게)
+"""
+import numpy as np
+
+_ls_states = globals().get("_ls_states", {})
+
+
+def setup(db):
+    pass
+
+
+def cleanup(db):
+    _st = _ls_states.pop(str(db.node.get_prim_path()), None) or {}
+    node = _st.get("node")
+    if node is not None:
+        try:
+            _st["executor"].remove_node(node)
+            node.destroy_node()
+            _st["context"].shutdown()
+        except Exception:
+            pass
+
+
+def _ls_xy_from_cloud(msg):
+    """PointCloud2 → (N, 2) float32 x, y (필드 오프셋을 읽어 numpy 로 바로 변환)"""
+    off = {f.name: f.offset for f in msg.fields}
+    if "x" not in off or "y" not in off or msg.point_step == 0:
+        return np.zeros((0, 2), dtype=np.float32)
+    raw = np.frombuffer(bytes(msg.data), dtype=np.uint8).reshape(-1, msg.point_step)
+    x = raw[:, off["x"]:off["x"] + 4].copy().view(np.float32).ravel()
+    y = raw[:, off["y"]:off["y"] + 4].copy().view(np.float32).ravel()
+    return np.stack([x, y], axis=1)
+
+
+def _ls_init(db, _st):
+    # Isaac 내부 rclpy 를 쓰되, 다른 코드(테스트 스크립트 등)의 기본 context 와 섞이지 않게 전용 context 사용
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import LaserScan, PointCloud2
+
+    ctx = Context()
+    ctx.init()
+    ns = str(db.inputs.nodeNamespace or "")
+    node = rclpy.create_node("lidar_scan_assembler", namespace=ns, context=ctx)
+    ex = SingleThreadedExecutor(context=ctx)
+    ex.add_node(node)
+    n_bins = int(db.inputs.numBins)
+    _st.update(context=ctx, node=node, executor=ex, LaserScan=LaserScan, n=n_bins,
+               ranges=np.full(n_bins, np.inf, dtype=np.float32), stamp=np.full(n_bins, -1e9),
+               last_pub=None, last_t=None)
+    # 발행은 RELIABLE: rviz(기본 RELIABLE 구독)와 Nav2(BEST_EFFORT 구독) 모두 연결됨.
+    # BEST_EFFORT 로 발행하면 RELIABLE 구독자(rviz 기본값)와 QoS 불일치로 연결되지 않는다.
+    _st["pub"] = node.create_publisher(LaserScan, str(db.inputs.outputTopic), 10)
+    node.create_subscription(PointCloud2, str(db.inputs.inputTopic), lambda m, _st=_st: _ls_on_cloud(db, _st, m), qos_profile_sensor_data)
+
+
+def _ls_on_cloud(db, _st, msg):
+    t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+    if _st["last_t"] is not None and t + 1e-6 < _st["last_t"]:
+        # Stop → Play: 시뮬레이션 시간이 되돌아감 → 이전 스캔 버리기
+        _st["ranges"][:] = np.inf
+        _st["stamp"][:] = -1e9
+        _st["last_pub"] = None
+    _st["last_t"] = t
+
+    xy = _ls_xy_from_cloud(msg)
+    if len(xy):
+        r = np.hypot(xy[:, 0], xy[:, 1])
+        ok = np.isfinite(r) & (r >= float(db.inputs.rangeMin)) & (r <= float(db.inputs.rangeMax))
+        r, xy = r[ok], xy[ok]
+        n = _st["n"]
+        # S2E 빔 방위각은 정확히 칸 경계(−π + i·0.1125°)에 놓인다 → 내림(floor)이면 부동소수 오차로
+        # 옆 칸으로 밀려 빗살 모양 빈 칸이 생김. 반올림으로 빔 하나 = 칸 하나 (칸 i 각도 = angle_min + i·inc)
+        idx = np.rint((np.arctan2(xy[:, 1], xy[:, 0]) + np.pi) / (2 * np.pi) * n).astype(int) % n
+        # 이번 메시지에서 새로 채우는 칸은 이전 값 대신 이번 값 중 최솟값
+        fresh = np.full(n, np.inf, dtype=np.float32)
+        np.minimum.at(fresh, idx, r.astype(np.float32))
+        hit = np.isfinite(fresh)
+        _st["ranges"][hit] = fresh[hit]
+        _st["stamp"][hit] = t
+
+    period = 1.0 / float(db.inputs.scanRateHz)
+    if _st["last_pub"] is None:
+        _st["last_pub"] = t
+        return
+    if t - _st["last_pub"] >= period - 1e-6:
+        _ls_publish(db, _st, msg.header.stamp, t, period)
+        _st["last_pub"] = t
+
+
+def _ls_publish(db, _st, stamp, t, period):
+    n = _st["n"]
+    m = _st["LaserScan"]()
+    m.header.stamp = stamp
+    m.header.frame_id = str(db.inputs.frameId)
+    m.angle_min = float(-np.pi)
+    m.angle_increment = float(2 * np.pi / n)
+    m.angle_max = float(-np.pi + (n - 1) * m.angle_increment)
+    m.time_increment = float(period / n)
+    m.scan_time = float(period)
+    m.range_min = float(db.inputs.rangeMin)
+    m.range_max = float(db.inputs.rangeMax)
+    fresh = _st["stamp"] > t - 1.5 * period      # 최근 1.5 회전 안에 갱신된 칸만 유효
+    out = np.where(fresh, _st["ranges"], np.inf).astype(np.float32)
+    m.ranges = out.tolist()
+    _st["pub"].publish(m)
+
+
+def compute(db):
+    _st = _ls_states.setdefault(str(db.node.get_prim_path()), {})
+    if "node" not in _st:
+        _ls_init(db, _st)
+    # 매 tick 마다 도착한 점군 메시지를 처리 (블로킹 없음)
+    for _ in range(8):
+        _st["executor"].spin_once(timeout_sec=0.0)
+    return True
+'''
+            custom bool inputs:usePath = 0
+            token node:type = "omni.graph.scriptnode.ScriptNode"
+            int node:typeVersion = 2
+            custom uint outputs:execOut (
+                customData = {
+                    bool isExecution = 1
+                }
+            )
+        }
+    }
+}
+

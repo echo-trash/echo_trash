@@ -492,12 +492,18 @@ def compute(db):
     }
 
     over "base_link" (
-        prepend apiSchemas = ["PhysicsArticulationRootAPI", "PhysxArticulationAPI"]
+        prepend apiSchemas = ["PhysicsArticulationRootAPI", "PhysxArticulationAPI", "PhysicsFilteredPairsAPI"]
     )
     {
         string isaac:nameOverride = "arm_robot/base_link"
+        prepend rel physics:filteredPairs = [
+            </mobile_manipulator/fl_wheel_link>,
+            </mobile_manipulator/fr_wheel_link>,
+            </mobile_manipulator/rl_wheel_link>,
+            </mobile_manipulator/rr_wheel_link>,
+        ]
         bool physxArticulation:articulationEnabled = 1
-        bool physxArticulation:enabledSelfCollisions = 0
+        bool physxArticulation:enabledSelfCollisions = 1
         float physxArticulation:sleepThreshold = 0.00005
         int physxArticulation:solverPositionIterationCount = 64
         int physxArticulation:solverVelocityIterationCount = 4
@@ -597,11 +603,15 @@ def compute(db):
     }
 
     def Xform "arm_mount_link" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
     )
     {
         point3f physics:centerOfMass = (0, 0, 0.31462196)
         float3 physics:diagonalInertia = (0.1361164, 0.1361164, 0.19267096)
+        prepend rel physics:filteredPairs = [
+            </mobile_manipulator/base_link>,
+            </mobile_manipulator/m1013_2fgp20/Model/base_link>,
+        ]
         float physics:mass = 7.737
         quatd xformOp:orient = (1, 0, 0, 0)
         double3 xformOp:translate = (-0.015, 0, 0.33)
@@ -683,10 +693,13 @@ def compute(db):
 
         over "Model"
         {
-            over "base_link"
+            over "base_link" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (-0.000012, -0.00006, 0.050723)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Model/link_1>
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:translate = (0, 0, 0)
@@ -698,10 +711,13 @@ def compute(db):
                 }
             }
 
-            over "link_1"
+            over "link_1" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (0.00007, 0.044281, -0.009173006)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Model/link_2>
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:translate = (0, 0, 0.1525000035762787)
@@ -713,10 +729,13 @@ def compute(db):
                 }
             }
 
-            over "link_2"
+            over "link_2" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (0.26608953, -0.00004753789, 0.1548178)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Model/link_3>
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (0.49989816546440125, -0.5001018047332764, -0.4999999701976776, -0.4999999701976776)
                 double3 xformOp:translate = (0, 0.03449999913573265, 0.1525000035762787)
@@ -728,10 +747,13 @@ def compute(db):
                 }
             }
 
-            over "link_3"
+            over "link_3" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (-0.0000049684295, -0.009316166, 0.044541836)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Model/link_4>
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (0.707034707069397, -0.7071787118911743, 0.00014403462409973145, 2.9802322387695312e-8)
                 double3 xformOp:translate = (0, 0.034626271575689316, 0.7724999189376831)
@@ -743,10 +765,17 @@ def compute(db):
                 }
             }
 
-            over "link_4"
+            over "link_4" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (-0.000069370275, 0.08862973, -0.18349989)
+                prepend rel physics:filteredPairs = [
+                    </mobile_manipulator/m1013_2fgp20/Model/link_5>,
+                    </mobile_manipulator/m1013_2fgp20/Model/link_6>,
+                    </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing>,
+                ]
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (0.9999998807907104, 0, 0.00010185856808675453, -0.00010183715494349599)
                 double3 xformOp:translate = (0.0001139010491897352, 0.03474019840359688, 1.3314998149871826)
@@ -758,10 +787,16 @@ def compute(db):
                 }
             }
 
-            over "link_5"
+            over "link_5" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (-0.00013729844, 0.0004633332, 0.03187987)
+                prepend rel physics:filteredPairs = [
+                    </mobile_manipulator/m1013_2fgp20/Model/link_6>,
+                    </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing>,
+                ]
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (0.707034707069397, -0.7071787118911743, 0.00014403462409973145, 2.9809598345309496e-8)
                 double3 xformOp:translate = (0.0001139010491897352, 0.03474019840359688, 1.3314998149871826)
@@ -773,10 +808,13 @@ def compute(db):
                 }
             }
 
-            over "link_6"
+            over "link_6" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
                 point3f physics:centerOfMass = (-0.00027641174, -0.000057062436, -0.052279916)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing>
                 vector3f physics:velocity = (0, 0, 0)
                 quatd xformOp:orient = (0.9999998807907104, 0, 0.00010185856808675453, -0.00010183714766753837)
                 double3 xformOp:translate = (0.00013855584256816655, 0.034764859825372696, 1.4524997472763062)
@@ -831,15 +869,21 @@ def compute(db):
                 }
             }
 
-            over "FingerNegative"
+            over "FingerNegative" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing>
                 vector3f physics:velocity = (0, 0, 0)
             }
 
-            over "FingerPositive"
+            over "FingerPositive" (
+                prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+            )
             {
                 vector3f physics:angularVelocity = (0, 0, 0)
+                prepend rel physics:filteredPairs = </mobile_manipulator/m1013_2fgp20/Tool_2FGP20/Housing>
                 vector3f physics:velocity = (0, 0, 0)
             }
         }

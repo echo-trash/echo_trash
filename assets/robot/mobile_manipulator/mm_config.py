@@ -8,7 +8,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 # 모든 경로는 이 파일 위치 기준 상대경로 → 팀원 PC 계정명이 달라도 동작
 ASSET_DIR = Path(__file__).resolve().parent
@@ -86,6 +86,9 @@ class ArmSpec:
     com_fix_vendor: str = ""          # 두산 m1013.usd (COM 좌표계 보정 기준, mobile_manipulator.usd 기준 상대경로). 빈 값 = 보정 안 함
     wrist_camera_parent: str = ""     # 손목 RGB-D(D455) 를 붙일 링크 (팔 prim 기준). 빈 값 = 팔 USD 에 이미 포함
     wrist_camera_pose: tuple = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))   # 부모 링크 기준 (xyz m, rpy deg)
+    extra_articulation_roots: List[str] = field(default_factory=list)  # 팔 USD 안의 별도 ArticulationRoot (팔 prim 기준) → 빌드에서 제거해 차체 하나로 묶음
+    mount_z_offset: float = 0.0       # 팔 base_link 원점 ~ 팔 바닥면 높이 (m). 원점보다 바닥이 아래인 USD 는 그만큼 올려 상판에 얹음
+    joint_max_force: Dict[str, float] = field(default_factory=dict)  # 관절별 현실 토크 제한 (N·m). 비어 있으면 원본 USD 값 유지
 
 
 ARM = ArmSpec(
@@ -157,13 +160,45 @@ ARM_M1013A = ArmSpec(
     tf_links=["Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
               "Model/tool0", "Tool_2FGP20/Housing", "Tool_2FGP20/Housing/realsense_d455"],
 )
+# 후보 팔 (2026-11-28 팀원 시험): 두산 M0609 + OnRobot 2FGP20 곡면 핑거 — 브랜치 feat/part1-robot-comparison-assets
+#   팀원 시험 월드(isaac_sim/m0609_force_grasp_world.usda)의 /World/ArmComparison/M0609 만 참조 (복사·수정 안 함)
+#   구조는 M1013 A안과 같음 (Model/…, Tool_2FGP20/Housing, Finger*Slide) → 관절·TF 이름 그대로
+#   M1013 A안과 다른 점: ① 링크 COM 이 이미 링크 좌표 → COM 보정 불필요 ② 링크·그리퍼가 영점 자세로 저장돼 있음 → 자세 보정 불필요
+#   ③ 그리퍼(Tool_2FGP20)에 자체 ArticulationRoot 가 있음 → build_robot.py 가 제거 (extra_articulation_roots)
+#   파지 목표 접촉력: M0609 prim 의 echo:targetPadForceN (핑거당 85 N, 팀원 기준 65~85 N) 이 참조로 같이 들어옴
+#   선택: ECHO_ARM=m0609c → 출력 mobile_manipulator_m0609c.usd (확정 팔 mobile_manipulator.usd 는 그대로)
+ARM_M0609C = ArmSpec(
+    name="m0609_2fgp20_curved",
+    usd_rel="../../../isaac_sim/m0609_force_grasp_world.usda",
+    usd_prim="/World/ArmComparison/M0609",
+    prim_name="m0609_2fgp20",
+    base_link="Model/base_link",
+    world_fixed_joint="Model/root_joint",
+    arm_joints=["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+    urdf=Path(),
+    descriptor=Path(),
+    tcp_frame="tool0",
+    ee_prim="Tool_2FGP20/Housing",
+    gripper_joints=["FingerNegativeSlide", "FingerPositiveSlide"],
+    gripper_open=[0.0, 0.0],
+    gripper_closed=[0.13, -0.13],     # m, 슬라이드 한계 (실제 파지는 접촉력 제어로 이보다 덜 닫힘)
+    use_mimic_joints=False,
+    extra_articulation_roots=["Tool_2FGP20"],
+    mount_z_offset=0.0,               # 케이블 꼬다리 제거 후 원통 콜라이더(z=0~0.052m) 교체 → 플랜지 바닥을 받침대 상판(0.680m)에 밀착
+    joint_max_force={"joint_1": 180.0, "joint_2": 180.0, "joint_3": 130.0, "joint_4": 60.0, "joint_5": 60.0, "joint_6": 60.0},
+    wrist_camera_parent="Tool_2FGP20/Housing",
+    wrist_camera_pose=((0.10, 0.0, 0.115), (0.0, 10.0, 0.0)),   # M1013 A안과 같은 Housing 기준 (빌드 후 위치 확인 필요)
+    tf_links=["Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
+              "Model/tool0", "Tool_2FGP20/Housing", "Tool_2FGP20/Housing/realsense_d455"],
+)
 ARM_M0609 = ARM
 ARM_M1013.com_fix_vendor = "../../../isaac_sim/m1013_2fgp20/vendor/m1013.usd"
 
 # 팔 선택 (환경변수 ECHO_ARM): 기본 = 확정 팔 m1013a → mobile_manipulator.usd
 #   m0609 (이전 기본, 비교용) → mobile_manipulator_m0609.usd / m1013 (Part1 브랜치 조립, 비교용) → mobile_manipulator_m1013.usd
+#   m0609c (M0609 + 2FGP20 곡면 핑거, 11-28 팀원 파지 확인) → mobile_manipulator_m0609c.usd
 import os as _os  # noqa: E402
-ARM_VARIANT = _os.environ.get("ECHO_ARM", "m1013a")
+ARM_VARIANT = _os.environ.get("ECHO_ARM", "m0609c")   # 기본 팔 m0609c (2026-11-28 변경: M1013 AMR 전복 → M0609+2FGP20 곡면 핑거)
 if ARM_VARIANT == "m1013a":
     ARM = ARM_M1013A
 elif ARM_VARIANT == "m1013":
@@ -171,8 +206,11 @@ elif ARM_VARIANT == "m1013":
     OUTPUT_USD = ASSET_DIR / "mobile_manipulator_m1013.usd"
 elif ARM_VARIANT == "m0609":
     OUTPUT_USD = ASSET_DIR / "mobile_manipulator_m0609.usd"
+elif ARM_VARIANT == "m0609c":
+    ARM = ARM_M0609C
+    OUTPUT_USD = ASSET_DIR / "mobile_manipulator_m0609c.usd"
 else:
-    raise ValueError(f"ECHO_ARM={ARM_VARIANT} (m1013a / m0609 / m1013)")
+    raise ValueError(f"ECHO_ARM={ARM_VARIANT} (m1013a / m0609 / m0609c / m1013)")
 
 # 팔 자세 (deg 로 적고 사용할 때 rad 변환)
 ARM_HOME_DEG = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]       # 수업 L7~L9 홈 (TCP 하향)
@@ -262,6 +300,28 @@ WHEEL_BRAKE_CMD_EPS = 1.0e-3       # m/s, rad/s 이하 명령은 '정지'로 간
 
 # 조향 각도 접기 (steer_fold_script.py): 원본 조향 명령이 ±180° 경계에서 뒤집혀 바퀴가 한 바퀴씩 도는 문제 방지 (WORKLOG 19번)
 STEER_FOLD_ENABLED = True
+# 자기 충돌 (11-28): 꺼져 있으면 팔이 차체·받침대·라이다를 그냥 관통함 → 켜되, 영점 자세에서 이미 붙어 있는/겹친 강체 쌍만 제외
+#  (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 그냥 켜면 폭주 → 그 쌍은 FilteredPairsAPI 로 제외)
+SELF_COLLISION_ENABLED = True
+SELF_COLLISION_FILTER_GAP = 0.01   # m, 충돌체 AABB 끼리 이 거리 안이면 '원래 붙어 있는 쌍'으로 보고 충돌 제외
+SOLVER_VELOCITY_ITERATIONS = 8     # PhysX Articulation 속도 반복 횟수 (접촉 안정성 보강)
+
+# 전체 차체·마운트·센서 물리 콜라이더 (changro_world 검증 사양 정식 통합)
+CHASSIS_FULL_COLLIDER_ENABLED = True
+CHASSIS_FULL_COLLIDER_CENTER = (-0.019, 0.0, 0.226)
+CHASSIS_FULL_COLLIDER_SIZE = (0.752, 0.502, 0.240)
+MOUNT_CORE_COLLIDER_ENABLED = True
+MOUNT_CORE_COLLIDER_CENTER = (0.0, 0.0, 0.175)
+MOUNT_CORE_COLLIDER_SIZE = (0.350, 0.350, 0.330)
+SENSOR_HOUSING_COLLISION_ENABLED = True
+COLLIDER_CONTACT_OFFSET = 0.008
+COLLIDER_REST_OFFSET = 0.0
+
+# M0609 base_link 케이블 꼬다리 제외 원통 콜라이더 (실측 몸통: r=0.0912m, z=0.0~0.052m)
+M0609_BASE_CYLINDER_COLLIDER_ENABLED = True
+M0609_BASE_CYLINDER_RADIUS = 0.092
+M0609_BASE_CYLINDER_HEIGHT = 0.052
+M0609_BASE_CYLINDER_CENTER_Z = 0.026
 ARM_JOINT_TOL = 0.0175        # rad (≈1도) 관절 목표 도달 판정
 # 관절공간 보간 최대 속도/가속도 (관절별 지정 가능)
 ARM_MAX_JOINT_SPEED = [0.8, 0.8, 0.8, 0.8, 0.8, 0.8]   # rad/s

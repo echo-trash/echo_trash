@@ -3,12 +3,19 @@ import builtins, carb, omni.usd, omni.timeline
 import os
 from pathlib import Path
 def _repo_root():
-    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 우선, 없으면 이 파일 위치(…/assets/robot/mobile_manipulator/demo_bag_pick/)에서 4단계 위
+    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 > __file__/cwd 상위 탐색 > 기본 홈 경로
     if os.environ.get("ECHO_TRASH_ROOT"):
         return Path(os.environ["ECHO_TRASH_ROOT"]).resolve()
+    candidates = []
     f = globals().get("__file__")
     if f:
-        return Path(f).resolve().parents[4]
+        p = Path(f).resolve()
+        candidates.extend([p] + list(p.parents))
+    candidates.extend([Path.cwd()] + list(Path.cwd().parents))
+    candidates.extend([Path.home() / "workspace" / "echo_trash", Path.home() / "echo_trash"])
+    for cand in candidates:
+        if (cand / "AGENTS.md").is_file() and (cand / "assets" / "robot").is_dir():
+            return cand
     raise RuntimeError("ECHO_TRASH_ROOT 환경변수를 저장소 루트로 지정하세요")
 ROOT = _repo_root()
 from pxr import Usd, UsdGeom, UsdLux, Gf, PhysxSchema
@@ -33,7 +40,14 @@ WITH_TRAY = getattr(builtins, "_with_tray", True)
 ROBOTS = [("/World/tray_amr", "tray_amr/tray_amr.usd", _tray_sp[:2], _tray_sp[2])] if WITH_TRAY else []
 WITH_ARM = getattr(builtins, "_with_arm", True)     # False = Tray 만 (Tray 단독 주행 시험용)
 if WITH_ARM:
-    ROBOTS.append(("/World/arm_amr", "mobile_manipulator/mobile_manipulator.usd", _arm_sp[:2], _arm_sp[2]))
+    # 팔 선택: builtins._arm_variant (GUI 에서 지정) > 환경변수 ECHO_ARM > 기본 m0609c (11-28 변경)
+    #   m0609c = M0609 + 2FGP20 곡면 핑거 (ECHO_ARM=m0609c 로 빌드한 mobile_manipulator_m0609c.usd)
+    _ARM_USD = {"m1013a": ("mobile_manipulator.usd", "m1013_2fgp20"), "m0609c": ("mobile_manipulator_m0609c.usd", "m0609_2fgp20")}
+    builtins._arm_variant = getattr(builtins, "_arm_variant", None) or os.environ.get("ECHO_ARM", "m0609c")
+    _usd, _prim = _ARM_USD[builtins._arm_variant]
+    builtins._arm_prim = f"/World/arm_amr/{_prim}"     # pick_place_bags.py 가 이 경로로 팔을 찾음
+    print("arm variant:", builtins._arm_variant, _usd)
+    ROBOTS.append(("/World/arm_amr", f"mobile_manipulator/{_usd}", _arm_sp[:2], _arm_sp[2]))
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)

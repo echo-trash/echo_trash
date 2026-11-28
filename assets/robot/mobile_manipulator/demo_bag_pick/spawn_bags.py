@@ -4,12 +4,19 @@ import builtins, numpy as np, omni.usd, omni.timeline
 import os
 from pathlib import Path
 def _repo_root():
-    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 우선, 없으면 이 파일 위치(…/assets/robot/mobile_manipulator/demo_bag_pick/)에서 4단계 위
+    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 > __file__/cwd 상위 탐색 > 기본 홈 경로
     if os.environ.get("ECHO_TRASH_ROOT"):
         return Path(os.environ["ECHO_TRASH_ROOT"]).resolve()
+    candidates = []
     f = globals().get("__file__")
     if f:
-        return Path(f).resolve().parents[4]
+        p = Path(f).resolve()
+        candidates.extend([p] + list(p.parents))
+    candidates.extend([Path.cwd()] + list(Path.cwd().parents))
+    candidates.extend([Path.home() / "workspace" / "echo_trash", Path.home() / "echo_trash"])
+    for cand in candidates:
+        if (cand / "AGENTS.md").is_file() and (cand / "assets" / "robot").is_dir():
+            return cand
     raise RuntimeError("ECHO_TRASH_ROOT 환경변수를 저장소 루트로 지정하세요")
 ROOT = _repo_root()
 from pxr import Usd, UsdGeom, UsdPhysics, Gf
@@ -28,6 +35,10 @@ BAGS = [  # 이름, 크기(폭,폭,높이 m), 질량 kg, 차 기준 (전방 m, �
     ("bag10L", (0.21, 0.21, 0.35), 3.0, (1.05, 0.00), -0.06),
     ("bag5L", (0.17, 0.17, 0.30), 1.5, (1.05, -0.36), -0.24),
 ]
+# M0609 (팔 길이 0.9 m) 는 받침대 위에서 차 중심 1.05 m 앞 봉투에 안 닿음 (오프라인 IK: 파지 높이 0.155 m 기준 0.80 m 까지)
+#  → 우선 20 L 하나만, 팀원 시험과 같은 '팔 바닥 → 봉투 중심 0.78 m' (차 중심 기준 0.765 m) 에 둠
+if getattr(builtins, "_arm_variant", "m0609c") == "m0609c":
+    BAGS = [("bag20L", (0.27, 0.27, 0.45), 5.0, (0.765, 0.0), 0.0)]
 # 데모 위치로 Arm AMR 이동 (복도 중간, 앞이 넓은 곳). 시나리오 시작 위치(엘리베이터 앞)는 setup_scene.py 가 씀
 DEMO_ARM_POSE = (-2.5, -1.7, 180.0)
 _axf = UsdGeom.Xformable(st.GetPrimAtPath("/World/arm_amr")); _axf.ClearXformOpOrder()

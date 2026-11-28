@@ -3,12 +3,19 @@ import builtins, carb, omni.kit.app, omni.timeline
 import os
 from pathlib import Path
 def _repo_root():
-    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 우선, 없으면 이 파일 위치(…/assets/robot/mobile_manipulator/demo_bag_pick/)에서 4단계 위
+    # 저장소 루트: ECHO_TRASH_ROOT 환경변수 > __file__/cwd 상위 탐색 > 기본 홈 경로
     if os.environ.get("ECHO_TRASH_ROOT"):
         return Path(os.environ["ECHO_TRASH_ROOT"]).resolve()
+    candidates = []
     f = globals().get("__file__")
     if f:
-        return Path(f).resolve().parents[4]
+        p = Path(f).resolve()
+        candidates.extend([p] + list(p.parents))
+    candidates.extend([Path.cwd()] + list(Path.cwd().parents))
+    candidates.extend([Path.home() / "workspace" / "echo_trash", Path.home() / "echo_trash"])
+    for cand in candidates:
+        if (cand / "AGENTS.md").is_file() and (cand / "assets" / "robot").is_dir():
+            return cand
     raise RuntimeError("ECHO_TRASH_ROOT 환경변수를 저장소 루트로 지정하세요")
 ROOT = _repo_root()
 PLACE = str(ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/pick_place_bags.py")

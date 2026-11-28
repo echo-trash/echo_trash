@@ -100,10 +100,85 @@
     ],
     "pitch_deg": 30.0
   },
+  "self_collision_bodies": 16,
+  "self_collision_filtered_pairs": [
+    [
+      "/arm_mount_link",
+      "/base_link"
+    ],
+    [
+      "/arm_mount_link",
+      "/m1013_2fgp20/Model/base_link"
+    ],
+    [
+      "/base_link",
+      "/fl_wheel_link"
+    ],
+    [
+      "/base_link",
+      "/fr_wheel_link"
+    ],
+    [
+      "/base_link",
+      "/rl_wheel_link"
+    ],
+    [
+      "/base_link",
+      "/rr_wheel_link"
+    ],
+    [
+      "/m1013_2fgp20/Model/base_link",
+      "/m1013_2fgp20/Model/link_1"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_1",
+      "/m1013_2fgp20/Model/link_2"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_2",
+      "/m1013_2fgp20/Model/link_3"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_3",
+      "/m1013_2fgp20/Model/link_4"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_4",
+      "/m1013_2fgp20/Model/link_5"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_4",
+      "/m1013_2fgp20/Model/link_6"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_4",
+      "/m1013_2fgp20/Tool_2FGP20/Housing"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_5",
+      "/m1013_2fgp20/Model/link_6"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_5",
+      "/m1013_2fgp20/Tool_2FGP20/Housing"
+    ],
+    [
+      "/m1013_2fgp20/Model/link_6",
+      "/m1013_2fgp20/Tool_2FGP20/Housing"
+    ],
+    [
+      "/m1013_2fgp20/Tool_2FGP20/FingerNegative",
+      "/m1013_2fgp20/Tool_2FGP20/Housing"
+    ],
+    [
+      "/m1013_2fgp20/Tool_2FGP20/FingerPositive",
+      "/m1013_2fgp20/Tool_2FGP20/Housing"
+    ]
+  ],
   "articulation_roots": [
     "/mobile_manipulator/base_link"
   ],
-  "self_collisions": false,
+  "self_collisions": true,
   "active_joints": 21,
   "mimic_joints": [],
   "arm_drives_kept": {
