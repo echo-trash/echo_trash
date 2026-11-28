@@ -4,15 +4,19 @@ Isaac Sim 5.1에서 곡면 핑거로 0.27 × 0.27 × 0.45 m, 5 kg 봉투를 잡�
 
 ## 재현
 
+저장된 시험 월드는 [m0609_force_grasp_world.usda](m0609_force_grasp_world.usda)로 바로 열 수 있다. M0609, A안 그리퍼, 20L 봉투는 저장소 내부 상대 경로로 연결되어 있다. 파란 격자, 조명, 85 N 설정도 포함된다. 월드를 연 뒤 아래 4단계를 수행하면 Play에 파지 동작이 연결된다.
+
+월드를 직접 다시 구성하려면 다음 순서로 진행한다.
+
 1. Isaac Sim에서 시험할 스테이지를 연다. 파란 격자와 충돌 바닥을 추가하므로 빈 시험 스테이지에서 시작하는 편이 좋다.
-2. M0609 단독 USD를 준비한다. 이번 시험에서는 Doosan ROS 2 작업공간의 `dsr_description2/usd/m0609.usd`를 사용했다. `/Root/m0609`와 참조 파일이 필요하다.
+2. 저장소의 `assets/robots/comparison/m0609/m0609.usd`를 사용한다. 다른 M0609 USD를 쓸 때도 `/Root/m0609`가 필요하다.
 3. Isaac Sim Script Editor에서 아래 예시의 절대 경로 두 개를 바꾸고 실행한다. `READY`가 출력되면 다음 단계로 넘어간다.
 
    ```python
    import os
    from pathlib import Path
    os.environ["ECHO_TRASH_REPO"] = "/path/to/echo_trash"
-   os.environ["ECHO_M0609_USD"] = "/path/to/dsr_description2/usd/m0609.usd"
+   os.environ["ECHO_M0609_USD"] = str(Path(os.environ["ECHO_TRASH_REPO"]) / "assets/robots/comparison/m0609/m0609.usd")
    setup = Path(os.environ["ECHO_TRASH_REPO"]) / "isaac_sim/m0609_force_grasp_setup.py"
    exec(compile(setup.read_text(), str(setup), "exec"))
    ```

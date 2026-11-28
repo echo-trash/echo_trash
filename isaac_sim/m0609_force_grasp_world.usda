@@ -1,0 +1,270 @@
+#usda 1.0
+(
+    endTimeCode = 1000000
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+
+def "Render" (
+    hide_in_stage_window = true
+    no_delete = true
+)
+{
+    def "OmniverseKit"
+    {
+        def "HydraTextures" (
+            hide_in_stage_window = true
+            no_delete = true
+        )
+        {
+            def RenderProduct "omni_kit_widget_viewport_ViewportTexture_0" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </OmniverseKit_Persp>
+                token omni:rtx:background:source:texture:textureMode = "repeatMirrored"
+                token omni:rtx:background:source:type = "domeLight"
+                bool omni:rtx:dlss:frameGeneration = 0
+                bool omni:rtx:material:db:nonVisualMaterialCSV:enabled = 0
+                bool omni:rtx:material:db:syncLoads = 1
+                token omni:rtx:post:dlss:execMode = "performance"
+                bool omni:rtx:post:registeredCompositing:invertColorCorrection = 1
+                bool omni:rtx:post:registeredCompositing:invertToneMap = 1
+                bool omni:rtx:pt:lightcache:cached:dontResolveConflicts = 1
+                int omni:rtx:pt:maxSamplesPerLaunch = 2073600
+                int omni:rtx:pt:mgpu:maxPixelsPerRegionExponent = 12
+                color3f omni:rtx:rt:ambientLight:color = (0.1, 0.1, 0.1)
+                bool omni:rtx:rt:demoire = 0
+                bool omni:rtx:rt:ecoMode:enabled
+                bool omni:rtx:rt:lightcache:spatialCache:dontResolveConflicts = 1
+                bool omni:rtx:scene:hydra:materialSyncLoads = 1
+                bool omni:rtx:scene:hydra:mdlMaterialWarmup = 1
+                uint omni:rtx:viewTile:limit = 4294967295
+                rel orderedVars = </Render/Vars/LdrColor>
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
+        }
+    }
+
+    def RenderSettings "OmniverseGlobalRenderSettings" (
+        prepend apiSchemas = ["OmniRtxSettingsGlobalRtAdvancedAPI_1", "OmniRtxSettingsGlobalPtAdvancedAPI_1"]
+        no_delete = true
+    )
+    {
+        rel products = </Render/OmniverseKit/HydraTextures/omni_kit_widget_viewport_ViewportTexture_0>
+    }
+
+    def "Vars"
+    {
+        def RenderVar "LdrColor" (
+            hide_in_stage_window = true
+            no_delete = true
+        )
+        {
+            uniform string sourceName = "LdrColor"
+        }
+    }
+}
+
+def "World"
+{
+    def "BlueGridGround"
+    {
+        def Cube "Floor" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            color3f[] primvars:displayColor = [(0.12, 0.35, 0.65)]
+            double size = 1
+            float3 xformOp:scale = (20, 20, 0.05)
+            double3 xformOp:translate = (0, 0, -0.025)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def BasisCurves "Grid"
+        {
+            int[] curveVertexCounts = [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+            point3f[] points = [(-10, -10, 0.001), (-10, 10, 0.001), (-10, -10, 0.001), (10, -10, 0.001), (-9, -10, 0.001), (-9, 10, 0.001), (-10, -9, 0.001), (10, -9, 0.001), (-8, -10, 0.001), (-8, 10, 0.001), (-10, -8, 0.001), (10, -8, 0.001), (-7, -10, 0.001), (-7, 10, 0.001), (-10, -7, 0.001), (10, -7, 0.001), (-6, -10, 0.001), (-6, 10, 0.001), (-10, -6, 0.001), (10, -6, 0.001), (-5, -10, 0.001), (-5, 10, 0.001), (-10, -5, 0.001), (10, -5, 0.001), (-4, -10, 0.001), (-4, 10, 0.001), (-10, -4, 0.001), (10, -4, 0.001), (-3, -10, 0.001), (-3, 10, 0.001), (-10, -3, 0.001), (10, -3, 0.001), (-2, -10, 0.001), (-2, 10, 0.001), (-10, -2, 0.001), (10, -2, 0.001), (-1, -10, 0.001), (-1, 10, 0.001), (-10, -1, 0.001), (10, -1, 0.001), (0, -10, 0.001), (0, 10, 0.001), (-10, 0, 0.001), (10, 0, 0.001), (1, -10, 0.001), (1, 10, 0.001), (-10, 1, 0.001), (10, 1, 0.001), (2, -10, 0.001), (2, 10, 0.001), (-10, 2, 0.001), (10, 2, 0.001), (3, -10, 0.001), (3, 10, 0.001), (-10, 3, 0.001), (10, 3, 0.001), (4, -10, 0.001), (4, 10, 0.001), (-10, 4, 0.001), (10, 4, 0.001), (5, -10, 0.001), (5, 10, 0.001), (-10, 5, 0.001), (10, 5, 0.001), (6, -10, 0.001), (6, 10, 0.001), (-10, 6, 0.001), (10, 6, 0.001), (7, -10, 0.001), (7, 10, 0.001), (-10, 7, 0.001), (10, 7, 0.001), (8, -10, 0.001), (8, 10, 0.001), (-10, 8, 0.001), (10, 8, 0.001), (9, -10, 0.001), (9, 10, 0.001), (-10, 9, 0.001), (10, 9, 0.001), (10, -10, 0.001), (10, 10, 0.001), (-10, 10, 0.001), (10, 10, 0.001)]
+            color3f[] primvars:displayColor = [(0.5, 0.72, 0.94)]
+            uniform token type = "linear"
+            float[] widths = [0.018] (
+                interpolation = "constant"
+            )
+        }
+    }
+
+    def PhysicsScene "PhysicsScene" (
+        prepend apiSchemas = ["PhysxSceneAPI"]
+    )
+    {
+    }
+
+    def Xform "ArmComparison"
+    {
+        def Xform "M0609"
+        {
+            custom double echo:graspDepthJitterM = 0
+            custom double echo:targetPadForceN = 85
+            double3 xformOp:translate = (0, 0, 0.04524551606506222)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+
+            def Xform "Model" (
+                prepend references = @../assets/robots/comparison/m0609/m0609.usd@</Root/m0609>
+            )
+            {
+                over "base_link"
+                {
+                    over "joint_1"
+                    {
+                        float state:angular:physics:position = 0
+                        float state:angular:physics:velocity = 0
+                    }
+                }
+
+                over "base"
+                {
+                }
+
+                over "link_1"
+                {
+                    over "joint_2"
+                    {
+                        float state:angular:physics:position = 0
+                        float state:angular:physics:velocity = 0
+                    }
+                }
+
+                over "link_2"
+                {
+                    over "joint_3"
+                    {
+                        float state:angular:physics:position = 0
+                        float state:angular:physics:velocity = 0
+                    }
+                }
+
+                over "link_3"
+                {
+                    over "joint_4"
+                    {
+                        float state:angular:physics:position = 0
+                        float state:angular:physics:velocity = 0
+                    }
+                }
+
+                over "link_4"
+                {
+                    over "joint_5"
+                    {
+                        float state:angular:physics:position = 0
+                        float state:angular:physics:velocity = 0
+                    }
+                }
+
+                over "link_5"
+                {
+                    over "joint_6"
+                    {
+                        float state:angular:physics:position = 0
+                        float state:angular:physics:velocity = 0
+                    }
+                }
+
+                over "link_6"
+                {
+                }
+
+                over "tool0"
+                {
+                }
+            }
+
+            def Xform "Tool_2FGP20" (
+                prepend references = @../assets/robots/grippers/2fgp20_custom/2fgp20_curved_gripper.usd@
+            )
+            {
+                matrix4d xformOp:transform = ( (0.9999999585387981, -0.0002035868809501689, -0.00020365358843599246, 0), (-0.00020358688095205622, -0.9999999792761907, 2.072133242886332e-8, 0), (-0.00020365358843399406, 2.0739867294630623e-8, -0.9999999792626076, 0), (0.00009965283970814198, 0.006383361294865608, 0.9999999403953552, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                over "FingerNegative" (
+                    prepend apiSchemas = ["PhysxContactReportAPI"]
+                )
+                {
+                    float physxContactReport:threshold = 0
+                }
+
+                over "FingerPositive" (
+                    prepend apiSchemas = ["PhysxContactReportAPI"]
+                )
+                {
+                    float physxContactReport:threshold = 0
+                }
+
+                over "Housing"
+                {
+                }
+            }
+
+            def PhysicsFixedJoint "WristMount"
+            {
+                rel physics:body0 = </World/ArmComparison/M0609/Model/tool0>
+                rel physics:body1 = </World/ArmComparison/M0609/Tool_2FGP20/Housing>
+                bool physics:collisionEnabled = 0
+                point3f physics:localPos0 = (0, -8.6736174e-19, 0)
+                point3f physics:localPos1 = (0, -8.6736174e-19, 0)
+                quatf physics:localRot0 = (-0.70710677, 1.0387086e-20, 0.70710677, 8.0191394e-22)
+                quatf physics:localRot1 = (1, 0, -6.7762636e-21, 6.7760863e-21)
+            }
+        }
+    }
+
+    def Xform "CurvedGripper_TestBags"
+    {
+        def Xform "M0609" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+            displayName = "M0609 앞 20L · 5 kg"
+        )
+        {
+            float physics:mass = 5
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.78, 0, 0.225, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Xform "TiedBagModel" (
+                prepend references = @../assets/props/full_trash_bag_tied/full-trash-bag-tied.usd@
+            )
+            {
+                matrix4d xformOp:transform = ( (0.4910497037532359, 0, 0, 0), (0, 1.2068788963173738e-16, 0.5688744430965981, 0), (0, -0.543529934773624, 1.2631550096933132e-16, 0), (0.002868339312397908, -0.00456669254619729, -0.225, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+
+                over "Bag_body"
+                {
+                    over "Bag_body" (
+                        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI"]
+                    )
+                    {
+                        uniform token physics:approximation = "convexHull"
+                        bool physics:collisionEnabled = 1
+                    }
+                }
+            }
+        }
+    }
+
+    def DomeLight "GraspDomeLight"
+    {
+        float inputs:intensity = 1000
+    }
+
+    def DistantLight "GraspKeyLight"
+    {
+        float inputs:angle = 5
+        float inputs:intensity = 2500
+        float3 xformOp:rotateXYZ = (-35, -30, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+}
