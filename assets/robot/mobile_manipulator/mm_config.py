@@ -259,6 +259,9 @@ WHEEL_BRAKE_ENABLED = True
 WHEEL_BRAKE_HOLD_S = 0.5           # cmd_vel 이 0 으로 이만큼 유지되면 브레이크
 WHEEL_BRAKE_STIFFNESS = 1.0e8      # 물리 텐서 API 단위(1/rad). 바퀴 댐핑 5.73e6 기준 위치 복원 시정수 약 0.06 s
 WHEEL_BRAKE_CMD_EPS = 1.0e-3       # m/s, rad/s 이하 명령은 '정지'로 간주
+
+# 조향 각도 접기 (steer_fold_script.py): 원본 조향 명령이 ±180° 경계에서 뒤집혀 바퀴가 한 바퀴씩 도는 문제 방지 (WORKLOG 19번)
+STEER_FOLD_ENABLED = True
 ARM_JOINT_TOL = 0.0175        # rad (≈1도) 관절 목표 도달 판정
 # 관절공간 보간 최대 속도/가속도 (관절별 지정 가능)
 ARM_MAX_JOINT_SPEED = [0.8, 0.8, 0.8, 0.8, 0.8, 0.8]   # rad/s

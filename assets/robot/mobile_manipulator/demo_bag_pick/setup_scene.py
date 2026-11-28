@@ -31,7 +31,9 @@ _arm_sp = _cfg("assets/robot/mobile_manipulator/mm_config.py").SPAWN_ELEVATOR
 # 지도 작성 때는 builtins._with_tray = False → Arm AMR 만 (Tray 가 라이다에 찍혀 지도에 박히는 것 방지)
 WITH_TRAY = getattr(builtins, "_with_tray", True)
 ROBOTS = [("/World/tray_amr", "tray_amr/tray_amr.usd", _tray_sp[:2], _tray_sp[2])] if WITH_TRAY else []
-ROBOTS.append(("/World/arm_amr", "mobile_manipulator/mobile_manipulator.usd", _arm_sp[:2], _arm_sp[2]))
+WITH_ARM = getattr(builtins, "_with_arm", True)     # False = Tray 만 (Tray 단독 주행 시험용)
+if WITH_ARM:
+    ROBOTS.append(("/World/arm_amr", "mobile_manipulator/mobile_manipulator.usd", _arm_sp[:2], _arm_sp[2]))
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)

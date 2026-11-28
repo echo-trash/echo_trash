@@ -5,6 +5,7 @@
     "hold_s": 0.5,
     "stiffness": 100000000.0
   },
+  "steer_fold": true,
   "stand": {
     "mass_kg": 7.737,
     "com_in_mount": [
