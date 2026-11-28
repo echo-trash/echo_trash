@@ -175,7 +175,8 @@ for name, val in art_attrs.items():
     if val is not None and base_prim.GetAttribute(name):
         base_prim.GetAttribute(name).Set(val)
 # 병합 Articulation 의 solver 반복 횟수: 원본 팔(64/4)과 Ranger(32/1) 중 큰 값 (팔 파지 안정성 유지)
-# self-collision 은 두 원본 모두 False → 그대로 유지 (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 켜면 폭주)
+# self-collision 은 두 원본 모두 False (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 그냥 켜면 폭주)
+#  → 여기서는 일단 끄고, 6-1 에서 겹친 쌍을 제외한 뒤 켬 (C.SELF_COLLISION_ENABLED)
 base_prim.GetAttribute("physxArticulation:enabledSelfCollisions").Set(False)
 base_prim.GetAttribute("physxArticulation:solverPositionIterationCount").Set(64)
 base_prim.GetAttribute("physxArticulation:solverVelocityIterationCount").Set(4)
@@ -342,7 +343,7 @@ report["stand"] = {"mass_kg": round(m_tot, 3), "com_in_mount": np.round(com, 4).
 
 # 팔 장착 기준 프레임 (TF: arm_base_link)
 arm_base_frame = stage.DefinePrim(f"{MOUNT}/{C.FRAME_ARM_BASE}", "Xform")
-set_pose(arm_base_frame, (0, 0, S.height), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
+set_pose(arm_base_frame, (0, 0, S.height + C.ARM.mount_z_offset), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
 
 # ---------------------------------------------------------------------------
 # 3. 로봇팔 참조 + World 고정 관절 해제 + 받침대에 Fixed Joint
@@ -354,7 +355,7 @@ else:
     arm.GetReferences().AddReference(C.ARM.usd_rel)
 simulation_app.update()
 arm_q = Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat())
-arm_t = (S.center_xy[0], S.center_xy[1], S.top_z)
+arm_t = (S.center_xy[0], S.center_xy[1], S.top_z + C.ARM.mount_z_offset)   # 팔 바닥면이 상판 윗면에 닿게
 # 원본 scale 값 보존 (Scale 변경 금지)
 orig_scale = None
 for op in UsdGeom.Xformable(arm).GetOrderedXformOps():
@@ -450,6 +451,18 @@ if wf.IsValid():
     wf.SetActive(False)   # World 고정 + 팔 전용 ArticulationRoot 를 함께 비활성화
 else:
     warn(f"World 고정 관절 {C.ARM.world_fixed_joint} 를 찾지 못함")
+
+# 팔 USD 안의 별도 ArticulationRoot 제거 (예: M0609 곡면 그리퍼 시험 월드의 Tool_2FGP20)
+#  Root 가 둘이면 그리퍼가 '따로 노는 로봇' 으로 잡혀 WristMount 고정 관절이 두 articulation 사이 외부 관절이 됨
+#  → 차체 base_link 하나만 Root 로 두고 그리퍼 슬라이드 관절도 같은 articulation 에서 제어
+for rel in C.ARM.extra_articulation_roots:
+    xr = stage.GetPrimAtPath(f"{ARM_ROOT}/{rel}")
+    if not xr.IsValid():
+        warn(f"제거할 ArticulationRoot {rel} 를 찾지 못함")
+        continue
+    xr.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    xr.RemoveAPI(PhysxSchema.PhysxArticulationAPI)
+    report.setdefault("arm_extra_articulation_roots_removed", []).append(rel)
 
 arm_base = f"{ARM_ROOT}/{C.ARM.base_link}"
 j1 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_mount_joint")
@@ -665,6 +678,47 @@ if missing_tf:
     warn(f"TF 대상 팔 링크 없음: {missing_tf}")
 
 # ---------------------------------------------------------------------------
+# 6-1. 자기 충돌 켜기 + 원래 붙어 있는 강체 쌍만 제외 (팔이 차체·받침대·라이다를 관통하던 문제, 11-28)
+#   영점 자세(팔 똑바로 섬)에서 충돌체 AABB 가 SELF_COLLISION_FILTER_GAP 안으로 붙은 쌍 = 바퀴↔차체, 조향↔바퀴,
+#   팔 바닥↔받침대, 이웃 링크, 그리퍼 몸체↔손가락 등 → FilteredPairsAPI 로 제외. 나머지(그리퍼·손목 ↔ 차체 등)는 충돌함
+# ---------------------------------------------------------------------------
+if C.SELF_COLLISION_ENABLED:
+    bodies = [p for p in Usd.PrimRange(root) if p.IsActive() and p.HasAPI(UsdPhysics.RigidBodyAPI)]
+    body_set = {str(b.GetPath()) for b in bodies}
+
+    def collider_aabb(body):
+        """이 강체에 속한 충돌체만의 월드 AABB (자식 강체 아래는 제외)"""
+        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+        it = iter(Usd.PrimRange(body, Usd.TraverseInstanceProxies()))
+        for q in it:
+            if q != body and str(q.GetPath()) in body_set:
+                it.PruneChildren(); continue
+            if not q.IsActive() or not q.HasAPI(UsdPhysics.CollisionAPI):
+                continue
+            en = q.GetAttribute("physics:collisionEnabled")
+            if en and en.Get() is False:
+                continue
+            a, b = world_aabb(stage, str(q.GetPath()), ("default", "guide", "proxy"))
+            lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+        return lo, hi
+
+    boxes_c = {str(b.GetPath()): collider_aabb(b) for b in bodies}
+    boxes_c = {k: v for k, v in boxes_c.items() if np.all(np.isfinite(v[0]))}
+    keys = sorted(boxes_c)
+    g = C.SELF_COLLISION_FILTER_GAP
+    filtered = []
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            (alo, ahi), (blo, bhi) = boxes_c[a], boxes_c[b]
+            if np.all(alo - g <= bhi) and np.all(blo - g <= ahi):
+                UsdPhysics.FilteredPairsAPI.Apply(stage.GetPrimAtPath(a)).CreateFilteredPairsRel().AddTarget(Sdf.Path(b))
+                filtered.append([a.replace(ROOT, ""), b.replace(ROOT, "")])
+    base_prim.GetAttribute("physxArticulation:enabledSelfCollisions").Set(True)
+    report["self_collision_bodies"] = len(boxes_c)
+    report["self_collision_filtered_pairs"] = filtered
+    print(f"[self-collision] 강체 {len(boxes_c)} 개, 충돌 제외 쌍 {len(filtered)} 개 / 전체 {len(keys) * (len(keys) - 1) // 2}")
+
+# ---------------------------------------------------------------------------
 # 7. 검사: Articulation Root 개수, 관절 구성, 충돌체 중첩(AABB), 질량/무게중심
 # ---------------------------------------------------------------------------
 roots = [str(p.GetPath()) for p in Usd.PrimRange(root) if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
@@ -723,8 +777,8 @@ report["aabb_overlaps"] = overlaps
 report["aabb"] = {k: [np.round(v[0], 4).tolist(), np.round(v[1], 4).tolist()] for k, v in boxes.items()}
 arm_base_world = UsdGeom.Xformable(stage.GetPrimAtPath(arm_base)).ComputeLocalToWorldTransform(0).ExtractTranslation()
 report["arm_base_link_world"] = list(np.round(arm_base_world, 4))
-if abs(arm_base_world[2] - S.top_z) > 1e-4:
-    warn(f"팔 base_link 높이 {arm_base_world[2]:.4f} != 상판 {S.top_z:.4f} (원본 팔 base_link 오프셋 확인)")
+if abs(arm_base_world[2] - (S.top_z + C.ARM.mount_z_offset)) > 1e-4:
+    warn(f"팔 base_link 높이 {arm_base_world[2]:.4f} != 상판 {S.top_z:.4f} + 오프셋 {C.ARM.mount_z_offset} (원본 팔 base_link 오프셋 확인)")
 
 # 전체 질량/무게중심 (각 강체 MassAPI 값 사용, 정지 자세)
 tot_m, tot_c, rows = 0.0, np.zeros(3), []

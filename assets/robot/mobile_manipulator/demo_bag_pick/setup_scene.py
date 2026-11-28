@@ -33,7 +33,14 @@ WITH_TRAY = getattr(builtins, "_with_tray", True)
 ROBOTS = [("/World/tray_amr", "tray_amr/tray_amr.usd", _tray_sp[:2], _tray_sp[2])] if WITH_TRAY else []
 WITH_ARM = getattr(builtins, "_with_arm", True)     # False = Tray 만 (Tray 단독 주행 시험용)
 if WITH_ARM:
-    ROBOTS.append(("/World/arm_amr", "mobile_manipulator/mobile_manipulator.usd", _arm_sp[:2], _arm_sp[2]))
+    # 팔 선택: builtins._arm_variant (GUI 에서 지정) > 환경변수 ECHO_ARM > 기본 m1013a (확정 팔)
+    #   m0609c = M0609 + 2FGP20 곡면 핑거 (ECHO_ARM=m0609c 로 빌드한 mobile_manipulator_m0609c.usd)
+    _ARM_USD = {"m1013a": ("mobile_manipulator.usd", "m1013_2fgp20"), "m0609c": ("mobile_manipulator_m0609c.usd", "m0609_2fgp20")}
+    builtins._arm_variant = getattr(builtins, "_arm_variant", None) or os.environ.get("ECHO_ARM", "m1013a")
+    _usd, _prim = _ARM_USD[builtins._arm_variant]
+    builtins._arm_prim = f"/World/arm_amr/{_prim}"     # pick_place_bags.py 가 이 경로로 팔을 찾음
+    print("arm variant:", builtins._arm_variant, _usd)
+    ROBOTS.append(("/World/arm_amr", f"mobile_manipulator/{_usd}", _arm_sp[:2], _arm_sp[2]))
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)
