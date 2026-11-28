@@ -467,6 +467,7 @@ for a in lidar_sensor.GetAttributes():
 cam_link = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}", "Xform")
 set_pose(cam_link, C.FRONT_CAM_XYZ, Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 1, 0), C.FRONT_CAM_PITCH_DEG).GetQuat()))
 cam = UsdGeom.Camera.Define(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/front_camera")
+UsdGeom.Imageable(cam).MakeInvisible()   # 3D 뷰포트 거대 영사기 기즈모 숨김 (센서 렌더링·ROS 발행은 정상 동작)
 set_pose(cam.GetPrim(), (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, 1), (-1, 0, 0)))
 w, h = C.FRONT_CAM_RESOLUTION
 hap = C.FRONT_CAM_HORIZONTAL_APERTURE_MM

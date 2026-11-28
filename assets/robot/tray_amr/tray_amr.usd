@@ -650,6 +650,7 @@ def compute(db):
                 float horizontalAperture = 20.955
                 token projection = "perspective"
                 float verticalAperture = 11.787188
+                token visibility = "invisible"
                 quatd xformOp:orient = (-0.5000000000000002, -0.5, 0.5, 0.5)
                 double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]

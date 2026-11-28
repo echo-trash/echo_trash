@@ -36,6 +36,7 @@
     "top_z_in_base": 0.6799999999999999
   },
   "arm_original_scale": null,
+  "inline_gripper": true,
   "wrist_camera": {
     "parent": "Tool_2FGP20/Housing",
     "xyz": [
@@ -134,16 +135,8 @@
       "/m0609_2fgp20/Model/link_6"
     ],
     [
-      "/m0609_2fgp20/Model/link_4",
-      "/m0609_2fgp20/Tool_2FGP20/Housing"
-    ],
-    [
       "/m0609_2fgp20/Model/link_5",
       "/m0609_2fgp20/Model/link_6"
-    ],
-    [
-      "/m0609_2fgp20/Model/link_5",
-      "/m0609_2fgp20/Tool_2FGP20/Housing"
     ],
     [
       "/m0609_2fgp20/Model/link_6",
@@ -385,13 +378,13 @@
   ],
   "total_mass_kg": 95.64,
   "total_com_xyz": [
-    -0.0159,
+    -0.0178,
     0.0216,
-    0.6365
+    0.6384
   ],
   "com_support_margin_m": 0.1634,
-  "static_tip_accel_lateral_mps2": 2.52,
-  "static_tip_accel_long_mps2": 3.65,
+  "static_tip_accel_lateral_mps2": 2.51,
+  "static_tip_accel_long_mps2": 3.61,
   "bodies": [
     [
       "/base_link",

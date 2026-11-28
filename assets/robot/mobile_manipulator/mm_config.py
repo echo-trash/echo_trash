@@ -89,6 +89,7 @@ class ArmSpec:
     extra_articulation_roots: List[str] = field(default_factory=list)  # 팔 USD 안의 별도 ArticulationRoot (팔 prim 기준) → 빌드에서 제거해 차체 하나로 묶음
     mount_z_offset: float = 0.0       # 팔 base_link 원점 ~ 팔 바닥면 높이 (m). 원점보다 바닥이 아래인 USD 는 그만큼 올려 상판에 얹음
     joint_max_force: Dict[str, float] = field(default_factory=dict)  # 관절별 현실 토크 제한 (N·m). 비어 있으면 원본 USD 값 유지
+    inline_gripper: bool = False      # True면 WristMount를 tool0 축과 일자(I자) 정면 체결로 정렬
 
 
 ARM = ArmSpec(
@@ -186,6 +187,7 @@ ARM_M0609C = ArmSpec(
     extra_articulation_roots=["Tool_2FGP20"],
     mount_z_offset=0.0,               # 케이블 꼬다리 제거 후 원통 콜라이더(z=0~0.052m) 교체 → 플랜지 바닥을 받침대 상판(0.680m)에 밀착
     joint_max_force={"joint_1": 180.0, "joint_2": 180.0, "joint_3": 130.0, "joint_4": 60.0, "joint_5": 60.0, "joint_6": 60.0},
+    inline_gripper=True,              # link_6/tool0 축과 2FGP20 일자(I자) 정면 체결 (실물 기구학 일치)
     wrist_camera_parent="Tool_2FGP20/Housing",
     wrist_camera_pose=((0.10, 0.0, 0.115), (0.0, 10.0, 0.0)),   # M1013 A안과 같은 Housing 기준 (빌드 후 위치 확인 필요)
     tf_links=["Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",

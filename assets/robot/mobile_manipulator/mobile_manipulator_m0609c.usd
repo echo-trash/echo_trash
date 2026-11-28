@@ -574,6 +574,7 @@ def compute(db):
                 float horizontalAperture = 20.955
                 token projection = "perspective"
                 float verticalAperture = 11.787188
+                token visibility = "invisible"
                 quatd xformOp:orient = (-0.5000000000000002, -0.5, 0.5, 0.5)
                 double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
@@ -727,10 +728,21 @@ def compute(db):
         double3 xformOp:translate = (-0.015, 0, 0.6799999999999999)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
 
+        over "WristMount"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+        }
+
         over "Tool_2FGP20" (
             delete apiSchemas = ["PhysicsArticulationRootAPI", "PhysxArticulationAPI"]
         )
         {
+            matrix4d xformOp:transform = ( (0.00020365358843399406, -2.0739867294630623e-8, 0.9999999792626076, 0), (-0.00020358688095205622, -0.9999999792761907, 2.072133242886332e-8, 0), (0.9999999585387981, -0.0002035868809501689, -0.00020365358843599246, 0), (0.00009965283970814198, 0.006383361294865608, 0.9999999403953552, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
             over "Housing"
             {
                 def Xform "realsense_d455" (
@@ -849,7 +861,6 @@ def compute(db):
                 prepend rel physics:filteredPairs = [
                     </mobile_manipulator/m0609_2fgp20/Model/link_5>,
                     </mobile_manipulator/m0609_2fgp20/Model/link_6>,
-                    </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>,
                 ]
 
                 over "joint_5"
@@ -862,10 +873,7 @@ def compute(db):
                 prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
             )
             {
-                prepend rel physics:filteredPairs = [
-                    </mobile_manipulator/m0609_2fgp20/Model/link_6>,
-                    </mobile_manipulator/m0609_2fgp20/Tool_2FGP20/Housing>,
-                ]
+                prepend rel physics:filteredPairs = </mobile_manipulator/m0609_2fgp20/Model/link_6>
 
                 over "joint_6"
                 {

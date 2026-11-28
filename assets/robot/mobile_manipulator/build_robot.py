@@ -450,6 +450,28 @@ if C.ARM.com_fix_vendor:
             if q.HasAttribute(a):
                 q.GetAttribute(a).Set(Gf.Vec3f(0, 0, 0))
 
+if C.ARM.inline_gripper:
+    _MODEL = C.ARM.base_link.rsplit("/", 1)[0]
+    _TOOL = C.ARM.ee_prim.rsplit("/", 1)[0]
+    wm_prim = stage.GetPrimAtPath(f"{ARM_ROOT}/WristMount")
+    if not wm_prim.IsValid():
+        wm_prim = stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}/WristMount")
+    if wm_prim.IsValid():
+        wm = UsdPhysics.FixedJoint(wm_prim)
+        wm.GetLocalPos0Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
+        wm.GetLocalRot0Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+        wm.GetLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
+        wm.GetLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    tool = stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}")
+    tool0_w = UsdGeom.Xformable(stage.GetPrimAtPath(f"{ARM_ROOT}/{_MODEL}/tool0")).ComputeLocalToWorldTransform(0)
+    h_prim = stage.GetPrimAtPath(f"{ARM_ROOT}/{_TOOL}/Housing")
+    h_local = UsdGeom.Xformable(h_prim).GetLocalTransformation()
+    parent_w = UsdGeom.Xformable(tool.GetParent()).ComputeLocalToWorldTransform(0)
+    tool_local = h_local.GetInverse() * tool0_w * parent_w.GetInverse()
+    UsdGeom.Xformable(tool).MakeMatrixXform().Set(tool_local)
+    simulation_app.update()
+    report["inline_gripper"] = True
+
 if C.ARM.wrist_camera_parent:
     # 손목 RGB-D (RealSense D455): 그리퍼 링크의 자식으로 붙여 같은 강체로 움직임
     #  D455 에셋의 RSD455 는 자체 강체(RigidBodyAPI) → 그대로면 따로 떨어짐. M0609 에셋과 같이 질량만 남기고 강체 해제
@@ -587,6 +609,7 @@ else:
 cam_link = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}", "Xform")
 set_pose(cam_link, C.FRONT_CAM_XYZ, Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 1, 0), C.FRONT_CAM_PITCH_DEG).GetQuat()))
 cam = UsdGeom.Camera.Define(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/front_camera")
+UsdGeom.Imageable(cam).MakeInvisible()   # 3D 뷰포트 거대 영사기 기즈모 숨김 (센서 렌더링·ROS 발행은 정상 동작)
 # USD 카메라: -Z 가 시선, +Y 가 위 → 링크(+X 전방, +Z 위)에 맞춘다
 set_pose(cam.GetPrim(), (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, 1), (-1, 0, 0)))
 w, h = C.FRONT_CAM_RESOLUTION
