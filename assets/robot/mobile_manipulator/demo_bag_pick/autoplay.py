@@ -34,10 +34,15 @@ def _on_update(e):
         return
     builtins._ap_armed = False
     try:
+        builtins._autoplay_err = None
         exec(compile(open(PLACE).read(), PLACE, "exec"), {"__name__": "__autoplay__", "__file__": PLACE})
         carb.log_warn("[autoplay] 봉투 집기 → 트레이 적재 시작")
     except Exception as ex:
-        carb.log_error(f"[autoplay] 실패: {ex}")
+        import traceback
+        builtins._autoplay_err = traceback.format_exc()
+        with open("/tmp/autoplay_err.txt", "w") as _ef:
+            _ef.write(builtins._autoplay_err)
+        carb.log_error(f"[autoplay] 실패: {ex}\n{builtins._autoplay_err}")
 
 def _on_tl(e):
     if e.type == int(omni.timeline.TimelineEventType.PLAY):

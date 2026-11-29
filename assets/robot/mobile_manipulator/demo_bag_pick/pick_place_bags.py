@@ -1,278 +1,646 @@
-# 3단계(autoplay 가 Play 때 실행): M1013 + 2FGP20(A안) 로 차 앞 봉투 여러 개를 차례로 집어 Tray 바구니에 넣기 (20 L + 10 L) (Part 4 방식: 몸통 수평 접근 → 슬라이드 ±0.08 m → 인양)
-# Lula 설정이 없어 USD 관절 정의(localPos/Rot, 축)로 직접 FK → 수치 IK(감쇠 최소자승). 실행 전 FK 를 시뮬 링크 위치와 대조
-import builtins, numpy as np, omni.physx, omni.usd, omni.timeline
+# 3단계(autoplay가 Play 시 실행): 형상 적응형 5단계 안전 파지 파이프라인 연동
+# - Step 1: TargetGeometryProvider로 AMR base_link 기준 3D 표면 점군 추출 (USD pivot/Y-up 무관)
+# - Step 2: Z-Slicing + 3D PCA 기반 형상·기울기 적응형 다중 파지 후보(T_grasp) 생성
+# - Step 3: 거리 연동 접근 원뿔 & 전체 공구 OBB 스윕 볼륨 Pre-IK 충돌 필터
+# - Step 4: (T_pre, T_grasp) 쌍 전신 이격 검증 IK 및 다중 기준 스코어링
+# - Step 5: 직선 보간(Cartesian Linear) 하강 파지 및 도달 불가 시 REPOSITION_AMR 백오프 산출
+
+import builtins
+import importlib
+import os
+import sys
+from pathlib import Path
+from typing import Dict, Optional, Tuple
+import numpy as np
 import omni.graph.core as _og
-from scipy.spatial.transform import Rotation as _Rot
-from pxr import Usd, UsdGeom, UsdPhysics, Gf
+import omni.physx
+import omni.timeline
+import omni.usd
 from isaacsim.core.simulation_manager import SimulationManager
+from pxr import Gf, Usd, UsdGeom, UsdPhysics
+from scipy.spatial.transform import Rotation as _Rot
 
-ARM = getattr(builtins, "_arm_prim", "/World/arm_amr/m1013_2fgp20")     # setup_scene.py 가 팔 선택에 맞춰 지정
+
+def _repo_root() -> Path:
+    if os.environ.get("ECHO_TRASH_ROOT"):
+        return Path(os.environ["ECHO_TRASH_ROOT"]).resolve()
+    cands = []
+    f = globals().get("__file__")
+    if f:
+        p = Path(f).resolve()
+        cands.extend([p] + list(p.parents))
+    cands.extend([Path.cwd()] + list(Path.cwd().parents))
+    cands.extend([Path.home() / "workspace" / "echo_trash", Path.home() / "echo_trash"])
+    for c in cands:
+        if (c / "AGENTS.md").is_file() and (c / "assets" / "robot").is_dir():
+            return c
+    raise RuntimeError("ECHO_TRASH_ROOT 환경변수를 저장소 루트로 지정하세요")
+
+
+_DEMO_DIR = str(_repo_root() / "assets/robot/mobile_manipulator/demo_bag_pick")
+if _DEMO_DIR not in sys.path:
+    sys.path.insert(0, _DEMO_DIR)
+
+importlib.invalidate_caches()
+for _mod in ("target_geometry", "grasp_planner"):
+    sys.modules.pop(_mod, None)
+import target_geometry as _tg_mod
+import grasp_planner as _gp_mod
+
+# ---------------------------------------------------------------------------
+# 실행 및 제어 상수 (단위: m, rad, s, N)
+# ---------------------------------------------------------------------------
+ARM = getattr(builtins, "_arm_prim", "/World/arm_amr/m1013_2fgp20")
 VARIANT = getattr(builtins, "_arm_variant", "m0609c")
-# 팔별 파지 방식
-#  m1013a: 수평 접근, Housing 기준 0.28 m 파지, 슬라이드 위치 목표 ±0.12 (닿으면 최대 힘으로 쥠), 집기 → 트레이 적재까지
-#  m0609c: 팀원 M0609 시험(isaac_sim/M0609_FORCE_GRASP.md) 방식 — Housing 기준 0.295 m, 봉투 중심 7 cm 아래 + 15 mm 더 밀어 넣기,
-#          핑거당 접촉력 목표(echo:targetPadForceN, 기본 85 N)로 닫기.
-#          단, 팀원처럼 0.25 m 뒤에서 수평으로 밀고 들어가면 그리퍼가 차체 범퍼(x 0.39 m, 높이 0.35 m) 안쪽을 지나감
-#          → 수평 자세 그대로 봉투 앞 위에서 '수직으로 내려와' 손가락이 봉투 양옆(여유 각 4 cm)을 감싸게 함
-#          (45° 숙임 접근은 그리퍼 몸체 윗모서리가 봉투 앞-위로 파고들어 버림).
-#          1차 시험(집어 들고 5 s 버티기) 성공 → 2차: 들고 → 옆 Tray 바구니 위로 → 놓기 (PICK_ONLY = False)
 M0609C = VARIANT == "m0609c"
-APPROACH_PITCH_DEG = 45.0 if M0609C else 0.0     # 접근 시 그리퍼 숙임 (아래로 +). 차체/범퍼 간섭 회피 + 바닥 반력 활용
-GRASP_DZ = -0.07 if M0609C else 0.0              # 봉투 중심 대비 파지 높이 (m)
-GRASP_DEPTH = 0.015 if M0609C else 0.0           # 접근 방향으로 더 밀어 넣기 (m)
-PRE_DIST = 0.30                                  # m1013a: 접근 시작점 = 파지점에서 전방 축 뒤로 (m)
-PRE_BACK_M = 0.16                                # m0609c: 대각선 접근 시작점 (접근축 뒤 m, 차체 간섭 회피)
-DESCEND_FROM = (0.38, 0.08)                      # m0609c: hover/pre z 오프셋 (m)
-EARLY_CONTACT_FORCE_N = 5.0                      # approach 중 조기 접촉 감지 임계값 (N)
-EARLY_CONTACT_MIN_S = 0.40                       # approach 진행률 40% 이후부터 조기 접촉 체크
-PICK_ONLY = False                                # True = 집어 들고 HOLD_S 버티기까지만 (트레이 적재 안 함)
-HOLD_S = 5.0                                     # PICK_ONLY: 들어 올린 뒤 버티는 시간 (s)
-# m0609c 운반 경로 (오프라인 IK 로 전부 도달 확인, WORKLOG 21번)
-CARRY_BACK = 0.15                                # 들고 이동: 파지점에서 몸쪽으로 (m) → 팔 토크 줄임
-CARRY_Z = 1.15                                   # 들고 이동 파지점 높이 (m) → 봉투 바닥 ≈ 0.95 m (바구니 테두리 0.83 m 위 12 cm)
-DROP_EXTRA = 0.05                                # spawn_bags 의 '테두리 위 5 cm' 에 더 올림 (m) → 인양 때 4 cm 미끄러짐 감안
-FORCE_GRIP = M0609C                              # 접촉력 제어 닫기 (팀원 방식)
-FORCE_GAIN = 1e-5                                # m/N, 한 물리 스텝당 닫힘 보정 (팀원 값)
-FORCE_STEP_MAX = 0.00035                         # m, 한 스텝 최대 보정 (120 Hz → 최대 4.2 cm/s)
-SLIDE_MAX = 0.085                                # m, 접촉력 제어 시 최대 닫힘 (팀원 값)
-CLOSE_TIMEOUT_S = 4.0
-ARMJ = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
-CHAIN = ["Model/base_link", "Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
-         "Model/tool0", "Tool_2FGP20/Housing"]
-GRIP_OFF = np.array([0.295 if M0609C else 0.28, 0.0, 0.0])   # Housing 기준 파지 중심 (패드 x 0.13~0.35 의 중앙쯤)
-SLIDE_CLOSE = (0.12, -0.12)   # 20 L(폭 0.27)·10 L(폭 0.21) 공용: 닿는 곳에서 멈추고 최대 200 N 으로 쥠
-VMAX = 0.8                                    # 관절 보간 최대 속도 rad/s (빈손)
-for k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub"):
-    s = getattr(builtins, k, None)
-    if s is not None:
-        s.unsubscribe(); setattr(builtins, k, None)
-st = omni.usd.get_context().get_stage()
 
-def gf2np(M): return np.array(M).T
-def qrot(q):   # Gf.Quat → 3x3
+LITE_DEMO = True                     # 파지 단독 데모 중 불필요한 2대분 HD 카메라/PointCloud/라이다 세션 비활성화
+PICK_ONLY = False                    # True = 집어 들고 HOLD_S 버티기까지만 수행
+HOLD_S = 5.0
+
+CARRY_Z = 1.15                       # 운반 시 파지점 월드 높이 (m)
+DROP_EXTRA = 0.05                    # 트레이 테두리 위 추가 여유 높이 (m)
+GRASP_DZ_DROP = -0.07 if M0609C else 0.0
+GRASP_DEPTH_DROP = 0.015 if M0609C else 0.0
+
+FORCE_GRIP = M0609C
+FORCE_GAIN = 1e-5                    # m/N, 스텝당 접촉력 닫힘 보정 게인
+FORCE_STEP_MAX = 0.00035             # m, 접촉 후 스텝당 최대 슬라이드 변화량
+SLIDE_MAX = 0.085                    # m, 접촉력 제어 시 최대 닫힘 한계
+CLOSE_TIMEOUT_S = 2.5
+EARLY_CONTACT_FORCE_N = 5.0          # 직선 하강(approach) 중 조기 접촉 전환 임계값 (N)
+EARLY_CONTACT_MIN_S = 0.45           # 직선 하강 45% 이후 조기 접촉 감시 시작
+
+REPLAN_POS_THRESH_M = 0.040          # 실시간 추적: 봉투 이동 4 cm 이상 시 재탐색/재계획
+REPLAN_ROT_THRESH_DEG = 15.0         # 실시간 추적: 봉투 회전 15° 이상 시 재탐색/재계획
+REPLAN_INTERVAL_S = 0.45             # 실시간 재계획 최소 주기 (프레임 저하 방지)
+RESCAN_HOLD_S = 0.50                 # 후진 후 탐색 자세에서 Mock 카메라 재인식 대기 시간 (s)
+FLYBY_RAD = 0.14                     # ready/hover 경유점 연속 통과 여유 각도 (rad)
+VMAX = 0.85                          # 빈손 관절 이동 최대 속도 (rad/s)
+
+ARMJ = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
+CHAIN = [
+    "Model/base_link", "Model/link_1", "Model/link_2", "Model/link_3",
+    "Model/link_4", "Model/link_5", "Model/link_6", "Model/tool0", "Tool_2FGP20/Housing",
+]
+GRIP_OFF = np.array([0.295 if M0609C else 0.28, 0.0, 0.0], dtype=float)
+OPEN = (0.0, 0.0)
+SLIDE_TRANSIT = (0.060, -0.060)      # 이동 중(ready/hover) 차체 간섭 최소화용 반닫힘 폭
+SLIDE_CLOSE = (0.12, -0.12)
+
+for _k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub"):
+    _sub = getattr(builtins, _k, None)
+    if _sub is not None:
+        _sub.unsubscribe()
+        setattr(builtins, _k, None)
+
+st = omni.usd.get_context().get_stage()
+if LITE_DEMO:
+    _heavy_nodes = (
+        "FrontCamRenderProduct", "FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo",
+        "LidarRenderProduct", "LidarScan", "LidarScanAssembler",
+    )
+    for _base in ("/World/arm_amr/ROS_Sensors", "/World/tray_amr/ROS_Sensors"):
+        for _hn in _heavy_nodes:
+            _hp = st.GetPrimAtPath(f"{_base}/{_hn}")
+            if _hp.IsValid():
+                _hp.SetActive(False)
+
+
+# ---------------------------------------------------------------------------
+# USD 관절 기구학 체인 (FK / 수치 감쇠 최소자승 IK)
+# ---------------------------------------------------------------------------
+def gf2np(M):
+    return np.array(M, dtype=float).T
+
+
+def qrot(q):
     return gf2np(Gf.Matrix4d().SetRotate(Gf.Quatd(q)))[:3, :3]
+
+
 def H(pos, q):
-    M = np.eye(4); M[:3, :3] = qrot(q); M[:3, 3] = np.array(pos, float); return M
+    M = np.eye(4, dtype=float)
+    M[:3, :3] = qrot(q)
+    M[:3, 3] = np.array(pos, dtype=float)
+    return M
+
+
 def axis_rot(ax, a):
-    c, s = np.cos(a), np.sin(a); R = np.eye(4)
-    if ax == "X": R[1:3, 1:3] = [[c, -s], [s, c]]
-    elif ax == "Y": R[0, 0], R[0, 2], R[2, 0], R[2, 2] = c, s, -s, c
-    else: R[0:2, 0:2] = [[c, -s], [s, c]]
+    c, s = np.cos(a), np.sin(a)
+    R = np.eye(4, dtype=float)
+    if ax == "X":
+        R[1:3, 1:3] = [[c, -s], [s, c]]
+    elif ax == "Y":
+        R[0, 0], R[0, 2], R[2, 0], R[2, 2] = c, s, -s, c
+    else:
+        R[0:2, 0:2] = [[c, -s], [s, c]]
     return R
 
-# --- 관절 체인 (USD 관절 정의: body0 → body1) ---
+
 joints = {}
 for p in Usd.PrimRange(st.GetPrimAtPath(ARM)):
     if p.IsA(UsdPhysics.Joint):
-        j = UsdPhysics.Joint(p); b0 = [str(t) for t in j.GetBody0Rel().GetTargets()]; b1 = [str(t) for t in j.GetBody1Rel().GetTargets()]
+        j = UsdPhysics.Joint(p)
+        b0 = [str(t) for t in j.GetBody0Rel().GetTargets()]
+        b1 = [str(t) for t in j.GetBody1Rel().GetTargets()]
         if b1:
             joints[b1[0]] = (p, b0[0] if b0 else None)
+
 links_seq = []
 for a, b in zip(CHAIN[:-1], CHAIN[1:]):
     p, b0 = joints[f"{ARM}/{b}"]
     assert b0 == f"{ARM}/{a}", (b, b0)
     j = UsdPhysics.Joint(p)
-    J0 = H(j.GetLocalPos0Attr().Get(), j.GetLocalRot0Attr().Get()); J1 = H(j.GetLocalPos1Attr().Get(), j.GetLocalRot1Attr().Get())
+    J0 = H(j.GetLocalPos0Attr().Get(), j.GetLocalRot0Attr().Get())
+    J1 = H(j.GetLocalPos1Attr().Get(), j.GetLocalRot1Attr().Get())
     if p.IsA(UsdPhysics.RevoluteJoint):
         rj = UsdPhysics.RevoluteJoint(p)
-        links_seq.append((J0, np.linalg.inv(J1), rj.GetAxisAttr().Get(), p.GetName(),
-                          np.radians(rj.GetLowerLimitAttr().Get()), np.radians(rj.GetUpperLimitAttr().Get())))
+        links_seq.append((
+            J0, np.linalg.inv(J1), rj.GetAxisAttr().Get(), p.GetName(),
+            np.radians(rj.GetLowerLimitAttr().Get()), np.radians(rj.GetUpperLimitAttr().Get()),
+        ))
     else:
-        links_seq.append((J0, np.linalg.inv(J1), None, p.GetName(), 0, 0))
-rev = [x[3] for x in links_seq if x[2] is not None]
-assert rev == ARMJ, rev
-LO = np.array([x[4] for x in links_seq if x[2] is not None]); HI = np.array([x[5] for x in links_seq if x[2] is not None])
+        links_seq.append((J0, np.linalg.inv(J1), None, p.GetName(), 0.0, 0.0))
+
+LO = np.array([x[4] for x in links_seq if x[2] is not None], dtype=float)
+HI = np.array([x[5] for x in links_seq if x[2] is not None], dtype=float)
+
 
 def fk(T_base, q):
-    T = T_base.copy(); i = 0; out = [T.copy()]
+    T = T_base.copy()
+    i = 0
+    out = [T.copy()]
     for J0, J1i, ax, _, _, _ in links_seq:
         if ax is not None:
-            T = T @ J0 @ axis_rot(ax, q[i]) @ J1i; i += 1
+            T = T @ J0 @ axis_rot(ax, q[i]) @ J1i
+            i += 1
         else:
             T = T @ J0 @ J1i
         out.append(T.copy())
-    return out          # 각 CHAIN 링크 월드 자세
+    return out
 
-def ik(T_base, T_goal, q0, iters=120):
+
+_AX_IDX = {"X": 0, "Y": 1, "Z": 2}
+
+
+def _rotvec_fast(Re: np.ndarray) -> np.ndarray:
+    """scipy 호출 없이 순수 NumPy로 3x3 회전행렬의 회전벡터(axis * angle) 계산 (~6배 빠름)."""
+    tr = float(np.clip((Re[0, 0] + Re[1, 1] + Re[2, 2] - 1.0) * 0.5, -1.0, 1.0))
+    th = float(np.arccos(tr))
+    if th < 1e-6:
+        return np.zeros(3, dtype=float)
+    s = np.sin(th)
+    if abs(s) < 1e-6:
+        # 180° 근방 특이 처리
+        return _Rot.from_matrix(Re).as_rotvec()
+    return (th / (2.0 * s)) * np.array([Re[2, 1] - Re[1, 2], Re[0, 2] - Re[2, 0], Re[1, 0] - Re[0, 1]], dtype=float)
+
+
+def ik(T_base, T_goal, q0, iters=80):
+    """해석적 기하 야코비안 기반 감쇠 최소자승 IK (유한차분 대비 ~10배 고속)."""
     q = q0.copy()
-    def err(q):
-        T = fk(T_base, q)[-1]
-        ep = T_goal[:3, 3] - T[:3, 3]
-        Re = T_goal[:3, :3] @ T[:3, :3].T
-        ang = _Rot.from_matrix(Re).as_rotvec()   # 회전 벡터(축×각). 반대칭 부분만 쓰면 180° 뒤집힘이 오차 0 이 됨
-        return np.concatenate([ep, 0.3 * ang])
+    p_goal = T_goal[:3, 3]
+    R_goal = T_goal[:3, :3]
+    eye6 = 1e-3 * np.eye(6, dtype=float)
     for _ in range(iters):
-        e = err(q)
-        if np.linalg.norm(e[:3]) < 1e-3 and np.linalg.norm(e[3:]) < 3e-3:
-            return q, True, e
-        Jm = np.zeros((6, 6))
+        T = T_base.copy()
+        j_pos = []
+        j_ax = []
+        ji = 0
+        for J0, J1i, ax, _, _, _ in links_seq:
+            if ax is not None:
+                Tj = T @ J0
+                j_pos.append(Tj[:3, 3])
+                j_ax.append(Tj[:3, _AX_IDX[ax]])
+                T = Tj @ axis_rot(ax, q[ji]) @ J1i
+                ji += 1
+            else:
+                T = T @ J0 @ J1i
+        p_ee = T[:3, 3]
+        ep = p_goal - p_ee
+        ang = _rotvec_fast(R_goal @ T[:3, :3].T)
+        ew = 0.3 * ang
+        if (ep[0] * ep[0] + ep[1] * ep[1] + ep[2] * ep[2] < 1e-6) and (ew[0] * ew[0] + ew[1] * ew[1] + ew[2] * ew[2] < 9e-6):
+            return q, True, np.concatenate([ep, ew])
+        Jm = np.empty((6, 6), dtype=float)
         for k in range(6):
-            dq = np.zeros(6); dq[k] = 1e-4; Jm[:, k] = (err(q + dq) - e) / -1e-4
-        q = np.clip(q + Jm.T @ np.linalg.solve(Jm @ Jm.T + 1e-3 * np.eye(6), e), LO, HI)
-    return q, False, err(q)
+            ax_k = j_ax[k]
+            Jm[:3, k] = np.cross(ax_k, p_ee - j_pos[k])
+            Jm[3:, k] = 0.3 * ax_k
+        e = np.concatenate([ep, ew])
+        q = np.clip(q + Jm.T @ np.linalg.solve(Jm @ Jm.T + eye6, e), LO, HI)
+    return q, False, np.concatenate([p_goal - fk(T_base, q)[-1][:3, 3], 0.3 * _rotvec_fast(R_goal @ fk(T_base, q)[-1][:3, :3].T)])
+
 
 sv = SimulationManager.get_physics_sim_view()
 v = sv.create_articulation_view("/World/arm_amr/base_link")
-m = v.shared_metatype; dofs = list(m.dof_names); lnk = list(m.link_names); L = lnk.index
-ai = [dofs.index(j) for j in ARMJ]; si = [dofs.index("FingerNegativeSlide"), dofs.index("FingerPositiveSlide")]
-def link_T(T, name):
-    t = T[L(name)]; x, y, z, w = t[3:7]; return H(t[:3], Gf.Quatd(float(w), float(x), float(y), float(z)))
+m = v.shared_metatype
+dofs = list(m.dof_names)
+lnk = list(m.link_names)
+L = lnk.index
+ai = [dofs.index(j) for j in ARMJ]
+si = [dofs.index("FingerNegativeSlide"), dofs.index("FingerPositiveSlide")]
+
+
+def link_T(T_arr, name):
+    t = T_arr[L(name)]
+    x, y, z, w = t[3:7]
+    return H(t[:3], Gf.Quatd(float(w), float(x), float(y), float(z)))
+
+
 Tl = v.get_link_transforms().reshape(len(lnk), 7)
 q_now = v.get_dof_positions().reshape(-1)[ai].astype(float)
-T_base = link_T(Tl, "base_link_0")
-F = fk(T_base, q_now)
-fk_err = {n.split("/")[-1]: round(float(np.linalg.norm(F[i][:3, 3] - link_T(Tl, n.split("/")[-1])[:3, 3])) * 1000, 2)
-          for i, n in enumerate(CHAIN) if n.split("/")[-1] in lnk and n != "Model/base_link"}
+T_world_base = link_T(Tl, "base_link")
+T_world_arm0 = link_T(Tl, "base_link_0")
+T_base_arm0 = np.linalg.inv(T_world_base) @ T_world_arm0
+
+F0 = fk(T_world_arm0, q_now)
+fk_err = {
+    n.split("/")[-1]: round(float(np.linalg.norm(F0[i][:3, 3] - link_T(Tl, n.split("/")[-1])[:3, 3])) * 1000, 2)
+    for i, n in enumerate(CHAIN) if n.split("/")[-1] in lnk and n != "Model/base_link"
+}
 print("FK 대조 (mm):", fk_err)
 
-# --- 목표: 몸통 수평 접근 (Housing x = 차 전방, z = 위) → 들기 → 바구니 쪽(Housing x = 트레이 방향)으로 옮겨 놓기 ---
-car = link_T(Tl, "base_link"); fwd = car[:3, 0] * np.array([1, 1, 0]); fwd /= np.linalg.norm(fwd)
+fwd = T_world_base[:3, 0] * np.array([1.0, 1.0, 0.0])
+fwd /= np.linalg.norm(fwd)
 side = builtins._tray_dir
 R_front = np.column_stack([fwd, np.cross([0, 0, 1], fwd), [0, 0, 1]])
 R_side = np.column_stack([side, np.cross([0, 0, 1], side), [0, 0, 1]])
-_c, _s = np.cos(np.radians(APPROACH_PITCH_DEG)), np.sin(np.radians(APPROACH_PITCH_DEG))
-R_pick = R_front @ np.array([[_c, 0, _s], [0, 1, 0], [-_s, 0, _c]])   # 그리퍼 y 축 기준으로 숙임 → x(접근 축)가 앞-아래
-AX = R_pick[:, 0]
-def goal(grip_world, Rg):
-    T = np.eye(4); T[:3, :3] = Rg; T[:3, 3] = grip_world - Rg @ GRIP_OFF; return T
-GRID = [np.radians([0, a2, a3, 0, a5, 0]) for a2 in (20, 45, 70) for a3 in (60, 90, 120) for a5 in (-60, 0, 60)]
-if M0609C:   # 일자(I자) 체결 + 25deg 하향 접근 기준 핵심 시드 (IK 지연 최소화)
-    GRID = [np.radians([0, a2, a3, 0, a5, -180]) for a2 in (90, 120) for a3 in (30, 60) for a5 in (-75, -45)]
-# 파지 자세 기준값: 여러 IK 해 중 이 자세에 가장 가까운 해를 고름
-GRASP_REF = np.radians([0, 85, 100, 0, -50, -180]) if M0609C else None
-def solve(g, Rg, seed, local, avoid_singular=False, ref=None):
+yaw_turn = (np.arctan2(side[1], side[0]) - np.arctan2(fwd[1], fwd[0]) + np.pi) % (2 * np.pi) - np.pi
+
+
+def goal_world(grip_world, Rg):
+    T = np.eye(4, dtype=float)
+    T[:3, :3] = Rg
+    T[:3, 3] = grip_world - Rg @ GRIP_OFF
+    return T
+
+
+GRID_M1013 = [np.radians([0, a2, a3, 0, a5, 0]) for a2 in (20, 45, 70) for a3 in (60, 90, 120) for a5 in (-60, 0, 60)]
+
+
+def solve_world(g, Rg, seed, local, avoid_singular=False, ref=None, iters=100):
     best = None
     ref = seed if ref is None else ref
-    # 기준 시드(seed)에서 바로 수렴하면 나머지 그리드 탐색을 생략해 초기 렉 제거
-    seeds = [seed] if local else [seed] + GRID
+    seeds = [seed] if local else [seed] + GRID_M1013
     for idx, s0 in enumerate(seeds):
-        q, ok, e = ik(T_base, goal(g, Rg), s0)
+        q, ok, _ = ik(T_world_arm0, goal_world(g, Rg), s0, iters=iters)
         if ok and avoid_singular and abs(np.degrees(q[4])) < 10:
             continue
         if ok and local and np.max(np.abs(np.degrees(q - seed)[1:5])) > 85:
-            continue                                   # 시작값에서 크게 벗어난 해(팔을 뒤로 넘기는 형태) 버림
+            continue
         if ok:
             if best is None or np.max(np.abs(q - ref)) < np.max(np.abs(best - ref)):
                 best = q
             if idx == 0:
                 return best
     return best
-yaw_turn = (np.arctan2(side[1], side[0]) - np.arctan2(fwd[1], fwd[0]) + np.pi) % (2 * np.pi) - np.pi
-OPEN = (0.0, 0.0)
-SEQ, plan_ok, ik_report = [], True, {}
-for bg in builtins._bags:
-    C_, D_ = bg["center"], bg["drop"]; P = {}
-    n = bg["name"]
-    if M0609C:
-        # 대각선 25° 하향 접근: ready -> hover -> pre -> grasp (차체 간섭 회피 + 바닥 압력 활용 + 조기 접촉 시 즉시 close)
-        G = C_ + AX * GRASP_DEPTH + [0, 0, GRASP_DZ]
-        pre_pt = G - AX * PRE_BACK_M + [0, 0, DESCEND_FROM[1]]
-        hover_pt = G - AX * 0.10 + [0, 0, DESCEND_FROM[0]]
-        P["ready"] = np.radians([0, 45, 70, 0, -45, -180])
-        P["grasp"] = solve(G, R_pick, GRASP_REF, False, avoid_singular=True)
-        P["pre"] = solve(pre_pt, R_pick, P["grasp"], True) if P["grasp"] is not None else None
-        P["hover"] = solve(hover_pt, R_pick, P["pre"], True) if P["pre"] is not None else None
-        P["lift"] = solve(G + [0, 0, 0.30], R_front, P["grasp"], True) if P["grasp"] is not None else None
-        ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
-        ik_report[n]["grasp_point"] = np.round(G, 3).tolist()
-        carry_pt = np.array([*(G - fwd * CARRY_BACK)[:2], CARRY_Z])
-        Dg = D_ + side * GRASP_DEPTH + [0, 0, GRASP_DZ + DROP_EXTRA]
-        if not PICK_ONLY and P["lift"] is not None:
-            # 바구니에서 봉투와 파지점의 상대 위치는 집을 때와 같음 (봉투 중심 기준 접근축 +15 mm, 아래 7 cm)
-            carry_ref = np.radians([0, -16, 113, 0, -7, -180])
-            P["carry"] = solve(carry_pt, R_front, carry_ref, False, ref=carry_ref)
-            if P["carry"] is not None:
-                sd = P["carry"].copy(); sd[0] += yaw_turn      # 들어 올린 자세에서 받침만 트레이 쪽으로 돈 자세를 시작값으로
-                P["above"] = solve(Dg + [0, 0, 0.15], R_side, sd, True)
-                P["drop"] = solve(Dg, R_side, P["above"], True) if P["above"] is not None else None
-                P["retreat"] = solve(Dg - side * 0.25 + [0, 0, 0.15], R_side, P["drop"], True) if P["drop"] is not None else None
-            ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
-            ik_report[n]["grasp_point"] = np.round(G, 3).tolist(); ik_report[n]["drop_point"] = np.round(Dg, 3).tolist()
 
-        # 순수 시각용 IK 목표점 마커 (물리 충돌 없음: 구 = 그리퍼 파지 중심, 막대 = 접근 방향)
-        _mk_root = "/World/IK_Targets"
-        if st.GetPrimAtPath(_mk_root).IsValid():
-            st.RemovePrim(_mk_root)
-        UsdGeom.Xform.Define(st, _mk_root)
-        _pts_viz = [
-            ("hover", hover_pt, AX, (1.0, 0.85, 0.1)),
-            ("pre", pre_pt, AX, (1.0, 0.55, 0.1)),
-            ("grasp", G, AX, (1.0, 0.15, 0.15)),
-            ("lift", G + [0, 0, 0.30], fwd, (0.2, 0.85, 0.3)),
-        ]
-        if not PICK_ONLY:
-            _pts_viz += [
-                ("carry", carry_pt, fwd, (0.2, 0.55, 1.0)),
-                ("above", Dg + [0, 0, 0.15], side, (0.7, 0.3, 1.0)),
-                ("drop", Dg, side, (0.95, 0.2, 0.85)),
-                ("retreat", Dg - side * 0.25 + [0, 0, 0.15], side, (0.5, 0.8, 0.9)),
-            ]
-        for _k, _pos, _dir, _col in _pts_viz:
-            _ok = P.get(_k) is not None
-            _sp = UsdGeom.Sphere.Define(st, f"{_mk_root}/{n}_{_k}")
-            _sp.CreateRadiusAttr(0.024 if _ok else 0.042)
-            _sp.CreateDisplayColorAttr([Gf.Vec3f(*(_col if _ok else (0.05, 0.05, 0.05)))])
-            UsdGeom.Xformable(_sp).AddTranslateOp().Set(Gf.Vec3d(*[float(v) for v in _pos]))
-            _arr = UsdGeom.Cube.Define(st, f"{_mk_root}/{n}_{_k}_dir")
-            _arr.CreateSizeAttr(1.0)
-            _arr.CreateDisplayColorAttr([Gf.Vec3f(*(_col if _ok else (0.05, 0.05, 0.05)))])
-            _axf = UsdGeom.Xformable(_arr)
-            _axf.AddTranslateOp().Set(Gf.Vec3d(*[float(v) for v in (_pos + _dir * 0.06)]))
-            _yaw = float(np.degrees(np.arctan2(_dir[1], _dir[0])))
-            _axf.AddRotateZOp().Set(_yaw)
-            _axf.AddScaleOp().Set(Gf.Vec3f(0.10, 0.012, 0.012))
-        need = ("hover", "pre", "grasp", "lift") + (() if PICK_ONLY else ("carry", "above", "drop", "retreat"))
-        if any(P.get(k) is None for k in need):
-            plan_ok = False; break
-        SEQ += [(f"{n}:ready", P["ready"], OPEN), (f"{n}:hover", P["hover"], OPEN), (f"{n}:to_pre", P["pre"], OPEN),
-                (f"{n}:approach", P["grasp"], OPEN), (f"{n}:close", P["grasp"], SLIDE_CLOSE), (f"{n}:lift", P["lift"], SLIDE_CLOSE)]
-        if PICK_ONLY:
-            SEQ.append((f"{n}:hold", P["lift"], SLIDE_CLOSE))
-        else:
-            SEQ += [(f"{n}:carry", P["carry"], SLIDE_CLOSE), (f"{n}:above", P["above"], SLIDE_CLOSE),
-                    (f"{n}:drop", P["drop"], SLIDE_CLOSE), (f"{n}:release", P["drop"], OPEN), (f"{n}:retreat", P["retreat"], OPEN),
-                    (f"{n}:home", q_now.copy(), OPEN)]
-        continue
-    # 잡는 자세를 먼저 풀고(손목 특이자세 |joint_5|<10° 제외), 접근·들기는 그 근처 해만 → 봉투 앞에서 손목이 비틀리지 않음
-    P["grasp"] = solve(C_, R_front, q_now, False, avoid_singular=True)
-    P["pre"] = solve(C_ - fwd * 0.30, R_front, P["grasp"], True) if P["grasp"] is not None else None
-    P["lift"] = solve(C_ + [0, 0, 0.30], R_front, P["grasp"], True) if P["grasp"] is not None else None
-    P["hover"] = solve(C_ - fwd * 0.30 + [0, 0, 0.35], R_front, P["pre"], True) if P["pre"] is not None else None   # 접근 지점 위 경유 → 위에서 내려옴
-    P["carry"] = solve(C_ - fwd * 0.30 + [0, 0, 0.95], R_front, P["lift"], False) if P["lift"] is not None else None
-    if P["carry"] is not None:
-        sd = P["carry"].copy(); sd[0] += yaw_turn     # 들어 올린 자세에서 받침만 트레이 쪽으로 돈 자세를 시작값으로
-        P["above"] = solve(D_ + [0, 0, 0.15], R_side, sd, True)
-        P["drop"] = solve(D_, R_side, P["above"], True) if P["above"] is not None else None
-        P["retreat"] = solve(D_ - side * 0.25 + [0, 0, 0.15], R_side, P["drop"], True) if P["drop"] is not None else None
-    ik_report[bg["name"]] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
-    if any(P.get(k) is None for k in ("hover", "pre", "grasp", "lift", "carry", "above", "drop", "retreat")):
-        plan_ok = False; break
-    SEQ += [(f"{n}:hover", P["hover"], OPEN), (f"{n}:to_pre", P["pre"], OPEN), (f"{n}:approach", P["grasp"], OPEN), (f"{n}:close", P["grasp"], SLIDE_CLOSE),
-            (f"{n}:lift", P["lift"], SLIDE_CLOSE), (f"{n}:carry", P["carry"], SLIDE_CLOSE), (f"{n}:above", P["above"], SLIDE_CLOSE),
-            (f"{n}:drop", P["drop"], SLIDE_CLOSE), (f"{n}:release", P["drop"], OPEN), (f"{n}:retreat", P["retreat"], OPEN),
-            (f"{n}:home", q_now.copy(), OPEN)]       # 다음 봉투 전에 처음(세운) 자세로 → 옆 봉투 위를 낮게 휩쓸지 않게
-if not PICK_ONLY:
-    SEQ.append(("settle", q_now.copy(), OPEN))
-print("IK:", ik_report)
+
 bag_views = {bg["name"]: sv.create_rigid_body_view(bg["path"]) for bg in builtins._bags}
+
+
 def bag_pos():
     return {k: np.round(bv.get_transforms().reshape(-1)[:3], 3).tolist() for k, bv in bag_views.items()}
+
+
 def tray_kg():
     return round(float(_og.Controller.attribute("/World/tray_amr/ROS_Sensors/WeightSensor.outputs:weightKg").get()), 2)
 
-# 접촉력 제어 (팀원 m0609_force_grasp.py 와 같은 방식): 각 핑거 ↔ 봉투 사이 힘만 읽어 약한 쪽은 더 닫고 센 쪽은 풀어 목표에 맞춤
+
+# ---------------------------------------------------------------------------
+# Step 1 어댑터 초기화 및 5단계 통합 플래너 래퍼 (M0609C)
+# ---------------------------------------------------------------------------
+geom_provider = _tg_mod.UsdMeshGeometryProvider(
+    stage=st,
+    bag_prim_paths={bg["name"]: bg["path"] for bg in builtins._bags},
+    bag_rigid_views=bag_views,
+)
+
+_MK_ROOT = "/World/IK_Targets"
+if st.GetPrimAtPath(_MK_ROOT).IsValid():
+    st.RemovePrim(_MK_ROOT)
+UsdGeom.Xform.Define(st, _MK_ROOT)
+
+_RAINBOW = {
+    "ready": (1.0, 0.15, 0.15),     # 1. 빨강
+    "hover": (1.0, 0.50, 0.10),     # 2. 주황
+    "pre": (1.0, 0.90, 0.10),       # 3. 노랑
+    "grasp": (0.15, 0.85, 0.25),    # 4. 초록
+    "lift": (0.15, 0.55, 1.0),      # 5. 파랑
+    "carry": (0.25, 0.20, 0.85),    # 6. 남색
+    "above": (0.65, 0.20, 0.95),    # 7. 보라
+    "drop": (0.95, 0.30, 0.80),     # 8. 분홍
+    "retreat": (0.85, 0.90, 0.95),  # 9. 하양
+}
+
+
+def _set_marker(key: str, pos_w: np.ndarray, dir_w: np.ndarray, color: tuple, ok: bool = True):
+    sp_path = f"{_MK_ROOT}/{key}"
+    arr_path = f"{_MK_ROOT}/{key}_dir"
+    col = color if ok else (0.05, 0.05, 0.05)
+    sp_p = st.GetPrimAtPath(sp_path)
+    if not sp_p.IsValid():
+        sp = UsdGeom.Sphere.Define(st, sp_path)
+        sp.CreateRadiusAttr(0.024 if ok else 0.040)
+        sp.CreateDisplayColorAttr([Gf.Vec3f(*col)])
+        UsdGeom.Xformable(sp).AddTranslateOp().Set(Gf.Vec3d(*[float(v) for v in pos_w]))
+        arr = UsdGeom.Cube.Define(st, arr_path)
+        arr.CreateSizeAttr(1.0)
+        arr.CreateDisplayColorAttr([Gf.Vec3f(*col)])
+        axf = UsdGeom.Xformable(arr)
+        axf.AddTranslateOp().Set(Gf.Vec3d(*[float(v) for v in (pos_w + dir_w * 0.06)]))
+        axf.AddRotateZOp().Set(float(np.degrees(np.arctan2(dir_w[1], dir_w[0]))))
+        axf.AddScaleOp().Set(Gf.Vec3f(0.10, 0.012, 0.012))
+    else:
+        sp_p.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*[float(v) for v in pos_w]))
+        UsdGeom.Sphere(sp_p).GetDisplayColorAttr().Set([Gf.Vec3f(*col)])
+        arr_p = st.GetPrimAtPath(arr_path)
+        if arr_p.IsValid():
+            arr_p.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*[float(v) for v in (pos_w + dir_w * 0.06)]))
+            arr_p.GetAttribute("xformOp:rotateZ").Set(float(np.degrees(np.arctan2(dir_w[1], dir_w[0]))))
+
+
+def _set_backoff_marker(backoff_info: Optional[Dict], cur_base_xy: Optional[np.ndarray] = None):
+    """차체 재배치가 필요할 때 바닥 목표 원판 + 차체 위 이동 방향 화살표를 표시."""
+    bp = f"{_MK_ROOT}/amr_backoff"
+    sh_p = f"{_MK_ROOT}/amr_backoff_shaft"
+    tip_p = f"{_MK_ROOT}/amr_backoff_tip"
+    if backoff_info is None:
+        for _p in (bp, sh_p, tip_p):
+            pr = st.GetPrimAtPath(_p)
+            if pr.IsValid():
+                UsdGeom.Imageable(pr).MakeInvisible()
+        return
+
+    xy = np.array(backoff_info["target_base_world_xy"], dtype=float)
+    b_xy = cur_base_xy if cur_base_xy is not None else T_world_base[:2, 3]
+    dv = xy - b_xy
+    dist = float(np.linalg.norm(dv))
+    u = dv / dist if dist > 1e-3 else fwd[:2]
+    yaw_deg = float(np.degrees(np.arctan2(u[1], u[0])))
+    arrow_len = float(np.clip(dist, 0.22, 0.55))
+    # 색상: 너무 멀어 전진 필요 = 시안(하늘), 너무 가까워 후진 필요 = 주황빨강
+    col = (1.0, 0.35, 0.15) if "close" in backoff_info.get("reason", "") else (0.1, 0.9, 0.95)
+
+    prim = st.GetPrimAtPath(bp)
+    if not prim.IsValid():
+        cyl = UsdGeom.Cylinder.Define(st, bp)
+        cyl.CreateRadiusAttr(0.20)
+        cyl.CreateHeightAttr(0.015)
+        cyl.CreateDisplayColorAttr([Gf.Vec3f(*col)])
+        UsdGeom.Xformable(cyl).AddTranslateOp().Set(Gf.Vec3d(float(xy[0]), float(xy[1]), 0.02))
+    else:
+        UsdGeom.Imageable(prim).MakeVisible()
+        UsdGeom.Cylinder(prim).GetDisplayColorAttr().Set([Gf.Vec3f(*col)])
+        prim.GetAttribute("xformOp:translate").Set(Gf.Vec3d(float(xy[0]), float(xy[1]), 0.02))
+
+    # 차체 상공(z=0.52m) 이동 방향 화살표 (막대 + 끝 구)
+    mid_xy = b_xy + u * (0.5 * arrow_len)
+    tip_xy = b_xy + u * (arrow_len + 0.04)
+    sp_sh = st.GetPrimAtPath(sh_p)
+    if not sp_sh.IsValid():
+        cb = UsdGeom.Cube.Define(st, sh_p)
+        cb.CreateSizeAttr(1.0)
+        cb.CreateDisplayColorAttr([Gf.Vec3f(*col)])
+        xf = UsdGeom.Xformable(cb)
+        xf.AddTranslateOp().Set(Gf.Vec3d(float(mid_xy[0]), float(mid_xy[1]), 0.52))
+        xf.AddRotateZOp().Set(yaw_deg)
+        xf.AddScaleOp().Set(Gf.Vec3f(arrow_len, 0.035, 0.035))
+    else:
+        UsdGeom.Imageable(sp_sh).MakeVisible()
+        UsdGeom.Cube(sp_sh).GetDisplayColorAttr().Set([Gf.Vec3f(*col)])
+        sp_sh.GetAttribute("xformOp:translate").Set(Gf.Vec3d(float(mid_xy[0]), float(mid_xy[1]), 0.52))
+        sp_sh.GetAttribute("xformOp:rotateZ").Set(yaw_deg)
+        sp_sh.GetAttribute("xformOp:scale").Set(Gf.Vec3f(arrow_len, 0.035, 0.035))
+
+    sp_tip = st.GetPrimAtPath(tip_p)
+    if not sp_tip.IsValid():
+        sp = UsdGeom.Sphere.Define(st, tip_p)
+        sp.CreateRadiusAttr(0.055)
+        sp.CreateDisplayColorAttr([Gf.Vec3f(*col)])
+        UsdGeom.Xformable(sp).AddTranslateOp().Set(Gf.Vec3d(float(tip_xy[0]), float(tip_xy[1]), 0.52))
+    else:
+        UsdGeom.Imageable(sp_tip).MakeVisible()
+        UsdGeom.Sphere(sp_tip).GetDisplayColorAttr().Set([Gf.Vec3f(*col)])
+        sp_tip.GetAttribute("xformOp:translate").Set(Gf.Vec3d(float(tip_xy[0]), float(tip_xy[1]), 0.52))
+
+
+def _make_ready_lookat_in_base(centroid_base: np.ndarray, q_ref: np.ndarray, iters: int = 50):
+    """시작 단계(ready)부터 손목 D455 카메라가 점군 중심을 내려다보는 차체 외곽 안전 자세 생성."""
+    d_xy = np.array([centroid_base[0], centroid_base[1], 0.0], dtype=float)
+    dn = float(np.linalg.norm(d_xy))
+    dfwd = d_xy / dn if dn > 0.15 else np.array([1.0, 0.0, 0.0])
+    Rf = np.column_stack([dfwd, np.cross([0, 0, 1], dfwd), [0, 0, 1]])
+    ready_tcp = dfwd * 0.55 + np.array([0.0, 0.0, 0.74])
+    v_look = centroid_base - (ready_tcp - dfwd * 0.19 + np.array([0.0, 0.0, 0.115]))
+    horiz = max(0.08, float(np.dot(v_look[:2], dfwd[:2])))
+    g_pitch = float(np.clip(np.arctan2(-v_look[2], horiz) - np.radians(10.0), np.radians(25.0), np.radians(48.0)))
+    cp, sp = np.cos(g_pitch), np.sin(g_pitch)
+    R_r = Rf @ np.array([[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]])
+    T_r = np.eye(4, dtype=float)
+    T_r[:3, :3] = R_r
+    T_r[:3, 3] = ready_tcp - R_r @ GRIP_OFF
+    q_r, ok_r, _ = ik(T_base_arm0, T_r, q_ref, iters=iters)
+    if not ok_r:
+        yaw_deg = float(np.degrees(np.arctan2(dfwd[1], dfwd[0])))
+        q_r = np.radians([yaw_deg, 42.0, 72.0, 0.0, -45.0, -180.0])
+    return q_r, ready_tcp, R_r[:, 0]
+
+
+def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optional[np.ndarray] = None, fast: bool = False):
+    """Step 1~5 통합 호출: 표면 점군 추출 -> 다중 후보 생성 -> Pre-IK 필터 -> 전신 IK 스코어링."""
+    Tl_now = v.get_link_transforms().reshape(len(lnk), 7)
+    Tw_base = link_T(Tl_now, "base_link")
+    pts_base = geom_provider.get_points_in_base_link(bname, Tw_base, floor_z_in_base=0.0)
+    if len(pts_base) < 8:
+        return None, {"error": "insufficient_points", "num_pts": len(pts_base)}, None
+
+    cands, morph_info = _gp_mod.generate_grasp_candidates(pts_base)
+    passed, rej = _gp_mod.pre_ik_safety_filter(cands)
+
+    sol = None
+    if passed:
+        sol = _gp_mod.select_best_grasp_with_ik(
+            passed_cands=passed,
+            T_base_arm=T_base_arm0,
+            fk_fn=fk,
+            ik_fn=ik,
+            q_current=q_cur,
+            q_seed_hint=q_seed_hint,
+            iters=55 if fast else 80,
+        )
+
+    stats = {
+        "morphology": morph_info["morphology"],
+        "num_points": int(len(pts_base)),
+        "total_cands": len(cands),
+        "pre_ik_passed": len(passed),
+        "rejected": rej,
+    }
+
+    if sol is None:
+        backoff = _gp_mod.compute_amr_backoff_pose(pts_base, Tw_base)
+        _set_backoff_marker(backoff, cur_base_xy=Tw_base[:2, 3])
+        return None, stats, backoff
+
+    _set_backoff_marker(None)
+    q_ready, ready_tcp_b, ready_dir_b = _make_ready_lookat_in_base(
+        morph_info["centroid"], sol["q_hover"], iters=35 if fast else 60
+    )
+    sol["q_ready"] = q_ready
+
+    # base_link -> 월드 좌표로 시각화 마커 업데이트
+    def _b2w_pt(pb):
+        return (Tw_base @ np.append(pb, 1.0))[:3]
+
+    def _b2w_dir(db):
+        return Tw_base[:3, :3] @ db
+
+    _set_marker(f"{bname}_ready", _b2w_pt(ready_tcp_b), _b2w_dir(ready_dir_b), _RAINBOW["ready"], True)
+    _set_marker(f"{bname}_hover", _b2w_pt(sol["tcp_hover_base"]), _b2w_dir(sol["ax_base"]), _RAINBOW["hover"], True)
+    _set_marker(f"{bname}_pre", _b2w_pt(sol["tcp_pre_base"]), _b2w_dir(sol["ax_base"]), _RAINBOW["pre"], True)
+    _set_marker(f"{bname}_grasp", _b2w_pt(sol["tcp_grasp_base"]), _b2w_dir(sol["ax_base"]), _RAINBOW["grasp"], True)
+    _set_marker(f"{bname}_lift", _b2w_pt(sol["tcp_lift_base"]), fwd, _RAINBOW["lift"], True)
+
+    stats.update(
+        clearance_m=sol["clearance_m"],
+        pitch_deg=sol["pitch_deg"],
+        yaw_off_deg=sol["yaw_off_deg"],
+        score=sol["score"],
+    )
+    return sol, stats, None
+
+
+# ---------------------------------------------------------------------------
+# 초기 계획 수립 (트레이 적재 경로 포함)
+# ---------------------------------------------------------------------------
+SEQ, plan_ok, ik_report = [], True, {}
+CART_PATHS = {}
+INITIAL_BACKOFF = None
+
+for bg in builtins._bags:
+    n = bg["name"]
+    D_ = bg["drop"]
+    P = {}
+    if M0609C:
+        sol0, stats0, backoff0 = plan_bag_from_pointcloud(n, q_now, q_seed_hint=None, fast=False)
+        carry_pt = T_world_base[:3, 3] + fwd * 0.55 + np.array([0.0, 0.0, CARRY_Z])
+        Dg = D_ + side * GRASP_DEPTH_DROP + np.array([0.0, 0.0, GRASP_DZ_DROP + DROP_EXTRA])
+        carry_ref = np.radians([0.0, -16.0, 113.0, 0.0, -7.0, -180.0])
+        P["carry"] = solve_world(carry_pt, R_front, carry_ref, True, ref=carry_ref)
+        if P["carry"] is not None:
+            sd = P["carry"].copy()
+            sd[0] += yaw_turn
+            P["above"] = solve_world(Dg + [0, 0, 0.15], R_side, sd, True)
+            P["drop"] = solve_world(Dg, R_side, P["above"], True) if P["above"] is not None else None
+            P["retreat"] = solve_world(Dg - side * 0.25 + [0, 0, 0.15], R_side, P["drop"], True) if P["drop"] is not None else None
+
+        if not PICK_ONLY and P.get("carry") is not None:
+            _set_marker(f"{n}_carry", carry_pt, fwd, _RAINBOW["carry"], P.get("carry") is not None)
+            _set_marker(f"{n}_above", Dg + [0, 0, 0.15], side, _RAINBOW["above"], P.get("above") is not None)
+            _set_marker(f"{n}_drop", Dg, side, _RAINBOW["drop"], P.get("drop") is not None)
+            _set_marker(f"{n}_retreat", Dg - side * 0.25 + [0, 0, 0.15], side, _RAINBOW["retreat"], P.get("retreat") is not None)
+
+        if sol0 is not None:
+            P.update(
+                ready=sol0["q_ready"],
+                hover=sol0["q_hover"],
+                pre=sol0["q_pre"],
+                grasp=sol0["q_grasp"],
+                lift=sol0["q_lift"],
+            )
+            CART_PATHS[n] = sol0["q_cart_path"]
+        else:
+            # 초기 위치가 차체에 너무 가까워 백오프가 필요한 경우: 대기 시퀀스를 걸어 봉투/차체 이동 시 즉시 출발
+            INITIAL_BACKOFF = backoff0
+            print(f"[pick] 초기 위치 파지 불가 -> {backoff0}", flush=True)
+            q_hold = q_now.copy()
+            P.update(ready=q_hold, hover=q_hold, pre=q_hold, grasp=q_hold, lift=q_hold)
+            CART_PATHS[n] = [q_hold, q_hold, q_hold, q_hold]
+
+        ik_report[n] = {
+            k: (np.round(np.degrees(q), 1).tolist() if isinstance(q, np.ndarray) else "실패")
+            for k, q in P.items()
+        }
+        ik_report[n]["planner_stats"] = stats0
+        if backoff0 is not None:
+            ik_report[n]["backoff"] = backoff0
+
+        if not PICK_ONLY and any(P.get(k) is None for k in ("carry", "above", "drop", "retreat")):
+            plan_ok = False
+            break
+
+        _pre_s = sol0["pre_slide_m"] if sol0 is not None else 0.0
+        _PRE_OPEN = (_pre_s, -_pre_s)
+        SEQ += [
+            (f"{n}:ready", P["ready"], SLIDE_TRANSIT),
+            (f"{n}:hover", P["hover"], SLIDE_TRANSIT),
+            (f"{n}:to_pre", P["pre"], _PRE_OPEN),
+            (f"{n}:approach", P["grasp"], _PRE_OPEN),
+            (f"{n}:close", P["grasp"], SLIDE_CLOSE),
+            (f"{n}:lift", P["lift"], SLIDE_CLOSE),
+        ]
+        if PICK_ONLY:
+            SEQ.append((f"{n}:hold", P["lift"], SLIDE_CLOSE))
+        else:
+            SEQ += [
+                (f"{n}:carry", P["carry"], SLIDE_CLOSE),
+                (f"{n}:above", P["above"], SLIDE_CLOSE),
+                (f"{n}:drop", P["drop"], SLIDE_CLOSE),
+                (f"{n}:release", P["drop"], OPEN),
+                (f"{n}:retreat", P["retreat"], OPEN),
+                (f"{n}:home", q_now.copy(), OPEN),
+            ]
+        continue
+
+    # M1013A 기존 호환 분기
+    C_ = bg["center"]
+    P["grasp"] = solve_world(C_, R_front, q_now, False, avoid_singular=True)
+    P["pre"] = solve_world(C_ - fwd * 0.30, R_front, P["grasp"], True) if P["grasp"] is not None else None
+    P["lift"] = solve_world(C_ + [0, 0, 0.30], R_front, P["grasp"], True) if P["grasp"] is not None else None
+    P["hover"] = solve_world(C_ - fwd * 0.30 + [0, 0, 0.35], R_front, P["pre"], True) if P["pre"] is not None else None
+    P["carry"] = solve_world(C_ - fwd * 0.30 + [0, 0, 0.95], R_front, P["lift"], False) if P["lift"] is not None else None
+    if P["carry"] is not None:
+        sd = P["carry"].copy()
+        sd[0] += yaw_turn
+        P["above"] = solve_world(D_ + [0, 0, 0.15], R_side, sd, True)
+        P["drop"] = solve_world(D_, R_side, P["above"], True) if P["above"] is not None else None
+        P["retreat"] = solve_world(D_ - side * 0.25 + [0, 0, 0.15], R_side, P["drop"], True) if P["drop"] is not None else None
+    ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
+    if any(P.get(k) is None for k in ("hover", "pre", "grasp", "lift", "carry", "above", "drop", "retreat")):
+        plan_ok = False
+        break
+    SEQ += [
+        (f"{n}:hover", P["hover"], OPEN), (f"{n}:to_pre", P["pre"], OPEN),
+        (f"{n}:approach", P["grasp"], OPEN), (f"{n}:close", P["grasp"], SLIDE_CLOSE),
+        (f"{n}:lift", P["lift"], SLIDE_CLOSE), (f"{n}:carry", P["carry"], SLIDE_CLOSE),
+        (f"{n}:above", P["above"], SLIDE_CLOSE), (f"{n}:drop", P["drop"], SLIDE_CLOSE),
+        (f"{n}:release", P["drop"], OPEN), (f"{n}:retreat", P["retreat"], OPEN),
+        (f"{n}:home", q_now.copy(), OPEN),
+    ]
+
+if not PICK_ONLY:
+    SEQ.append(("settle", q_now.copy(), OPEN))
+print("IK & Planner:", ik_report)
+
+# ---------------------------------------------------------------------------
+# 핑거 접촉력 피드백 제어기 초기화
+# ---------------------------------------------------------------------------
 FC = None
 if FORCE_GRIP and plan_ok:
     _fa = st.GetPrimAtPath(ARM).GetAttribute("echo:targetPadForceN")
     _target = float(_fa.Get()) if _fa and _fa.Get() is not None else 85.0
-    _bag = builtins._bags[0]["path"]
-    _sens = [sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/{f}", [_bag]) for f in ("FingerNegative", "FingerPositive")]
+    _bag_path = builtins._bags[0]["path"]
+    _sens = [sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/{f}", [_bag_path]) for f in ("FingerNegative", "FingerPositive")]
     if any(x is None or x.sensor_count != 1 or x.filter_count != 1 for x in _sens):
-        raise RuntimeError("핑거 접촉력 센서 초기화 실패 (FingerNegative/Positive ↔ 봉투)")
-    FC = {"target": _target, "lo": max(50.0, _target - 10.0), "hi": _target + 10.0, "cmd": np.zeros(2), "filt": np.zeros(2),
-          "stable": 0, "peak": np.zeros(2), "active": False}
-    print(f"접촉력 제어: 핑거당 목표 {_target:.0f} N (안정 범위 {FC['lo']:.0f}~{FC['hi']:.0f} N)")
-SIGN = np.array([1.0, -1.0])     # FingerNegativeSlide + = 닫힘, FingerPositiveSlide − = 닫힘
+        raise RuntimeError("핑거 접촉력 센서 초기화 실패")
+    FC = {
+        "target": _target, "lo": max(50.0, _target - 10.0), "hi": _target + 10.0,
+        "cmd": np.zeros(2), "filt": np.zeros(2), "stable": 0, "peak": np.zeros(2), "active": False,
+    }
+SIGN = np.array([1.0, -1.0], dtype=float)
+
 
 def force_update(dt):
     meas = np.array([float(np.linalg.norm(x.get_contact_force_matrix(dt)[0, 0])) for x in _sens])
@@ -280,50 +648,221 @@ def force_update(dt):
         meas = np.zeros(2)
     FC["filt"] = 0.8 * FC["filt"] + 0.2 * meas
     FC["peak"] = np.maximum(FC["peak"], meas)
-    FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * FORCE_GAIN, -FORCE_STEP_MAX, FORCE_STEP_MAX), 0.0, SLIDE_MAX)
+    dt_scale = float(np.clip(dt * 120.0, 0.5, 2.5))
+    step_lim = FORCE_STEP_MAX * dt_scale * (3.0 if float(np.max(FC["filt"])) < 2.0 else 1.0)
+    FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * FORCE_GAIN * dt_scale, -step_lim, step_lim), 0.0, SLIDE_MAX)
     ok = np.all((FC["filt"] >= FC["lo"]) & (FC["filt"] <= FC["hi"]))
     FC["stable"] = FC["stable"] + 1 if ok else 0
     return FC["cmd"] * SIGN
 
-S = {"phase": "init", "done": False, "log": [], "fk_err_mm": fk_err, "plan_ok": plan_ok, "ik_report": ik_report, "t": 0.0, "variant": VARIANT}
+
+def _pose_diff(tf_a: np.ndarray, tf_b: np.ndarray) -> Tuple[float, float]:
+    """강체 포즈(7D) 간 위치 변화량(m)과 회전 변화량(deg) 계산."""
+    dp = float(np.linalg.norm(tf_a[:3] - tf_b[:3]))
+    ra = _Rot.from_quat(tf_a[3:7])
+    rb = _Rot.from_quat(tf_b[3:7])
+    dang = float(np.degrees(np.linalg.norm((ra.inv() * rb).as_rotvec())))
+    return dp, dang
+
+
+def _interp_piecewise(q_list: list, s: float) -> np.ndarray:
+    """직선 하강 매듭점 리스트(q_cart_path)를 s in [0, 1] 구간에서 연속 보간."""
+    n_seg = len(q_list) - 1
+    if n_seg <= 0:
+        return q_list[0]
+    u = np.clip(s, 0.0, 1.0) * n_seg
+    idx = min(int(np.floor(u)), n_seg - 1)
+    frac = u - idx
+    return q_list[idx] + (q_list[idx + 1] - q_list[idx]) * frac
+
+
+S = {
+    "phase": "init", "done": False, "log": [], "fk_err_mm": fk_err,
+    "plan_ok": plan_ok, "ik_report": ik_report, "t": 0.0, "variant": VARIANT,
+    "backoff": INITIAL_BACKOFF,
+}
 builtins._m13_state = S
+
 if plan_ok:
-    S.update(i=0, st=0.0, q_from=q_now.copy(), s_from=np.zeros(2))
+    _b0 = builtins._bags[0]["name"]
+    _tf0 = bag_views[_b0].get_transforms().reshape(-1).astype(float)
+    S.update(
+        i=0, st=0.0, q_from=q_now.copy(), q_cmd=q_now.copy(), s_from=np.zeros(2),
+        ref_bag_tf=_tf0.copy(), app_bag_pos=None, last_replan_t=-1.0,
+        last_grasp_q=(SEQ[3][1].copy() if M0609C and INITIAL_BACKOFF is None else None),
+        wait_unreachable=(INITIAL_BACKOFF is not None),
+        rescan_mode=False, rescan_hold_t=0.0,
+        stall_t=0.0, drop_cnt=0, retries=0, step_cnt=0,
+    )
+
+    def _sync_bag_seq(bname: str, sol: Dict):
+        _ps = sol.get("pre_slide_m", 0.0)
+        _pre_open = (_ps, -_ps)
+        _map = {
+            "ready": (sol["q_ready"], SLIDE_TRANSIT),
+            "hover": (sol["q_hover"], SLIDE_TRANSIT),
+            "to_pre": (sol["q_pre"], _pre_open),
+            "approach": (sol["q_grasp"], _pre_open),
+            "close": (sol["q_grasp"], SLIDE_CLOSE),
+            "lift": (sol["q_lift"], SLIDE_CLOSE),
+        }
+        CART_PATHS[bname] = sol["q_cart_path"]
+        for _idx, (_sn, _sq, _ss) in enumerate(SEQ):
+            if _sn.startswith(f"{bname}:"):
+                _sk = _sn.split(":")[-1]
+                if _sk in _map and _map[_sk][0] is not None:
+                    SEQ[_idx] = (_sn, _map[_sk][0], _map[_sk][1])
 
     def on_step(dt):
         if S["done"]:
             return
-        S["t"] += dt; S["st"] += dt
-        name, qg, sg = SEQ[S["i"]]; S["phase"] = name; kind = name.split(":")[-1]
-        slow = kind in ("carry", "above", "drop")      # 봉투를 든 채 크게 움직일 때는 천천히
-        slow = slow or (FC is not None and FC["active"])  # 접촉력으로 쥐고 있을 때는 천천히
-        Tdur = {"close": 1.2, "release": 0.8, "settle": 2.0, "hold": HOLD_S}.get(kind, max(1.0, float(np.max(np.abs(qg - S["q_from"]))) / (0.6 if slow else VMAX)))
+        S["t"] += dt
+        S["st"] += dt
+        S["step_cnt"] += 1
+        slow_tick = (S["step_cnt"] % 3 == 1)     # 60Hz 기준 20Hz 주기로 타겟 이동·차체 기울기 감시
+
+        name, qg, sg = SEQ[S["i"]]
+        S["phase"] = name
+        kind = name.split(":")[-1]
+        bname = name.split(":")[0]
+        is_track = M0609C and kind in ("ready", "hover", "to_pre")
+        is_approach = M0609C and kind == "approach"
+
+        if (is_track or is_approach) and slow_tick:
+            tf_now = bag_views[bname].get_transforms().reshape(-1).astype(float)
+            dp, dang = _pose_diff(tf_now, S["ref_bag_tf"])
+            if (dp >= REPLAN_POS_THRESH_M or dang >= REPLAN_ROT_THRESH_DEG) and (S["t"] - S["last_replan_t"] >= REPLAN_INTERVAL_S):
+                S["last_replan_t"] = S["t"]
+                S["ref_bag_tf"] = tf_now.copy()
+                # 낮은 위치(to_pre/approach)에서 봉투가 움직이면 옆으로 바로 쳐서 굴리지 않고,
+                # 먼저 안전 탐색 자세(ready)로 후진·상승해 Mock 카메라 재스캔을 수행함
+                if kind in ("to_pre", "approach") and not S.get("rescan_mode"):
+                    print(f"[pick] {name} 중 봉투 이동 감지(dp={dp*100:.1f}cm, rot={dang:.1f}°) -> 안전 후진 후 Mock 카메라 재탐색", flush=True)
+                    S["rescan_mode"] = True
+                    S["rescan_hold_t"] = 0.0
+                    S["wait_unreachable"] = False
+                    S["early_hits"] = 0
+                    S["q_from"] = S["q_cmd"].copy()
+                    for _ri, (_rn, _, _) in enumerate(SEQ):
+                        if _rn == f"{bname}:ready":
+                            S["i"] = _ri
+                            break
+                    S["st"] = 0.0
+                    return
+                if not S.get("rescan_mode"):
+                    qq_cur = v.get_dof_positions().reshape(-1)[ai].astype(float)
+                    sol_new, stats_new, backoff_new = plan_bag_from_pointcloud(
+                        bname, qq_cur, q_seed_hint=S["last_grasp_q"], fast=True
+                    )
+                    if sol_new is not None:
+                        S["last_grasp_q"] = sol_new["q_grasp"].copy()
+                        S["wait_unreachable"] = False
+                        S["backoff"] = None
+                        _sync_bag_seq(bname, sol_new)
+                        _, qg, sg = SEQ[S["i"]]
+                        print(f"[pick] 실시간 재계획 반영: {stats_new}", flush=True)
+                    else:
+                        S["wait_unreachable"] = True
+                        S["backoff"] = backoff_new
+                        print(f"[pick] 안전 파지 불가 -> {backoff_new}", flush=True)
+
+        # Mock 카메라 재탐색 모드: ready(탐색 높이) 도달 후 RESCAN_HOLD_S 동안 정지 스캔 -> 최신 점군으로 새 경로 확정
+        if S.get("rescan_mode") and kind == "ready":
+            qq_r = v.get_dof_positions().reshape(-1)[ai].astype(float)
+            if float(np.max(np.abs(qg - S["q_cmd"]))) < 0.02 and float(np.max(np.abs(qq_r - qg))) < 0.08:
+                S["rescan_hold_t"] += dt
+                if S["rescan_hold_t"] >= RESCAN_HOLD_S:
+                    S["rescan_mode"] = False
+                    S["rescan_hold_t"] = 0.0
+                    S["ref_bag_tf"] = bag_views[bname].get_transforms().reshape(-1).astype(float)
+                    sol_new, stats_new, backoff_new = plan_bag_from_pointcloud(
+                        bname, qq_r, q_seed_hint=S["last_grasp_q"], fast=False
+                    )
+                    if sol_new is not None:
+                        S["last_grasp_q"] = sol_new["q_grasp"].copy()
+                        S["wait_unreachable"] = False
+                        S["backoff"] = None
+                        _sync_bag_seq(bname, sol_new)
+                        print(f"[pick] Mock 카메라 재탐색 완료 -> 새 경로 진입: {stats_new}", flush=True)
+                        # ready 완료로 처리해 hover로 진입
+                        S["q_from"] = S["q_cmd"].copy()
+                        S["i"] += 1
+                        S["st"] = 0.0
+                        return
+                    else:
+                        S["wait_unreachable"] = True
+                        S["backoff"] = backoff_new
+                        print(f"[pick] 재탐색 결과 차체 이동 필요 -> {backoff_new}", flush=True)
+                        return
+
+        if (is_track or is_approach) and S.get("wait_unreachable"):
+            return
+
+        if is_approach and S["app_bag_pos"] is None:
+            S["app_bag_pos"] = bag_views[bname].get_transforms().reshape(-1)[:3].astype(float)
+        elif not is_approach:
+            S["app_bag_pos"] = None
+
+        slow = kind in ("carry", "above", "drop") or (FC is not None and FC["active"])
+        Tdur = {"close": 1.2, "release": 0.8, "settle": 2.0, "hold": HOLD_S}.get(
+            kind, max(0.9, float(np.max(np.abs(qg - S["q_from"]))) / (0.6 if slow else VMAX))
+        )
+
         if FC is not None and kind == "release" and FC["active"]:
-            FC["active"] = False                       # 놓기: 접촉력 제어 끄고, 마지막 슬라이드 명령값에서부터 연다
+            FC["active"] = False
             S["s_from"] = FC["cmd"] * SIGN
-            FC["cmd"] = np.zeros(2); FC["filt"] = np.zeros(2); FC["stable"] = 0
+            FC["cmd"] = np.zeros(2)
+            FC["filt"] = np.zeros(2)
+            FC["stable"] = 0
+
         if FC is not None and kind == "close":
             FC["active"] = True
-            Tdur = CLOSE_TIMEOUT_S if FC["stable"] < 15 else min(S["st"], CLOSE_TIMEOUT_S)   # 양쪽 힘이 15 스텝 연속 범위 안이면 다음 단계
-        s = min(1.0, S["st"] / Tdur); s = s * s * (3 - 2 * s)
+            Tdur = CLOSE_TIMEOUT_S if FC["stable"] < 8 else max(0.0, S["st"] - 0.31)
+
         tg = v.get_dof_position_targets().reshape(1, -1).copy()
-        tg[0, ai] = S["q_from"] + (qg - S["q_from"]) * s
+        if is_track:
+            # T_pre까지는 속도 제한 추종 (목표 갱신 시에도 점프 없음)
+            diff = qg - S["q_cmd"]
+            S["q_cmd"] = S["q_cmd"] + np.clip(diff, -VMAX * dt, VMAX * dt)
+            tg[0, ai] = S["q_cmd"]
+            s = min(1.0, S["st"] / max(0.5, Tdur))
+        elif is_approach and bname in CART_PATHS:
+            # Step 5: T_pre -> T_grasp 직선 보간(Cartesian Linear) 하강
+            s_lin = min(1.0, S["st"] / max(0.8, Tdur))
+            s = s_lin * s_lin * (3.0 - 2.0 * s_lin)
+            S["q_cmd"] = _interp_piecewise(CART_PATHS[bname], s)
+            tg[0, ai] = S["q_cmd"]
+        else:
+            s = min(1.0, S["st"] / Tdur)
+            s = s * s * (3.0 - 2.0 * s)
+            S["q_cmd"] = S["q_from"] + (qg - S["q_from"]) * s
+            tg[0, ai] = S["q_cmd"]
+
         if FC is not None and FC["active"]:
             tg[0, si] = force_update(dt)
         else:
             tg[0, si] = S["s_from"] + (np.array(sg) - S["s_from"]) * s
         v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
-        # 안전장치: 차체 기울기 5° 초과 → 현재 관절 위치로 고정하고 중단
-        T_ = v.get_link_transforms().reshape(len(lnk), 7); tilt_ = float(np.degrees(np.arccos(np.clip(link_T(T_, "base_link")[2, 2], -1, 1))))
-        S["max_tilt"] = max(S.get("max_tilt", 0.0), tilt_)
-        if tilt_ > 5.0:
-            qq_ = v.get_dof_positions().reshape(-1); tg[0, ai] = qq_[ai]; v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
-            S["log"].append({"phase": name, "ABORT": f"차체 기울기 {tilt_:.1f}° > 5°", "bags": bag_pos()})
-            S["done"] = True; S["aborted"] = name
-            return
-        # approach 중 40% 이후 핑거 접촉이 감지되면 목표점까지 억지로 더 밀지 않고 즉시 close로 전환
+
+        # 차체 기울기 5° 안전 인터락
+        tilt_ = S.get("last_tilt", 0.0)
+        if slow_tick:
+            T_ = v.get_link_transforms().reshape(len(lnk), 7)
+            tilt_ = float(np.degrees(np.arccos(np.clip(link_T(T_, "base_link")[2, 2], -1.0, 1.0))))
+            S["last_tilt"] = tilt_
+            S["max_tilt"] = max(S.get("max_tilt", 0.0), tilt_)
+            if tilt_ > 5.0:
+                qq_ = v.get_dof_positions().reshape(-1)
+                tg[0, ai] = qq_[ai]
+                v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
+                S["log"].append({"phase": name, "ABORT": f"차체 기울기 {tilt_:.1f}° > 5°", "bags": bag_pos()})
+                S["done"] = True
+                S["aborted"] = name
+                return
+
+        # 직선 하강 중 조기 접촉 감지 시 즉시 close 전환
         early_hit = False
-        if FC is not None and kind == "approach" and s >= EARLY_CONTACT_MIN_S:
+        if FC is not None and is_approach and s >= EARLY_CONTACT_MIN_S:
             meas_app = np.array([float(np.linalg.norm(x.get_contact_force_matrix(dt)[0, 0])) for x in _sens])
             if np.all(np.isfinite(meas_app)) and np.max(meas_app) >= EARLY_CONTACT_FORCE_N:
                 S["early_hits"] = S.get("early_hits", 0) + 1
@@ -334,23 +873,131 @@ if plan_ok:
         else:
             S["early_hits"] = 0
 
-        if early_hit or S["st"] >= Tdur + 0.3:
-            qq = v.get_dof_positions().reshape(-1)
-            S["log"].append({"phase": name, "q_err_deg": round(float(np.degrees(np.max(np.abs(qq[ai] - qg)))), 2),
-                             "early_contact": early_hit,
-                             "slides": np.round(qq[si], 3).tolist(), "bags": bag_pos(), "tilt_deg": round(tilt_, 2), "tray_kg": tray_kg()})
+        qq = v.get_dof_positions().reshape(-1)
+
+        # 운반 중 낙하 감지 (0.25s 이상 접촉력 < 10 N)
+        if FC is not None and FC["active"] and kind in ("lift", "carry", "above") and S["st"] > 0.3:
+            if float(np.min(FC["filt"])) < 10.0:
+                S["drop_cnt"] = S.get("drop_cnt", 0.0) + dt
+                if S["drop_cnt"] >= 0.25 and S["retries"] < 3:
+                    print(f"[pick] {name} 파지 유실 감지 -> 재계획 및 hover 복귀", flush=True)
+                    FC["active"] = False
+                    FC["cmd"] = np.zeros(2)
+                    FC["filt"] = np.zeros(2)
+                    FC["stable"] = 0
+                    S["s_from"] = qq[si].copy()
+                    S["q_from"] = qq[ai].copy()
+                    S["q_cmd"] = qq[ai].copy()
+                    S["retries"] += 1
+                    S["drop_cnt"] = 0.0
+                    S["st"] = 0.0
+                    sol_r, _, backoff_r = plan_bag_from_pointcloud(bname, qq[ai], q_seed_hint=S["last_grasp_q"], fast=False)
+                    if sol_r is not None:
+                        _sync_bag_seq(bname, sol_r)
+                        S["wait_unreachable"] = False
+                    else:
+                        S["wait_unreachable"] = True
+                        S["backoff"] = backoff_r
+                    for _ri, (_rn, _, _) in enumerate(SEQ):
+                        if _rn == f"{bname}:hover":
+                            S["i"] = _ri
+                            break
+                    return
+            else:
+                S["drop_cnt"] = 0
+
+        q_err = float(np.max(np.abs(qq[ai] - qg)))
+        cmd_done = float(np.max(np.abs(qg - S["q_cmd"]))) < 1e-3
+        if is_track and kind in ("ready", "hover"):
+            track_reached = (not S.get("rescan_mode")) and (float(np.max(np.abs(qg - S["q_cmd"]))) < FLYBY_RAD) and (q_err < FLYBY_RAD + 0.06)
+        elif is_track and kind == "to_pre":
+            # T_pre에서는 직선 하강 시작 전 정확히 정렬 및 그리퍼 개방 확인
+            track_reached = cmd_done and (q_err < 0.05)
+        elif is_approach:
+            track_reached = (s >= 0.999) and (q_err < 0.06)
+        else:
+            track_reached = False
+
+        # 관절 막힘 감지 (Pre-IK 필터를 뚫고 예기치 않게 막힌 경우 안전 복귀)
+        if (is_track or is_approach) and (cmd_done or (is_approach and s >= 0.999)) and not track_reached:
+            S["stall_t"] = S.get("stall_t", 0.0) + dt
+            if S["stall_t"] >= 1.5 and S["retries"] < 3:
+                print(f"[pick] {name} 관절 오차 정체({np.degrees(q_err):.1f}°) -> 재계획 및 ready 복귀", flush=True)
+                S["stall_t"] = 0.0
+                S["retries"] += 1
+                S["st"] = 0.0
+                S["q_from"] = qq[ai].copy()
+                S["q_cmd"] = qq[ai].copy()
+                sol_r, _, backoff_r = plan_bag_from_pointcloud(bname, qq[ai], q_seed_hint=None, fast=False)
+                if sol_r is not None:
+                    _sync_bag_seq(bname, sol_r)
+                    S["wait_unreachable"] = False
+                else:
+                    S["wait_unreachable"] = True
+                    S["backoff"] = backoff_r
+                for _ri, (_rn, _, _) in enumerate(SEQ):
+                    if _rn == f"{bname}:ready":
+                        S["i"] = _ri
+                        break
+                return
+        else:
+            S["stall_t"] = 0.0
+
+        done_step = early_hit or track_reached or (not (is_track or is_approach) and S["st"] >= Tdur + 0.3)
+        if done_step:
+            if FC is not None and kind == "close" and float(np.min(FC["filt"])) < 35.0 and S["retries"] < 3:
+                print(f"[pick] {name} 파지 압력 부족({np.round(FC['filt'], 1).tolist()} N) -> 점군 재스캔 후 to_pre 재시도", flush=True)
+                FC["active"] = False
+                S["s_from"] = FC["cmd"] * SIGN
+                FC["cmd"] = np.zeros(2)
+                FC["filt"] = np.zeros(2)
+                FC["stable"] = 0
+                S["q_from"] = qq[ai].copy()
+                S["q_cmd"] = qq[ai].copy()
+                S["retries"] += 1
+                S["st"] = 0.0
+                S["early_hits"] = 0
+                sol_r, _, backoff_r = plan_bag_from_pointcloud(bname, qq[ai], q_seed_hint=None, fast=False)
+                if sol_r is not None:
+                    _sync_bag_seq(bname, sol_r)
+                    S["wait_unreachable"] = False
+                else:
+                    S["wait_unreachable"] = True
+                    S["backoff"] = backoff_r
+                for _ri, (_rn, _, _) in enumerate(SEQ):
+                    if _rn == f"{bname}:to_pre":
+                        S["i"] = _ri
+                        break
+                return
+
+            S["log"].append({
+                "phase": name,
+                "q_err_deg": round(float(np.degrees(q_err)), 2),
+                "early_contact": early_hit,
+                "slides": np.round(qq[si], 3).tolist(),
+                "bags": bag_pos(),
+                "tilt_deg": round(tilt_, 2),
+                "tray_kg": tray_kg(),
+            })
             if FC is not None and FC["active"]:
-                S["log"][-1].update(pad_force_n=np.round(FC["filt"], 1).tolist(), peak_force_n=np.round(FC["peak"], 1).tolist(),
-                                    force_stable=FC["stable"] >= 15, t_phase=round(S["st"], 2))
+                S["log"][-1].update(
+                    pad_force_n=np.round(FC["filt"], 1).tolist(),
+                    peak_force_n=np.round(FC["peak"], 1).tolist(),
+                    force_stable=FC["stable"] >= 8,
+                    t_phase=round(S["st"], 2),
+                )
             print(f"[pick] {name} 완료: {S['log'][-1]}", flush=True)
             if early_hit and S["i"] + 1 < len(SEQ) and SEQ[S["i"] + 1][0].endswith(":close"):
-                # 조기 접촉 위치에서 바로 파지하도록 close 목표 관절도 현재 위치로 맞춤
                 _next_name, _, _next_sg = SEQ[S["i"] + 1]
                 SEQ[S["i"] + 1] = (_next_name, qq[ai].copy(), _next_sg)
                 S["q_from"] = qq[ai].copy()
             else:
-                S["q_from"] = qg.copy()
-            S["s_from"] = np.array(sg, float); S["i"] += 1; S["st"] = 0.0; S["early_hits"] = 0
+                S["q_from"] = S["q_cmd"].copy()
+            S["s_from"] = np.array(sg, dtype=float)
+            S["i"] += 1
+            S["st"] = 0.0
+            S["early_hits"] = 0
+            S["app_bag_pos"] = None
             if S["i"] >= len(SEQ):
                 S["done"] = True
 

@@ -25,6 +25,30 @@ REPO_ROOT = DEMO_DIR.parents[3]
 for fname in ("setup_scene.py", "spawn_bags.py", "autoplay.py"):
     fp = str(DEMO_DIR / fname)
     exec(compile(open(fp, encoding="utf-8").read(), fp, "exec"), {"__name__": "__main__", "__file__": fp})
+    if fname == "setup_scene.py":
+        # Play 시작 전에 파지 데모에 불필요한 센서/주행 그래프 차단 + 물리 60Hz 경량화 (CPU 80~90% 병목 해소)
+        import omni.usd
+        from pxr import PhysxSchema
+        _st = omni.usd.get_context().get_stage()
+        _ps = _st.GetPrimAtPath("/physicsScene")
+        if _ps.IsValid():
+            PhysxSchema.PhysxSceneAPI(_ps).CreateTimeStepsPerSecondAttr(60)
+        for _base in ("/World/arm_amr", "/World/tray_amr"):
+            for _gn in ("ROS_Odometry", "steering_wheel_controller"):
+                _gp = _st.GetPrimAtPath(f"{_base}/{_gn}")
+                if _gp.IsValid():
+                    _gp.SetActive(False)
+        _arm_ros = _st.GetPrimAtPath("/World/arm_amr/ROS_Sensors")
+        if _arm_ros.IsValid():
+            _arm_ros.SetActive(False)
+        for _hn in (
+            "PublishJointState", "TF_Sensors", "TF_Tray",
+            "FrontCamRenderProduct", "FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo",
+            "LidarRenderProduct", "LidarScan", "LidarScanAssembler",
+        ):
+            _p = _st.GetPrimAtPath(f"/World/tray_amr/ROS_Sensors/{_hn}")
+            if _p.IsValid():
+                _p.SetActive(False)
 
 rec_fp = str(REPO_ROOT / "isaac_sim" / "troubleshoot_recorder.py")
 if Path(rec_fp).is_file():
