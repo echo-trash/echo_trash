@@ -80,27 +80,41 @@ def _bind_phys_mat_recursive(prim: Usd.Prim, phys_mat: UsdShade.Material):
 
 
 def _spawn_tier1(stage: Usd.Stage, cfg: dict, phys_mat: UsdShade.Material):
-    """Tier 1: TiedBagModel 기반 강체 + Compliant Contact + 저중심 + 감쇠 튜닝"""
+    """Tier 1: TiedBagModel 기반 강체 + Compliant Contact + 저중심 + 감쇠 튜닝
+    [Step 4] 비균일 ScaleOp을 RigidBody 부모가 아닌 자식(ScaledModel)에 배치해 회전 시 전단(Shear) 찌그러짐과 공전 원천 차단.
+    """
     bag_src = (
         str(ROOT / "isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd"),
         "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel",
     )
     root = stage.DefinePrim("/World/test_bags/bag_lab", "Xform")
     b = stage.DefinePrim("/World/test_bags/bag_lab/TiedBagModel", "Xform")
-    b.GetReferences().AddReference(*bag_src)
+    scaled = stage.DefinePrim("/World/test_bags/bag_lab/TiedBagModel/ScaledWrap", "Xform")
+    ref_prim = stage.DefinePrim("/World/test_bags/bag_lab/TiedBagModel/ScaledWrap/Model", "Xform")
+    ref_prim.GetReferences().AddReference(*bag_src)
 
+    # 스케일 계산 (RigidBody 자식 ScaledWrap에 적용 -> RigidBody 자체는 scale=(1,1,1) 유지!)
+    bc = UsdGeom.BBoxCache(0, ["default"])
+    r0 = bc.ComputeWorldBound(ref_prim).ComputeAlignedRange()
+    s0 = np.array(r0.GetMax()) - np.array(r0.GetMin())
+    scale_vec = np.array(cfg["size_m"], dtype=float) / np.maximum(s0, 1e-4)
+    UsdGeom.Xformable(scaled).AddScaleOp().Set(Gf.Vec3f(*scale_vec))
+
+    # RigidBody + MassAPI는 scale=(1,1,1)인 b에 적용
     UsdPhysics.RigidBodyAPI.Apply(b)
     rb = PhysxSchema.PhysxRigidBodyAPI.Apply(b)
     rb.CreateLinearDampingAttr(float(cfg.get("linear_damping", 0.8)))
     rb.CreateAngularDampingAttr(float(cfg.get("angular_damping", 3.5)))
     rb.CreateMaxDepenetrationVelocityAttr(float(cfg.get("max_depenetration_vel", 0.75)))
+    rb.CreateSolverPositionIterationCountAttr(24)
+    rb.CreateSolverVelocityIterationCountAttr(8)
 
     mass_api = UsdPhysics.MassAPI.Apply(b)
     mass_api.CreateMassAttr(float(cfg["mass_kg"]))
 
     # 충돌체 근사 및 물리 재질 적용
     approx = str(cfg.get("collider_approx", "convexDecomposition"))
-    for p in Usd.PrimRange(b):
+    for p in Usd.PrimRange(scaled):
         if p.IsA(UsdGeom.Mesh):
             UsdPhysics.CollisionAPI.Apply(p)
             mc = UsdPhysics.MeshCollisionAPI.Apply(p)
@@ -108,37 +122,29 @@ def _spawn_tier1(stage: Usd.Stage, cfg: dict, phys_mat: UsdShade.Material):
             if approx == "sdf":
                 PhysxSchema.PhysxSDFMeshCollisionAPI.Apply(p).CreateSdfResolutionAttr(96)
             pc = PhysxSchema.PhysxCollisionAPI.Apply(p)
-            pc.CreateContactOffsetAttr(0.008)
+            pc.CreateContactOffsetAttr(0.005)
             pc.CreateRestOffsetAttr(0.0)
-            pc.CreateMinTorsionalPatchRadiusAttr(0.03)
-    _bind_phys_mat_recursive(b, phys_mat)
+            pc.CreateMinTorsionalPatchRadiusAttr(0.08)
+    _bind_phys_mat_recursive(scaled, phys_mat)
 
-    # 스케일 조정 (목표 크기 size_m)
-    bc = UsdGeom.BBoxCache(0, ["default"])
-    r0 = bc.ComputeWorldBound(b).ComputeAlignedRange()
-    s0 = np.array(r0.GetMax()) - np.array(r0.GetMin())
-    scale_vec = np.array(cfg["size_m"], dtype=float) / np.maximum(s0, 1e-4)
-
+    # 위치/회전은 scale=(1,1,1)인 root에 적용
     xf = UsdGeom.Xformable(root)
     t_op = xf.AddTranslateOp()
     rot_deg = POSE_ROT_DEG.get(cfg.get("pose_mode", "standing"), (0.0, 0.0, 0.0))
     if any(abs(v) > 1e-3 for v in rot_deg):
         xf.AddRotateXYZOp().Set(Gf.Vec3f(*rot_deg))
-    xf.AddScaleOp().Set(Gf.Vec3f(*scale_vec))
 
-    # 저중심(CenterOfMass) 설정: TiedBagModel 로컬 좌표는 Y-up이므로 Y축 비율로 바닥 편향 적용
+    # 저중심(CenterOfMass): b 기준(이미 Z-up, m 단위 바운드)에서 바닥으로부터 com_z_ratio 높이 설정
     com_ratio = cfg.get("com_z_ratio", None)
     if com_ratio is not None:
-        # 스케일 적용 전 로컬 바운드 기준으로 Y-up 높이의 com_ratio 지점 계산
-        local_bc = UsdGeom.BBoxCache(0, ["default"])
-        lr = local_bc.ComputeLocalBound(b).ComputeAlignedRange()
+        bc.Clear()
+        lr = bc.ComputeWorldBound(scaled).ComputeAlignedRange()
         lmin, lmax = np.array(lr.GetMin()), np.array(lr.GetMax())
         lcenter = 0.5 * (lmin + lmax)
-        # 가장 큰 축(또는 Y축)이 봉투 높이 방향
         com_local = Gf.Vec3f(
             float(lcenter[0]),
-            float(lmin[1] + (lmax[1] - lmin[1]) * float(com_ratio)),
-            float(lcenter[2]),
+            float(lcenter[1]),
+            float(lmin[2] + (lmax[2] - lmin[2]) * float(com_ratio)),
         )
         mass_api.CreateCenterOfMassAttr(com_local)
 

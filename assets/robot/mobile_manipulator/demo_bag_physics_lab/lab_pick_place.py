@@ -70,7 +70,7 @@ ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 GRIP_OFF = np.array([0.295, 0.0, 0.0], dtype=float)  # Housing +X 방향 TCP 오프셋
 SLIDE_TRANSIT = (0.060, -0.060)                      # 이동 중 오므린 폭
 SLIDE_OPEN_MAX = (0.000, 0.000)                      # 최대 개방
-SLIDE_MAX = 0.085                                    # 접촉력 제어 시 최대 닫힘 한계
+SLIDE_MAX = 0.125                                    # [Step 2] 소형 봉투(12~16cm)까지 꽉 물 수 있도록 닫힘 한계 확장
 
 TARGET_GRIP_FORCE_N = 85.0
 FORCE_GAIN = 1e-5
@@ -649,7 +649,11 @@ def on_step(dt: float):
             _start_move("lift", q_cur, sol["q_lift"], 1.1)
 
     elif ph in ("lift", "carry", "above", "drop"):
-        f = _force_update(dt)
+        # [Step 1] 이송 중에는 close 종료 시점의 손가락 폭(S["slide_cmd"])을 고정(Hold)해
+        # 힘 피드백 미세 진동과 이동 관성의 공진을 차단 (접촉력은 모니터링 전용으로만 읽기)
+        meas = _read_finger_forces(dt)
+        f = float(0.5 * (meas[0] + meas[1]))
+        S["grip_force"] = f
         q_cmd = _interp_q(S["t"] / S["dur"])
         _apply_targets(q_cmd, S["slide_cmd"])
 

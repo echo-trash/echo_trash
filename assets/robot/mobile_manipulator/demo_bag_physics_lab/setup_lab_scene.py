@@ -150,6 +150,13 @@ def setup_lab_scene(use_gpu_dynamics: bool = False):
     builtins._arm_variant = "m0609c"
     builtins._arm_prim = "/World/arm_amr/m0609_2fgp20"
 
+    # [Step 3] Arm AMR Articulation 솔버 반복 횟수 상향 (그리퍼 이동 중 파고듦 최소화)
+    arm_base = stage.GetPrimAtPath("/World/arm_amr/base_link")
+    if arm_base.IsValid():
+        art_api = PhysxSchema.PhysxArticulationAPI.Apply(arm_base)
+        art_api.CreateSolverPositionIterationCountAttr(24)
+        art_api.CreateSolverVelocityIterationCountAttr(8)
+
     # 7) Play 전 미사용 ROS/Replicator 그래프 비활성화 (60 FPS 유지)
     disabled = []
     for p_path in (
