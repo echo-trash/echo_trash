@@ -1,0 +1,418 @@
+#usda 1.0
+(
+    customLayerData = {
+        dictionary cameraSettings = {
+            string boundCamera = "/World/arm_amr/m0609_2fgp20/Tool_2FGP20/Housing/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
+        }
+    }
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @double_corridor/track_b_double_corridor.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "World"
+{
+    def Xform "arm_amr" (
+        prepend references = @../../assets/robot/mobile_manipulator/mobile_manipulator_m0609c.usd@
+    )
+    {
+        float xformOp:rotateZ:spawn = 90
+        double3 xformOp:translate:spawn = (-6.6, -2.815, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:translate:spawn", "xformOp:rotateZ:spawn"]
+
+        over "ROS_Sensors"
+        {
+            over "LidarScanAssembler"
+            {
+                custom token inputs:scriptPath
+                custom bool state:omni_initialized
+            }
+        }
+
+        over "m0609_2fgp20"
+        {
+            over "Tool_2FGP20"
+            {
+                matrix4d xformOp:transform:alignedMount = ( (0.00020365358843399406, -2.0739867294630623e-8, 0.9999999792626076, 0), (-0.00020358688095205622, -0.9999999792761907, 2.072133242886332e-8, 0), (0.9999999585387981, -0.0002035868809501689, -0.00020365358843599246, 0), (0.0000894734956604637, -0.043616637668943525, 0.9999999414314218, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform:alignedMount"]
+
+                over "Housing"
+                {
+                    over "realsense_d455"
+                    {
+                        over "RSD455"
+                        {
+                            over "Camera_OmniVision_OV9782_Color"
+                            {
+                                quatd xformOp:orient = (0.5757434303260417, -0.2965888744755952, 0.7587931112522609, 0.06919216928104001)
+                                double3 xformOp:scale = (0.9999989867210388, 1, 1)
+                                double3 xformOp:translate = (0.48823567490756314, 6.497240632667893, 5.315573698448841)
+                                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                            }
+                        }
+                    }
+                }
+
+                def Material "SliderMountMaterial"
+                {
+                    token outputs:surface.connect = </World/arm_amr/m0609_2fgp20/Tool_2FGP20/SliderMountMaterial/Surface.outputs:surface>
+
+                    def Shader "Surface"
+                    {
+                        uniform token info:id = "UsdPreviewSurface"
+                        color3f inputs:diffuseColor = (0.26, 0.29, 0.3)
+                        float inputs:metallic = 0.45
+                        float inputs:roughness = 0.38
+                        token outputs:surface
+                    }
+                }
+
+                over "FingerNegative"
+                {
+                    def Cube "SliderMount" (
+                        prepend apiSchemas = ["MaterialBindingAPI"]
+                    )
+                    {
+                        rel material:binding = </World/arm_amr/m0609_2fgp20/Tool_2FGP20/SliderMountMaterial>
+                        double size = 1
+                        matrix4d xformOp:transform = ( (0.07999999999999999, 8.673617379884035e-19, 0, 0), (-3.2526065174565133e-19, 0.064, -1.1926223897340549e-18, 0), (0, 4.336808689942018e-19, 0.068, 0), (0.127, -0.20099999999999874, 2.220446049250313e-16, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
+                    }
+                }
+
+                over "FingerPositive"
+                {
+                    def Cube "SliderMount" (
+                        prepend apiSchemas = ["MaterialBindingAPI"]
+                    )
+                    {
+                        rel material:binding = </World/arm_amr/m0609_2fgp20/Tool_2FGP20/SliderMountMaterial>
+                        double size = 1
+                        matrix4d xformOp:transform = ( (0.07999999999999999, 8.673617379884035e-19, 0, 0), (-3.2526065174565133e-19, 0.064, -1.1926223897340549e-18, 0), (0, 4.336808689942018e-19, 0.068, 0), (0.127, 0.2010000000000014, 1.1102230246251565e-16, 1) )
+                        uniform token[] xformOpOrder = ["xformOp:transform"]
+                    }
+                }
+            }
+
+            over "WristMount"
+            {
+                point3f physics:localPos1 = (0, -0.05, 0)
+            }
+        }
+    }
+
+    def Xform "tray_amr" (
+        prepend references = @../../assets/robot/tray_amr/tray_amr.usd@
+    )
+    {
+        float xformOp:rotateZ:spawn = 90
+        double3 xformOp:translate:spawn = (-6.6, -3.865, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:translate:spawn", "xformOp:rotateZ:spawn"]
+
+        over "ROS_Sensors"
+        {
+            over "LidarScanAssembler"
+            {
+                custom token inputs:scriptPath
+                custom bool state:omni_initialized
+            }
+
+            over "WeightSensor"
+            {
+                custom token inputs:scriptPath
+                custom bool state:omni_initialized
+            }
+        }
+    }
+
+    def PhysicsScene "IntegrationPhysics" (
+        prepend apiSchemas = ["PhysxSceneAPI"]
+    )
+    {
+        vector3f physics:gravityDirection = (0, 0, -1)
+        float physics:gravityMagnitude = 9.81
+    }
+
+    over "Corridor_1"
+    {
+        over "Floor" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+        }
+
+        over "Room_01"
+        {
+            over "trash_bag"
+            {
+                token visibility = "invisible"
+            }
+        }
+
+        over "Room_03"
+        {
+            def Xform "bag20L"
+            {
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (8.476122581591028e-11, -2.0499999998008906, 0.23500000000000004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "TiedBagModel" (
+                    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "SemanticsAPI:Semantics"]
+                    prepend references = @../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel>
+                )
+                {
+                    float physics:mass = 5
+                    bool physics:rigidBodyEnabled = 1
+                    string semantic:Semantics:params:semanticData = "trash_bag"
+                    string semantic:Semantics:params:semanticType = "class"
+                }
+            }
+
+            over "trash_bag"
+            {
+                token visibility = "invisible"
+            }
+        }
+
+        over "Room_05"
+        {
+            def Xform "bag20L"
+            {
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (6.6000000000847585, -2.0499999998008906, 0.23500000000000004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "TiedBagModel" (
+                    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "SemanticsAPI:Semantics"]
+                    prepend references = @../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel>
+                )
+                {
+                    float physics:mass = 5
+                    bool physics:rigidBodyEnabled = 1
+                    string semantic:Semantics:params:semanticData = "trash_bag"
+                    string semantic:Semantics:params:semanticType = "class"
+                }
+            }
+
+            over "trash_bag"
+            {
+                token visibility = "invisible"
+            }
+        }
+    }
+
+    over "Corridor_2"
+    {
+        over "Floor" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+        }
+
+        over "Room_06"
+        {
+            def Xform "bag20L"
+            {
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-6.599999999915237, 4.150000000199105, 0.23500000000000004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "TiedBagModel" (
+                    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "SemanticsAPI:Semantics"]
+                    prepend references = @../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel>
+                )
+                {
+                    float physics:mass = 5
+                    bool physics:rigidBodyEnabled = 1
+                    string semantic:Semantics:params:semanticData = "trash_bag"
+                    string semantic:Semantics:params:semanticType = "class"
+                }
+            }
+
+            over "trash_bag"
+            {
+                token visibility = "invisible"
+            }
+        }
+
+        over "Room_08"
+        {
+            def Xform "bag20L"
+            {
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (8.476122581591028e-11, 4.150000000199105, 0.23500000000000004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "TiedBagModel" (
+                    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "SemanticsAPI:Semantics"]
+                    prepend references = @../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel>
+                )
+                {
+                    float physics:mass = 5
+                    bool physics:rigidBodyEnabled = 1
+                    string semantic:Semantics:params:semanticData = "trash_bag"
+                    string semantic:Semantics:params:semanticType = "class"
+                }
+            }
+
+            over "trash_bag"
+            {
+                token visibility = "invisible"
+            }
+        }
+
+        over "Room_10"
+        {
+            def Xform "bag20L"
+            {
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (6.6000000000847585, 4.150000000199105, 0.23500000000000004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "TiedBagModel" (
+                    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "SemanticsAPI:Semantics"]
+                    prepend references = @../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel>
+                )
+                {
+                    float physics:mass = 5
+                    bool physics:rigidBodyEnabled = 1
+                    string semantic:Semantics:params:semanticData = "trash_bag"
+                    string semantic:Semantics:params:semanticType = "class"
+                }
+            }
+
+            over "trash_bag"
+            {
+                token visibility = "invisible"
+            }
+        }
+    }
+
+    def Camera "IntegrationOverview"
+    {
+        float focalLength = 21
+        custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -7.562076434419319)
+        matrix4d xformOp:transform = ( (0.0328069088709368, 0.9994617084862855, -7.377711763028731e-16, 0), (-0.7143616838961835, 0.02344862085808746, 0.6993836906597549, 0), (0.6990072183542431, -0.022944617005293023, 0.7147464258316611, 0), (10.048154234095925, -6.654221044193842, 16.868184269370843, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def "test_bags"
+    {
+        def Xform "bag20L"
+        {
+            float3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-6.6, -2.05, 0.23500000000000004)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "TiedBagModel" (
+                prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "SemanticsAPI:Semantics"]
+                prepend references = @../../isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd@</World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel>
+            )
+            {
+                float physics:mass = 5
+                bool physics:rigidBodyEnabled = 1
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+            }
+        }
+    }
+
+    over "AerialObservation"
+    {
+        custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -29.656365252673833)
+    }
+
+    over "ScanDemoAerial"
+    {
+        custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -16.065173994847015)
+    }
+
+    over "NeutralPoseAerial"
+    {
+        custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -9.021224972252938)
+    }
+}
+
+def "Render" (
+    hide_in_stage_window = true
+    no_delete = true
+)
+{
+    def "OmniverseKit"
+    {
+        def "HydraTextures" (
+            hide_in_stage_window = true
+            no_delete = true
+        )
+        {
+            def RenderProduct "omni_kit_widget_viewport_ViewportTexture_0" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </World/NeutralPoseAerial>
+                token omni:rtx:background:source:texture:textureMode = "repeatMirrored"
+                token omni:rtx:background:source:type = "domeLight"
+                bool omni:rtx:dlss:frameGeneration = 0
+                bool omni:rtx:material:db:nonVisualMaterialCSV:enabled = 0
+                bool omni:rtx:material:db:syncLoads = 1
+                token omni:rtx:post:dlss:execMode = "performance"
+                bool omni:rtx:post:registeredCompositing:invertColorCorrection = 1
+                bool omni:rtx:post:registeredCompositing:invertToneMap = 1
+                bool omni:rtx:pt:lightcache:cached:dontResolveConflicts = 1
+                int omni:rtx:pt:maxSamplesPerLaunch = 2073600
+                int omni:rtx:pt:mgpu:maxPixelsPerRegionExponent = 12
+                color3f omni:rtx:rt:ambientLight:color = (0.1, 0.1, 0.1)
+                bool omni:rtx:rt:demoire = 0
+                bool omni:rtx:rt:lightcache:spatialCache:dontResolveConflicts = 1
+                bool omni:rtx:scene:hydra:materialSyncLoads = 1
+                bool omni:rtx:scene:hydra:mdlMaterialWarmup = 1
+                uint omni:rtx:viewTile:limit = 4294967295
+                rel orderedVars = </Render/Vars/LdrColor>
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
+
+            def RenderProduct "omni_kit_widget_viewport_ViewportTexture_1" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </World/arm_amr/m0609_2fgp20/Tool_2FGP20/Housing/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color>
+                rel orderedVars = </Render/Vars/LdrColor>
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
+        }
+    }
+
+    def RenderSettings "OmniverseGlobalRenderSettings" (
+        prepend apiSchemas = ["OmniRtxSettingsGlobalRtAdvancedAPI_1", "OmniRtxSettingsGlobalPtAdvancedAPI_1"]
+        no_delete = true
+    )
+    {
+        rel products = [
+            </Render/OmniverseKit/HydraTextures/omni_kit_widget_viewport_ViewportTexture_0>,
+            </Render/OmniverseKit/HydraTextures/omni_kit_widget_viewport_ViewportTexture_1>,
+        ]
+    }
+
+    def "Vars"
+    {
+        def RenderVar "LdrColor" (
+            hide_in_stage_window = true
+            no_delete = true
+        )
+        {
+            uniform string sourceName = "LdrColor"
+        }
+    }
+}

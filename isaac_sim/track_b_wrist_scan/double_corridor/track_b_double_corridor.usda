@@ -1,0 +1,742 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Cube "Base"
+    {
+        color3f[] primvars:displayColor = [(0.23, 0.23, 0.24)]
+        double size = 1
+        float3 xformOp:scale = (20, 11, 0.2)
+        double3 xformOp:translate = (0, 0, -0.14)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def DomeLight "Dome"
+    {
+        float inputs:intensity = 650
+    }
+
+    def Camera "Overview"
+    {
+        float2 clippingRange = (0.025, 60)
+        float focalLength = 21
+        matrix4d xformOp:transform = ( (0.731055268242869, 0.6823182503600111, 0, 0), (-0.48803688848193266, 0.5228966662306421, 0.6988555443907947, -0), (0.47684189230312013, -0.5109020274676287, 0.7152628384546802, 0), (14, -15.000000000000002, 21, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Material "WhiteBagMaterial"
+    {
+        token outputs:surface.connect = </World/WhiteBagMaterial/Preview.outputs:surface>
+
+        def Shader "Preview"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.84, 0.84, 0.81)
+            float inputs:roughness = 0.65
+            token outputs:surface
+        }
+    }
+
+    def Xform "Corridor_1"
+    {
+        def Cube "Floor"
+        {
+            color3f[] primvars:displayColor = [(0.39, 0.43, 0.47)]
+            double size = 1
+            float3 xformOp:scale = (18, 3.8, 0.1)
+            double3 xformOp:translate = (0, -3.1, -0.05)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Wall_0"
+        {
+            color3f[] primvars:displayColor = [(0.65, 0.64, 0.6)]
+            double size = 1
+            float3 xformOp:scale = (18, 0.12, 2.3)
+            double3 xformOp:translate = (0, -5, 1.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Wall_1"
+        {
+            color3f[] primvars:displayColor = [(0.65, 0.64, 0.6)]
+            double size = 1
+            float3 xformOp:scale = (18, 0.12, 2.3)
+            double3 xformOp:translate = (0, -1.2000000000000002, 1.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Xform "Room_01"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (-6.6, -1.29, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (-6.279999999999999, -1.3800000000000001, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Xform "trash_bag" (
+                prepend apiSchemas = ["SemanticsAPI:Semantics", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/WhiteBagMaterial> (
+                    bindMaterialAs = "strongerThanDescendants"
+                )
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+                float3 xformOp:scale = (1.1333672, 1.1333672, 1.1333672)
+                double3 xformOp:translate = (-6.601797775139938, -2.0542230715416077, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "Model" (
+                    prepend references = @../../../assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd@
+                )
+                {
+                }
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 0.28105275116189554, 0.9596923210406187, 0), (0, -0.9596923210406187, 0.28105275116189554, 0), (-6.600000000000001, -3.4500000000000006, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1.0000000000000002, 0, 0, 0), (0, 0.5976650984546048, 0.8017458637805672, 0), (0, -0.8017458637805671, 0.5976650984546047, 0), (-6.6, -2.599999999999999, 0.6799999999999999, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_02"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (-3.3, -4.91, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (-2.98, -4.82, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1, -0, 0, 0), (0, -0.28105275116189554, 0.9596923210406187, -0), (0, 0.9596923210406187, 0.28105275116189554, -0), (-3.3000000000000007, -2.750000000000001, 0.6800000000000003, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1.0000000000000002, -0, 0, 0), (0, -0.5976650984546048, 0.8017458637805672, -0), (0, 0.8017458637805671, 0.5976650984546047, -0), (-3.3, -3.6000000000000005, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_03"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (0, -1.29, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (0.32, -1.3800000000000001, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Xform "trash_bag" (
+                prepend apiSchemas = ["SemanticsAPI:Semantics", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/WhiteBagMaterial> (
+                    bindMaterialAs = "strongerThanDescendants"
+                )
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+                float3 xformOp:scale = (1.1333672, 1.1333672, 1.1333672)
+                double3 xformOp:translate = (-0.0017977751399385793, -2.0542230715416077, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "Model" (
+                    prepend references = @../../../assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd@
+                )
+                {
+                }
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 0.28105275116189554, 0.9596923210406187, 0), (0, -0.9596923210406187, 0.28105275116189554, 0), (0, -3.4500000000000006, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1.0000000000000002, 0, 0, 0), (0, 0.5976650984546048, 0.8017458637805672, 0), (0, -0.8017458637805671, 0.5976650984546047, 0), (0, -2.599999999999999, 0.6799999999999999, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_04"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (3.3, -4.91, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (3.6199999999999997, -4.82, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1, -0, 0, 0), (0, -0.28105275116189554, 0.9596923210406187, -0), (0, 0.9596923210406187, 0.28105275116189554, -0), (3.3000000000000007, -2.750000000000001, 0.6800000000000003, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1.0000000000000002, -0, 0, 0), (0, -0.5976650984546048, 0.8017458637805672, -0), (0, 0.8017458637805671, 0.5976650984546047, -0), (3.3, -3.6000000000000005, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_05"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (6.6, -1.29, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (6.92, -1.3800000000000001, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Xform "trash_bag" (
+                prepend apiSchemas = ["SemanticsAPI:Semantics", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/WhiteBagMaterial> (
+                    bindMaterialAs = "strongerThanDescendants"
+                )
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+                float3 xformOp:scale = (1.1333672, 1.1333672, 1.1333672)
+                double3 xformOp:translate = (6.598202224860061, -2.0542230715416077, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "Model" (
+                    prepend references = @../../../assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd@
+                )
+                {
+                }
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 0.28105275116189554, 0.9596923210406187, 0), (0, -0.9596923210406187, 0.28105275116189554, 0), (6.600000000000001, -3.4500000000000006, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1.0000000000000002, 0, 0, 0), (0, 0.5976650984546048, 0.8017458637805672, 0), (0, -0.8017458637805671, 0.5976650984546047, 0), (6.6, -2.599999999999999, 0.6799999999999999, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Between_01_bicycle" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "bicycle"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.41528803, 0.41528803, 0.41528803)
+            double3 xformOp:translate = (-5.050756488902445, -1.6574736642667216, 0.03686699614579458)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @bicycle.usd@
+            )
+            {
+                float xformOp:rotateX = 82
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX"]
+            }
+        }
+
+        def Xform "Between_02_fire_extinguisher" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "fire_extinguisher"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.7584368, 0.7584368, 0.7584368)
+            double3 xformOp:translate = (-1.5863881901785464, -4.154128856576469, 3.0174930734888844e-8)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @../../../assets/props/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.usdc@
+            )
+            {
+            }
+        }
+
+        def Xform "Between_03_bicycle" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "bicycle"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.41528803, 0.41528803, 0.41528803)
+            double3 xformOp:translate = (1.6814649498456309, -1.6574736642667216, 0.03686699614579458)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @bicycle.usd@
+            )
+            {
+                float xformOp:rotateX = 82
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX"]
+            }
+        }
+
+        def Xform "Between_04_parcel_box" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "parcel_box"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.1659965, 0.1659965, 0.1659965)
+            double3 xformOp:translate = (4.776004299922502, -4.196029533925873, -0.0031179730832109082)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @cardboard_boxes.usd@
+            )
+            {
+                float xformOp:rotateX = 90
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX"]
+            }
+        }
+    }
+
+    def Xform "Corridor_2"
+    {
+        def Cube "Floor"
+        {
+            color3f[] primvars:displayColor = [(0.39, 0.43, 0.47)]
+            double size = 1
+            float3 xformOp:scale = (18, 3.8, 0.1)
+            double3 xformOp:translate = (0, 3.1, -0.05)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Wall_0"
+        {
+            color3f[] primvars:displayColor = [(0.65, 0.64, 0.6)]
+            double size = 1
+            float3 xformOp:scale = (18, 0.12, 2.3)
+            double3 xformOp:translate = (0, 1.2000000000000002, 1.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Wall_1"
+        {
+            color3f[] primvars:displayColor = [(0.65, 0.64, 0.6)]
+            double size = 1
+            float3 xformOp:scale = (18, 0.12, 2.3)
+            double3 xformOp:translate = (0, 5, 1.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Xform "Room_06"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (-6.6, 4.91, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (-6.279999999999999, 4.82, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Xform "trash_bag" (
+                prepend apiSchemas = ["SemanticsAPI:Semantics", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/WhiteBagMaterial> (
+                    bindMaterialAs = "strongerThanDescendants"
+                )
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+                float3 xformOp:scale = (1.1333672, 1.1333672, 1.1333672)
+                double3 xformOp:translate = (-6.601797775139938, 4.1457769284583925, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "Model" (
+                    prepend references = @../../../assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd@
+                )
+                {
+                }
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1, -0, 0, 0), (0, 0.28105275116189554, 0.9596923210406187, 0), (0, -0.9596923210406187, 0.28105275116189554, 0), (-6.600000000000001, 2.750000000000001, 0.6800000000000003, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1.0000000000000002, -0, 0, 0), (0, 0.5976650984546048, 0.8017458637805672, 0), (0, -0.8017458637805671, 0.5976650984546047, 0), (-6.6, 3.6000000000000005, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_07"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (-3.3, 1.29, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (-2.98, 1.3800000000000001, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, -0.28105275116189554, 0.9596923210406187, -0), (0, 0.9596923210406187, 0.28105275116189554, -0), (-3.3000000000000007, 3.4500000000000006, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1.0000000000000002, 0, 0, 0), (0, -0.5976650984546048, 0.8017458637805672, -0), (0, 0.8017458637805671, 0.5976650984546047, -0), (-3.3, 2.599999999999999, 0.6799999999999999, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_08"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (0, 4.91, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (0.32, 4.82, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Xform "trash_bag" (
+                prepend apiSchemas = ["SemanticsAPI:Semantics", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/WhiteBagMaterial> (
+                    bindMaterialAs = "strongerThanDescendants"
+                )
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+                float3 xformOp:scale = (1.1333672, 1.1333672, 1.1333672)
+                double3 xformOp:translate = (-0.0017977751399385793, 4.1457769284583925, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "Model" (
+                    prepend references = @../../../assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd@
+                )
+                {
+                }
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1, -0, 0, 0), (0, 0.28105275116189554, 0.9596923210406187, 0), (0, -0.9596923210406187, 0.28105275116189554, 0), (0, 2.750000000000001, 0.6800000000000003, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1.0000000000000002, -0, 0, 0), (0, 0.5976650984546048, 0.8017458637805672, 0), (0, -0.8017458637805671, 0.5976650984546047, 0), (0, 3.6000000000000005, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_09"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (3.3, 1.29, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (3.6199999999999997, 1.3800000000000001, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1, 0, 0, 0), (0, -0.28105275116189554, 0.9596923210406187, -0), (0, 0.9596923210406187, 0.28105275116189554, -0), (3.3000000000000007, 3.4500000000000006, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (-1.0000000000000002, 0, 0, 0), (0, -0.5976650984546048, 0.8017458637805672, -0), (0, 0.8017458637805671, 0.5976650984546047, -0), (3.3, 2.599999999999999, 0.6799999999999999, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Room_10"
+        {
+            def Cube "Door"
+            {
+                color3f[] primvars:displayColor = [(0.38, 0.22, 0.13)]
+                double size = 1
+                float3 xformOp:scale = (0.97, 0.09, 2.04)
+                double3 xformOp:translate = (6.6, 4.91, 1.02)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "Knob"
+            {
+                color3f[] primvars:displayColor = [(0.76, 0.72, 0.65)]
+                double size = 1
+                float3 xformOp:scale = (0.06, 0.07, 0.055)
+                double3 xformOp:translate = (6.92, 4.82, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Xform "trash_bag" (
+                prepend apiSchemas = ["SemanticsAPI:Semantics", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/WhiteBagMaterial> (
+                    bindMaterialAs = "strongerThanDescendants"
+                )
+                string semantic:Semantics:params:semanticData = "trash_bag"
+                string semantic:Semantics:params:semanticType = "class"
+                float3 xformOp:scale = (1.1333672, 1.1333672, 1.1333672)
+                double3 xformOp:translate = (6.598202224860061, 4.1457769284583925, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+                def Xform "Model" (
+                    prepend references = @../../../assets/props/trashbag_2k.gltf/trashbag_tier1_sdf.usd@
+                )
+                {
+                }
+            }
+
+            def Camera "Camera_prestop"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1, -0, 0, 0), (0, 0.28105275116189554, 0.9596923210406187, 0), (0, -0.9596923210406187, 0.28105275116189554, 0), (6.600000000000001, 2.750000000000001, 0.6800000000000003, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+
+            def Camera "Camera_close"
+            {
+                float2 clippingRange = (0.025, 60)
+                float focalLength = 16
+                matrix4d xformOp:transform = ( (1.0000000000000002, -0, 0, 0), (0, 0.5976650984546048, 0.8017458637805672, 0), (0, -0.8017458637805671, 0.5976650984546047, 0), (6.6, 3.6000000000000005, 0.68, 1) )
+                uniform token[] xformOpOrder = ["xformOp:transform"]
+            }
+        }
+
+        def Xform "Between_01_parcel_box" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "parcel_box"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.1659965, 0.1659965, 0.1659965)
+            double3 xformOp:translate = (-4.876955638423136, 4.203970466074128, -0.0031179730832109082)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @cardboard_boxes.usd@
+            )
+            {
+                float xformOp:rotateX = 90
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX"]
+            }
+        }
+
+        def Xform "Between_02_parcel_box" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "parcel_box"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.1659965, 0.1659965, 0.1659965)
+            double3 xformOp:translate = (-1.7553640751405517, 4.203970466074128, -0.0031179730832109082)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @cardboard_boxes.usd@
+            )
+            {
+                float xformOp:rotateX = 90
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX"]
+            }
+        }
+
+        def Xform "Between_03_bicycle" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "bicycle"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.41528803, 0.41528803, 0.41528803)
+            double3 xformOp:translate = (1.7602826097679942, 1.6574736642667216, 0.03686699614579454)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @bicycle.usd@
+            )
+            {
+                float xformOp:rotateX = 98
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX"]
+            }
+        }
+
+        def Xform "Between_04_fire_extinguisher" (
+            prepend apiSchemas = ["SemanticsAPI:Semantics"]
+        )
+        {
+            string semantic:Semantics:params:semanticData = "fire_extinguisher"
+            string semantic:Semantics:params:semanticType = "class"
+            float3 xformOp:scale = (0.7584368, 0.7584368, 0.7584368)
+            double3 xformOp:translate = (5.043170646515921, 2.045871143423531, 3.0174930734888844e-8)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+            def Xform "Model" (
+                prepend references = @../../../assets/props/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.usdc@
+            )
+            {
+            }
+        }
+    }
+}
