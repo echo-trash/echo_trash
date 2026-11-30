@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Tuple
+from typing import Optional, Tuple
 
 
 @dataclass
@@ -178,7 +178,7 @@ class ExecutorConfig:
     commit_distance_m: float = 0.30  # TODO(param): 카메라 최소거리 근접 COMMIT 시점
     verify_lift_m: float = 0.08  # TODO(param): VERIFY 소량 리프트 높이
     final_lift_m: float = 0.28  # TODO(param): 최종 리프트 높이
-    max_retries: int = 3  # TODO(param)
+    max_retries: Optional[int] = None  # TODO(param): None=잡힐 때까지 계속 추적·재시도 (데모 시 필요하면 정수 상한 지정)
     blacklist_ttl_s: float = 20.0  # TODO(param): 실패 후보 블랙리스트 유지 시간
     blacklist_pos_radius_m: float = 0.06  # TODO(param)
     blacklist_theta_rad: float = 0.35  # TODO(param)

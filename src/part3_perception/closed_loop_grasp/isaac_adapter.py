@@ -262,6 +262,8 @@ builtins._clg = CLG
 
 import omni.physx
 def _on_step(dt):
+    if not omni.timeline.get_timeline_interface().is_playing():
+        return
     CLG["sim_t"] += float(dt)
     if not CLG["ready"]:
         try:
@@ -316,6 +318,29 @@ def _on_step(dt):
             pass
 
 builtins._clg_phys_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(_on_step)
+
+# Timeline STOP 시 PhysX 뷰 핸들을 즉시 해제해 Isaac Sim 크래시(세그폴트) 원천 차단
+_prev_tl_sub = getattr(builtins, "_clg_tl_sub", None)
+if _prev_tl_sub is not None:
+    try:
+        _prev_tl_sub.unsubscribe()
+    except Exception:
+        pass
+
+def _on_timeline_event(e):
+    if e.type == int(omni.timeline.TimelineEventType.STOP):
+        CLG["ready"] = False
+        CLG["v"] = None
+        CLG["contact_views"] = None
+        sub = getattr(builtins, "_clg_phys_sub", None)
+        if sub is not None:
+            try:
+                sub.unsubscribe()
+            except Exception:
+                pass
+            builtins._clg_phys_sub = None
+
+builtins._clg_tl_sub = tl.get_timeline_event_stream().create_subscription_to_pop(_on_timeline_event)
 print(json.dumps({"attached": True, "chain_meta": chain_meta}))
 """
 

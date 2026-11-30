@@ -227,7 +227,7 @@ class ClosedLoopGraspExecutor:
         self.stage = ExecStage.DETECT
         self._q_watch = self.arm.get_joint_positions().copy()
 
-        while retries <= ecfg.max_retries:
+        while (ecfg.max_retries is None) or (retries <= ecfg.max_retries):
             now_s = float(self._last_wm.timestamp_s) if self._last_wm is not None else 0.0
 
             # 1) DETECT / OBSERVE
