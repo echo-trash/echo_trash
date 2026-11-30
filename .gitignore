@@ -34,3 +34,6 @@ rosbag2_*/
 
 # External downloaded gripper assets (fetched via scripts/fetch_gripper_assets.sh)
 assets/robot/external/
+
+# 부분 점군 회귀 테스트 캡처 데이터 (용량 큼, 베이스라인은 src/part3_perception/regression/baselines/ 에 커밋)
+captures/regression/
