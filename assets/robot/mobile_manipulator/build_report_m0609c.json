@@ -7,33 +7,45 @@
   },
   "steer_fold": true,
   "stand": {
-    "mass_kg": 7.737,
+    "mass_kg": 35.972,
     "com_in_mount": [
       0.0,
       0.0,
-      0.3146
+      0.1898
     ],
     "diag_inertia": [
-      0.13612,
-      0.13612,
-      0.19267
+      0.71134,
+      1.11187,
+      1.44364
     ],
-    "height": 0.35,
+    "height": 0.12,
     "plate": [
-      0.35,
-      0.35,
-      0.02
+      0.66,
+      0.46,
+      0.015
     ],
     "pillar": [
       0.03,
       0.03,
-      0.32999999999999996
+      0.105
     ],
+    "pillar_span": [
+      0.35,
+      0.35
+    ],
+    "controller_box": {
+      "size": [
+        0.49,
+        0.39,
+        0.15
+      ],
+      "mass_kg": 13.0
+    },
     "center_xy_in_base": [
       -0.015,
       0.0
     ],
-    "top_z_in_base": 0.6799999999999999
+    "top_z_in_base": 0.6200000000000001
   },
   "arm_original_scale": null,
   "inline_gripper": true,
@@ -53,10 +65,31 @@
   "arm_extra_articulation_roots_removed": [
     "Tool_2FGP20"
   ],
-  "m0609_base_cylinder_collider": {
-    "radius": 0.092,
-    "height": 0.052,
-    "center_z": 0.026
+  "arm_joint_max_torque_nm": {
+    "joint_1": [
+      9600.0,
+      160.0
+    ],
+    "joint_2": [
+      9600.0,
+      160.0
+    ],
+    "joint_3": [
+      5400.0,
+      90.0
+    ],
+    "joint_4": [
+      2700.0,
+      45.0
+    ],
+    "joint_5": [
+      2700.0,
+      45.0
+    ],
+    "joint_6": [
+      2700.0,
+      45.0
+    ]
   },
   "lidar_prim": "/mobile_manipulator/base_link/lidar_link/rplidar_s2e/RPLidar_S2E",
   "lidar_asset": null,
@@ -72,13 +105,93 @@
     ],
     "pitch_deg": 30.0
   },
-  "joint_max_force_overrides": {
-    "joint_1": 180.0,
-    "joint_2": 180.0,
-    "joint_3": 130.0,
-    "joint_4": 60.0,
-    "joint_5": 60.0,
-    "joint_6": 60.0
+  "collider_crop": {
+    "Model/base_link": {
+      "points_total": 26676,
+      "points_kept": 24978,
+      "extent_before": [
+        [
+          -0.115,
+          -0.34,
+          -0.045
+        ],
+        [
+          0.091,
+          0.091,
+          0.052
+        ]
+      ],
+      "extent_after": [
+        [
+          -0.091,
+          -0.091,
+          0.0
+        ],
+        [
+          0.091,
+          0.091,
+          0.052
+        ]
+      ],
+      "pieces": [
+        {
+          "z": [
+            -0.06,
+            0.0185
+          ],
+          "xy_half": [
+            0.091,
+            0.091
+          ],
+          "z_range": [
+            0.0,
+            0.0185
+          ]
+        },
+        {
+          "z": [
+            0.018,
+            0.026
+          ],
+          "xy_half": [
+            0.082,
+            0.085
+          ],
+          "z_range": [
+            0.018,
+            0.0259
+          ]
+        },
+        {
+          "z": [
+            0.025,
+            0.036
+          ],
+          "xy_half": [
+            0.074,
+            0.085
+          ],
+          "z_range": [
+            0.025,
+            0.036
+          ]
+        },
+        {
+          "z": [
+            0.035,
+            0.07
+          ],
+          "xy_half": [
+            0.066,
+            0.085
+          ],
+          "z_range": [
+            0.035,
+            0.052
+          ]
+        }
+      ]
+    }
   },
   "self_collision_bodies": 16,
   "self_collision_filtered_pairs": [
@@ -111,10 +224,6 @@
       "/m0609_2fgp20/Model/link_1"
     ],
     [
-      "/m0609_2fgp20/Model/base_link",
-      "/m0609_2fgp20/Model/link_2"
-    ],
-    [
       "/m0609_2fgp20/Model/link_1",
       "/m0609_2fgp20/Model/link_2"
     ],
@@ -129,10 +238,6 @@
     [
       "/m0609_2fgp20/Model/link_4",
       "/m0609_2fgp20/Model/link_5"
-    ],
-    [
-      "/m0609_2fgp20/Model/link_4",
-      "/m0609_2fgp20/Model/link_6"
     ],
     [
       "/m0609_2fgp20/Model/link_5",
@@ -163,42 +268,42 @@
       "upper_deg": 360.0,
       "stiffness": 266.66668701171875,
       "damping": 26.66670036315918,
-      "max_force": 180.0
+      "max_force": 160.0
     },
     "joint_2": {
       "lower_deg": -360.0,
       "upper_deg": 360.0,
       "stiffness": 266.66668701171875,
       "damping": 26.66670036315918,
-      "max_force": 180.0
+      "max_force": 160.0
     },
     "joint_3": {
       "lower_deg": -150.0,
       "upper_deg": 150.0,
       "stiffness": 150.0,
       "damping": 15.0,
-      "max_force": 130.0
+      "max_force": 90.0
     },
     "joint_4": {
       "lower_deg": -360.0,
       "upper_deg": 360.0,
       "stiffness": 75.0,
       "damping": 7.5,
-      "max_force": 60.0
+      "max_force": 45.0
     },
     "joint_5": {
       "lower_deg": -360.0,
       "upper_deg": 360.0,
       "stiffness": 75.0,
       "damping": 7.5,
-      "max_force": 60.0
+      "max_force": 45.0
     },
     "joint_6": {
       "lower_deg": -360.0,
       "upper_deg": 360.0,
       "stiffness": 75.0,
       "damping": 7.5,
-      "max_force": 60.0
+      "max_force": 45.0
     },
     "FingerNegativeSlide": {
       "lower_deg": 0.0,
@@ -219,17 +324,17 @@
     "base_collision~stand": {
       "overlap": false,
       "intersection_extent": [
-        0.35,
+        0.5,
         0.35,
         0.0
       ]
     },
     "stand~arm_base_link": {
-      "overlap": false,
+      "overlap": true,
       "intersection_extent": [
-        0.184,
-        0.184,
-        0.0
+        0.2064,
+        0.3212,
+        0.0452
       ]
     },
     "lidar_housing~base_collision": {
@@ -271,6 +376,14 @@
         -0.107,
         0.035
       ]
+    },
+    "lidar_housing~stand": {
+      "overlap": true,
+      "intersection_extent": [
+        0.076,
+        0.076,
+        0.035
+      ]
     }
   },
   "aabb": {
@@ -288,26 +401,26 @@
     ],
     "stand": [
       [
-        -0.19,
-        -0.175,
+        -0.345,
+        -0.23,
         0.33
       ],
       [
-        0.16,
-        0.175,
-        0.68
+        0.315,
+        0.23,
+        0.62
       ]
     ],
     "arm_base_link": [
       [
-        -0.107,
-        -0.092,
-        0.68
+        -0.1302,
+        -0.3397,
+        0.5748
       ],
       [
-        0.077,
-        0.092,
-        0.732
+        0.0762,
+        0.0912,
+        0.672
       ]
     ],
     "pillar_0": [
@@ -319,7 +432,7 @@
       [
         0.16,
         0.175,
-        0.66
+        0.435
       ]
     ],
     "pillar_1": [
@@ -331,7 +444,7 @@
       [
         0.16,
         -0.145,
-        0.66
+        0.435
       ]
     ],
     "pillar_2": [
@@ -343,7 +456,7 @@
       [
         -0.16,
         0.175,
-        0.66
+        0.435
       ]
     ],
     "pillar_3": [
@@ -355,7 +468,7 @@
       [
         -0.16,
         -0.145,
-        0.66
+        0.435
       ]
     ],
     "lidar_housing": [
@@ -374,17 +487,17 @@
   "arm_base_link_world": [
     -0.015,
     0.0,
-    0.68
+    0.62
   ],
-  "total_mass_kg": 95.64,
+  "total_mass_kg": 123.87,
   "total_com_xyz": [
-    -0.0178,
-    0.0216,
-    0.6384
+    -0.0171,
+    0.0167,
+    0.5881
   ],
-  "com_support_margin_m": 0.1634,
-  "static_tip_accel_lateral_mps2": 2.51,
-  "static_tip_accel_long_mps2": 3.61,
+  "com_support_margin_m": 0.1683,
+  "static_tip_accel_lateral_mps2": 2.81,
+  "static_tip_accel_long_mps2": 3.93,
   "bodies": [
     [
       "/base_link",
@@ -424,7 +537,7 @@
     ],
     [
       "/arm_mount_link",
-      7.737
+      35.972
     ],
     [
       "/m0609_2fgp20/Model/base_link",

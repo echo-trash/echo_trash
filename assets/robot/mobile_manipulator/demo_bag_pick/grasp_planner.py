@@ -2,8 +2,16 @@
 # - 모든 기하 연산은 단일 기준 좌표계인 AMR `base_link` 프레임(단위: m, rad)에서 수행함
 # - USD 원점(pivot)에 의존하지 않고 오직 `TargetGeometryProvider`가 건네준 3D 표면 점군(Nx3)만 입력으로 받음
 
+import sys
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 import numpy as np
+
+# 받침대·컨트롤러 박스 치수는 mm_config(로봇 빌드와 같은 값)에서 읽음 → 받침대를 바꿔도 플래너가 자동으로 따라감 (11-30, jhk)
+_MM_DIR = str(Path(__file__).resolve().parents[1])
+if _MM_DIR not in sys.path:
+    sys.path.insert(0, _MM_DIR)
+import mm_config as _C  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -24,8 +32,29 @@ FINGER_OBB_MAX = np.array([+0.355, +0.235, +0.075], dtype=float)
 # AMR 차체 + 상부 스탠드 패딩 박스 (base_link 기준, 안전 마진 2.5~3cm 반영)
 CHASSIS_AABB_MIN = np.array([-0.430, -0.300, -0.050], dtype=float)
 CHASSIS_AABB_MAX = np.array([+0.415, +0.300, +0.375], dtype=float)
-STAND_AABB_MIN = np.array([-0.235, -0.215, +0.270], dtype=float)
-STAND_AABB_MAX = np.array([+0.210, +0.215, +0.670], dtype=float)
+# 받침대 = (아래) 기둥 + 상판 0.66 x 0.46  /  (위) CS-01 컨트롤러 박스 0.49 x 0.39 + 팔 장착판 → 폭이 달라 박스 2개로 근사
+#  main 의 고정값(0.68 m 받침대: x -0.235~0.21, y ±0.215, z 0.27~0.67)과 같은 규칙: 옆 여유 STAND_PAD_M, 아래는 데크 -6 cm, 위는 팔 바닥 -1 cm
+STAND_PAD_M = 0.03
+
+
+def _stand_boxes() -> List[Tuple[np.ndarray, np.ndarray]]:
+    S = _C.STAND
+    cx, cy = S.center_xy
+    deck = _C.DECK_TOP_Z
+    plate_top = deck + S.height
+    boxes = []
+    hx, hy = S.plate_size_xy[0] / 2 + STAND_PAD_M, S.plate_size_xy[1] / 2 + STAND_PAD_M
+    boxes.append((np.array([cx - hx, cy - hy, deck - 0.06]), np.array([cx + hx, cy + hy, plate_top + 0.01])))
+    if S.has_controller_box:
+        bx, by, _ = S.controller_box_size
+        hx, hy = max(bx, S.arm_plate_size_xy[0]) / 2 + STAND_PAD_M, max(by, S.arm_plate_size_xy[1]) / 2 + STAND_PAD_M
+        boxes.append((np.array([cx - hx, cy - hy, plate_top]), np.array([cx + hx, cy + hy, S.top_z - 0.01])))
+    return boxes
+
+
+STAND_BOXES = _stand_boxes()
+STAND_AABB_MIN = np.min([b[0] for b in STAND_BOXES], axis=0)   # 전체 외곽 (참고용)
+STAND_AABB_MAX = np.max([b[1] for b in STAND_BOXES], axis=0)
 
 FLOOR_CLEARANCE_PRE_M = 0.020        # 대기 포즈(T_pre)에서 공구 최저점 바닥 여유 (m)
 FLOOR_CLEARANCE_GRASP_M = 0.005      # 파지 포즈(T_grasp)에서 손가락 끝 바닥 여유 (누운 봉투 허용, m)
@@ -69,8 +98,7 @@ def _box_surface_samples(bmin: np.ndarray, bmax: np.ndarray, n: int = 4) -> np.n
 
 _OBSTACLE_SURF_PTS = np.vstack([
     _box_surface_samples(CHASSIS_AABB_MIN, CHASSIS_AABB_MAX, 5),
-    _box_surface_samples(STAND_AABB_MIN, STAND_AABB_MAX, 4),
-])
+] + [_box_surface_samples(lo, hi, 4) for lo, hi in STAND_BOXES])
 
 
 def _aabb_signed_clearance(pts: np.ndarray, bmin: np.ndarray, bmax: np.ndarray) -> np.ndarray:
@@ -95,10 +123,15 @@ def _aabb_signed_clearance(pts: np.ndarray, bmin: np.ndarray, bmax: np.ndarray) 
     return outside_dist
 
 
+def _stand_clearance(pts_base: np.ndarray) -> np.ndarray:
+    """각 점에서 받침대 박스들(기둥+상판 / 컨트롤러 박스) 중 가장 가까운 것까지의 부호 있는 거리."""
+    return np.min([_aabb_signed_clearance(pts_base, lo, hi) for lo, hi in STAND_BOXES], axis=0)
+
+
 def body_clearance_of_points(pts_base: np.ndarray) -> float:
     """점군(base_link 기준)과 차체·스탠드 사이의 최소 이격 거리(m) 반환."""
     c1 = _aabb_signed_clearance(pts_base, CHASSIS_AABB_MIN, CHASSIS_AABB_MAX)
-    c2 = _aabb_signed_clearance(pts_base, STAND_AABB_MIN, STAND_AABB_MAX)
+    c2 = _stand_clearance(pts_base)
     return float(np.min(np.minimum(c1, c2)))
 
 
@@ -406,7 +439,7 @@ def _arm_links_clearance_in_base(Ts_arm_in_base: List[np.ndarray]) -> float:
     # link_2/3 하단은 스탠드 상판과 연결되어 있으므로 차체 범퍼 박스와의 이격 + link_4 이후 스탠드 이격 검사
     c_chassis = _aabb_signed_clearance(pts_arr, CHASSIS_AABB_MIN, CHASSIS_AABB_MAX)
     pts_distal = pts_arr[4:]   # link_3 끝단 ~ Housing
-    c_stand = _aabb_signed_clearance(pts_distal, STAND_AABB_MIN, STAND_AABB_MAX)
+    c_stand = _stand_clearance(pts_distal)
     return float(min(np.min(c_chassis), np.min(c_stand)))
 
 
@@ -557,6 +590,101 @@ def select_best_grasp_with_ik(
             }
 
     return best_sol
+
+
+# ---------------------------------------------------------------------------
+# 재배치(REPOSITION_AMR) 정차 위치 탐색 (11-30, jhk)
+#  거리만 보는 compute_amr_backoff_pose 는 '봉투는 적정 거리인데 잡는 자세가 나빠 미끄러지는' 경우 답이 없음
+#  → 봉투 둘레 후보 정차 위치마다 같은 플래너(후보 생성 → Pre-IK 필터 → 전신 IK)를 미리 돌려 점수가 가장 좋은 곳을 고름
+#  출력은 PickTrash.srv 응답 확장안(need_reposition / suggested_base_pose / reposition_reason)과 같은 내용
+# ---------------------------------------------------------------------------
+BASE_SEARCH_DIST_M = (0.70, 0.765, 0.83)          # 봉투 중심 ~ AMR base_link 중심 수평 거리 후보 (m)
+BASE_SEARCH_BEARING_DEG = (0.0, -20.0, 20.0, -40.0, 40.0)   # 봉투 기준 현재 방향에서 돌아간 각 (deg)
+BASE_SEARCH_MIN_MOVE_M = 0.05                     # 이보다 덜 움직이는 후보는 '제자리'로 보고 제외 (같은 자세 반복 방지)
+BASE_SEARCH_MIN_TURN_DEG = 8.0
+BASE_SEARCH_TRAVEL_PEN = 0.30                     # 이동 거리 1 m 당 점수 감점
+BASE_SEARCH_FRONTAL_BONUS = 0.004                 # 정면 접근(yaw_off 0°)일수록 가점 (deg 당, 비스듬히 쥐면 미끄러짐)
+BASE_SEARCH_VISITED_M = 0.08                      # 이미 서 봤던 자리(위치 8 cm·방향 10° 안)는 다시 고르지 않음
+BASE_SEARCH_VISITED_DEG = 10.0
+
+
+def search_reposition_base_pose(
+    points_in_base_fn: Callable[[np.ndarray], np.ndarray],
+    T_world_base: np.ndarray,
+    bag_world_xy: np.ndarray,
+    T_base_arm: np.ndarray,
+    fk_fn: Callable,
+    ik_fn: Callable,
+    q_current: np.ndarray,
+    reason: str,
+    keepout_xy: Optional[List[Tuple[np.ndarray, float]]] = None,
+    extra_check_fn: Optional[Callable[[np.ndarray], bool]] = None,
+    visited_poses: Optional[List[Tuple[float, float, float]]] = None,
+    prefer_closer: bool = False,
+) -> Dict:
+    """봉투 둘레 후보 정차 위치에서 파지 가능성을 미리 계산해 가장 좋은 AMR 위치(월드 x, y, yaw) 반환.
+
+    points_in_base_fn(T_world_base_hyp) -> 그 가상 위치 기준 봉투 점군 (base_link 좌표)
+    keepout_xy: [(월드 xy, 최소 중심 거리 m)] — Tray AMR 등과 부딪히는 위치 제외
+    extra_check_fn(T_world_base_hyp) -> bool — 트레이 투입 자세 도달 등 추가 조건
+    visited_poses: [(x, y, yaw_deg)] 이미 서 봤던 자리 → 제외
+    prefer_closer: 차체 기울기 초과처럼 '너무 멀리 뻗음'이 원인이면 지금보다 가까운 거리만 먼저 봄 (없으면 전체)
+    """
+    cur_xy = T_world_base[:2, 3].copy()
+    cur_yaw = float(np.arctan2(T_world_base[1, 0], T_world_base[0, 0]))
+    v0 = cur_xy - bag_world_xy
+    bearing0 = float(np.arctan2(v0[1], v0[0]))
+    best, tried = None, []
+    cur_d = float(np.linalg.norm(v0))
+    dists = [d for d in BASE_SEARCH_DIST_M if d < cur_d - 0.02] if prefer_closer else []
+    dists = dists or list(BASE_SEARCH_DIST_M)
+    for d in dists:
+        for b_deg in BASE_SEARCH_BEARING_DEG:
+            b = bearing0 + np.radians(b_deg)
+            xy = bag_world_xy + d * np.array([np.cos(b), np.sin(b)])
+            yaw = float(np.arctan2(bag_world_xy[1] - xy[1], bag_world_xy[0] - xy[0]))   # 봉투를 정면(+X)으로 봄
+            move = float(np.linalg.norm(xy - cur_xy))
+            turn = abs(float(np.degrees((yaw - cur_yaw + np.pi) % (2 * np.pi) - np.pi)))
+            rec = {"xy": np.round(xy, 3).tolist(), "yaw_deg": round(float(np.degrees(yaw)), 1), "dist_m": d, "bearing_deg": b_deg}
+            if move < BASE_SEARCH_MIN_MOVE_M and turn < BASE_SEARCH_MIN_TURN_DEG:
+                rec["skip"] = "same_as_current"; tried.append(rec); continue
+            if visited_poses and any(
+                float(np.hypot(xy[0] - vx, xy[1] - vy)) < BASE_SEARCH_VISITED_M
+                and abs((np.degrees(yaw) - vyaw + 180.0) % 360.0 - 180.0) < BASE_SEARCH_VISITED_DEG
+                for vx, vy, vyaw in visited_poses
+            ):
+                rec["skip"] = "visited"; tried.append(rec); continue
+            if keepout_xy and any(float(np.linalg.norm(xy - np.asarray(k[0])[:2])) < k[1] for k in keepout_xy):
+                rec["skip"] = "keepout"; tried.append(rec); continue
+            T_hyp = T_world_base.copy()
+            c, s = np.cos(yaw), np.sin(yaw)
+            T_hyp[:3, :3] = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+            T_hyp[:2, 3] = xy
+            if extra_check_fn is not None and not extra_check_fn(T_hyp):
+                rec["skip"] = "drop_unreachable"; tried.append(rec); continue
+            pts = points_in_base_fn(T_hyp)
+            if len(pts) < 8:
+                rec["skip"] = "no_points"; tried.append(rec); continue
+            cands, info = generate_grasp_candidates(pts)
+            passed, _ = pre_ik_safety_filter(cands)
+            sol = select_best_grasp_with_ik(passed, T_base_arm, fk_fn, ik_fn, q_current, iters=55) if passed else None
+            if sol is None:
+                rec["skip"] = "no_grasp"; tried.append(rec); continue
+            score = sol["score"] - BASE_SEARCH_TRAVEL_PEN * move - BASE_SEARCH_FRONTAL_BONUS * abs(sol["yaw_off_deg"])
+            rec.update(score=round(float(score), 3), pitch_deg=sol["pitch_deg"], yaw_off_deg=sol["yaw_off_deg"],
+                       morphology=info["morphology"], move_m=round(move, 3))
+            tried.append(rec)
+            if best is None or score > best["score"]:
+                best = rec
+    if best is None:
+        return {"need_reposition": False, "reposition_reason": reason, "message": "no_reachable_base_pose", "tried": tried}
+    return {
+        "need_reposition": True,
+        "reposition_reason": reason,
+        "suggested_base_pose": {"frame": "world", "x": best["xy"][0], "y": best["xy"][1], "yaw_deg": best["yaw_deg"]},
+        "expected": {k: best[k] for k in ("score", "pitch_deg", "yaw_off_deg", "morphology", "move_m", "dist_m", "bearing_deg")},
+        "tried": tried,
+    }
 
 
 def compute_amr_backoff_pose(

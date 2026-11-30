@@ -1,0 +1,147 @@
+[
+  {
+    "item": "1. 측정 관절 반력 (빈 바구니 + 측정판)",
+    "status": "PASS",
+    "detail": "수직 반력 41.21 N = 4.201 kg (이론 4.2 kg = 41.20 N). 음수면 forceSign 반대"
+  },
+  {
+    "item": "1. 빈 바구니 0 kg (영점)",
+    "status": "PASS",
+    "detail": "0.000 kg, 변동폭 0.003 kg, 안정 True"
+  },
+  {
+    "item": "1. ROS bin_weight 발행",
+    "status": "PASS",
+    "detail": "79개 수신, 마지막 0.00037560929195024073"
+  },
+  {
+    "item": "1. 빈 상태 bin_full False",
+    "status": "PASS",
+    "detail": "bin_full=False"
+  },
+  {
+    "item": "2. 봉투 1개 = 5 kg",
+    "status": "PASS",
+    "detail": "측정 4.982 kg (오차 -0.018), 변동폭 0.012, 안정 True"
+  },
+  {
+    "item": "2. 봉투 1개 만재 = False",
+    "status": "PASS",
+    "detail": "ROS bin_full=False, 노드 full=False (기준 14.0 kg)"
+  },
+  {
+    "item": "2. 봉투 1개 적재 감지 토픽",
+    "status": "PASS",
+    "detail": "tray_item_added 누적 1회 (기대 1)"
+  },
+  {
+    "item": "2. 봉투 2개 = 10 kg",
+    "status": "PASS",
+    "detail": "측정 9.950 kg (오차 -0.050), 변동폭 0.012, 안정 True"
+  },
+  {
+    "item": "2. 봉투 2개 만재 = False",
+    "status": "PASS",
+    "detail": "ROS bin_full=False, 노드 full=False (기준 14.0 kg)"
+  },
+  {
+    "item": "2. 봉투 2개 적재 감지 토픽",
+    "status": "PASS",
+    "detail": "tray_item_added 누적 2회 (기대 2)"
+  },
+  {
+    "item": "2. 봉투 3개 = 15 kg",
+    "status": "PASS",
+    "detail": "측정 14.931 kg (오차 -0.069), 변동폭 0.016, 안정 True"
+  },
+  {
+    "item": "2. 봉투 3개 만재 = True",
+    "status": "FAIL",
+    "detail": "ROS bin_full=False, 노드 full=True (기준 14.0 kg)"
+  },
+  {
+    "item": "2. 봉투 3개 적재 감지 토픽",
+    "status": "PASS",
+    "detail": "tray_item_added 누적 3회 (기대 3)"
+  },
+  {
+    "item": "2. 봉투 4개 = 20 kg",
+    "status": "PASS",
+    "detail": "측정 19.896 kg (오차 -0.104), 변동폭 0.043, 안정 True"
+  },
+  {
+    "item": "2. 봉투 4개 만재 = True",
+    "status": "FAIL",
+    "detail": "ROS bin_full=False, 노드 full=True (기준 14.0 kg)"
+  },
+  {
+    "item": "2. 봉투 4개 적재 감지 토픽",
+    "status": "PASS",
+    "detail": "tray_item_added 누적 4회 (기대 4)"
+  },
+  {
+    "item": "2. 봉투 4개 모두 바구니 안 (관통/이탈 없음)",
+    "status": "PASS",
+    "detail": "[True, True, True, True]"
+  },
+  {
+    "item": "2. 봉투 윗면이 바구니 높이 이내",
+    "status": "PASS",
+    "detail": "봉투 윗면 최대 0.255 m / 바구니 내부 높이 0.340 m"
+  },
+  {
+    "item": "2. 센서 범위 초과 없음",
+    "status": "PASS",
+    "detail": "전체 하중 24.14 kg / 범위 30.0 kg"
+  },
+  {
+    "item": "3. 적재 주행 (실제 바퀴 구동)",
+    "status": "PASS",
+    "detail": "이동 0.890 m"
+  },
+  {
+    "item": "3. 주행 중 측정 변동 (참고)",
+    "status": "INFO",
+    "detail": "주행 중 19.78 ~ 20.01 kg (가감속 관성 포함)"
+  },
+  {
+    "item": "3. 정지 후 측정 복귀 (20 kg)",
+    "status": "PASS",
+    "detail": "19.912 kg, 안정 True"
+  },
+  {
+    "item": "3. 주행 후 봉투 이탈 없음",
+    "status": "PASS",
+    "detail": "[True, True, True, True]"
+  },
+  {
+    "item": "4. 적재 상태로 재시작 → 영점 유지",
+    "status": "PASS",
+    "detail": "재시작 후 19.898 kg (0 이면 잘못된 자동 영점)"
+  },
+  {
+    "item": "4. 재시작 후 기존 적재를 '새 적재'로 세지 않음",
+    "status": "PASS",
+    "detail": "재시작 후 추가 발행 0회"
+  },
+  {
+    "item": "5. 봉투 제거 후 0 kg 복귀",
+    "status": "PASS",
+    "detail": "-0.000 kg"
+  },
+  {
+    "item": "5. 제거 후 bin_full False",
+    "status": "PASS",
+    "detail": "ROS False, 노드 False"
+  },
+  {
+    "item": "6. 봉투 하차 후 주행 가능",
+    "status": "PASS",
+    "detail": "이동 0.907 m"
+  },
+  {
+    "item": "6. 정지 후 바퀴 브레이크 걸림",
+    "status": "PASS",
+    "detail": "brakeEngaged=True (False 면 브레이크 노드가 동작 안 함, WORKLOG 5번)"
+  }
+]

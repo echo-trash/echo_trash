@@ -45,8 +45,14 @@ _axf = UsdGeom.Xformable(st.GetPrimAtPath("/World/arm_amr")); _axf.ClearXformOpO
 _axf.AddTranslateOp().Set(Gf.Vec3d(DEMO_ARM_POSE[0], DEMO_ARM_POSE[1], 0.0)); _axf.AddRotateZOp().Set(DEMO_ARM_POSE[2])
 car = UsdGeom.Xformable(st.GetPrimAtPath("/World/arm_amr")).ComputeLocalToWorldTransform(0)
 cp = np.array(car.ExtractTranslation()); fwd = np.array(car.TransformDir(Gf.Vec3d(1, 0, 0))); left = np.array(car.TransformDir(Gf.Vec3d(0, 1, 0)))
-# Tray: Arm 오른쪽 0.75 m, 같은 방향
-tpos = cp - left * 0.75
+# Tray 배치: builtins._tray_layout = "inline"(기본, 11-30) | "side"
+#   inline = Arm 바로 뒤 일렬 (중심 간격 TRAY_BEHIND_M, 차체 길이 0.752 m → 틈 약 10 cm) → 재배치 후보가 좌우 모두 살아남
+#   side   = Arm 오른쪽 0.75 m (예전) → Tray 쪽은 충돌 금지, 반대쪽은 바구니가 멀어 재배치 후보가 정면 한 줄만 남았음
+TRAY_LAYOUT = getattr(builtins, "_tray_layout", None) or "inline"
+TRAY_BEHIND_M = 0.85
+TRAY_SIDE_M = 0.75
+INLINE_DROP_FWD_M = 0.15     # 일렬일 때 바구니 중심에서 Arm 쪽으로 당겨 넣는 거리 (바구니 길이 0.70, 봉투 폭 0.27 → 최대 0.215)
+tpos = cp - fwd * TRAY_BEHIND_M if TRAY_LAYOUT == "inline" else cp - left * TRAY_SIDE_M
 txf = UsdGeom.Xformable(st.GetPrimAtPath("/World/tray_amr")); txf.ClearXformOpOrder()
 txf.AddTranslateOp().Set(Gf.Vec3d(float(tpos[0]), float(tpos[1]), 0.0)); txf.AddRotateZOp().Set(float(np.degrees(np.arctan2(fwd[1], fwd[0]))))
 basket_c = tpos + fwd * (-0.015)          # tray_config.STAND.center_xy
@@ -64,10 +70,12 @@ for name, size, mass, (df, dl), drop_off in BAGS:
     bc.Clear(); r = bc.ComputeWorldBound(b).ComputeAlignedRange(); c = (np.array(r.GetMin()) + np.array(r.GetMax())) / 2
     t_op.Set(Gf.Vec3d(target[0] - c[0], target[1] - c[1], 0.01 - r.GetMin()[2]))
     bc.Clear(); r = bc.ComputeWorldBound(b).ComputeAlignedRange(); sz = np.array(r.GetMax()) - np.array(r.GetMin())
-    d = basket_c + fwd * drop_off
+    d = basket_c + fwd * (INLINE_DROP_FWD_M if TRAY_LAYOUT == "inline" else drop_off)
     out.append({"name": name, "path": str(b.GetPath()), "center": np.array([target[0], target[1], 0.01 + sz[2] / 2]),
                 "drop": np.array([d[0], d[1], RIM_Z + 0.05 + sz[2] / 2])})     # 봉투 바닥이 테두리 위 5 cm
     print(name, "size", np.round(sz, 3).tolist(), "mass", mass, "center", np.round(out[-1]["center"], 3).tolist(), "drop", np.round(out[-1]["drop"], 3).tolist())
 builtins._bags = out
-builtins._tray_dir = -left / np.linalg.norm(left)
+builtins._tray_dir = (-fwd / np.linalg.norm(fwd)) if TRAY_LAYOUT == "inline" else (-left / np.linalg.norm(left))
+builtins._tray_xy = np.array(tpos[:2], dtype=float)     # 재배치 후보 충돌 금지 구역 기준 (Tray 차체 중심)
+print("tray layout:", TRAY_LAYOUT)
 print("tray at", np.round(tpos, 3).tolist())

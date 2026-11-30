@@ -48,18 +48,46 @@ class StandSpec:
     center_xy: Tuple[float, float] = (round((DECK_FLAT_X[0] + DECK_FLAT_X[1]) / 2, 4), 0.0)
     plate_density: float = 2700.0          # 알루미늄 판 (kg/m^3)
     pillar_linear_mass: float = 0.85       # 30x30 알루미늄 프로파일 (kg/m)
+    pillar_span_xy: Tuple[float, float] = (0.0, 0.0)    # 기둥 바깥 모서리 간격. 0 이면 상판 크기 (상판이 기둥 밖으로 나온 캔틸레버 구조용)
+    # 받침대 상판 위 컨트롤러 박스 (11-28): 크기(x, y, z m)·질량이 있으면 박스 + 그 위 팔 장착판 + 팔
+    controller_box_size: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    controller_box_mass: float = 0.0
+    arm_plate_size_xy: Tuple[float, float] = (0.0, 0.0)  # 박스 위 팔 장착판
+    arm_plate_thickness: float = 0.0
+
+    @property
+    def has_controller_box(self) -> bool:
+        return self.controller_box_mass > 0.0
 
     @property
     def pillar_height(self) -> float:
         return self.height - self.plate_thickness
 
     @property
+    def pillar_span(self) -> Tuple[float, float]:
+        return self.pillar_span_xy if self.pillar_span_xy[0] > 0 else self.plate_size_xy
+
+    @property
+    def arm_top_h(self) -> float:
+        """데크 윗면 → 팔 바닥이 닿는 면 높이 (박스 있으면 받침대 + 박스 + 장착판)"""
+        if self.has_controller_box:
+            return self.height + self.controller_box_size[2] + self.arm_plate_thickness
+        return self.height
+
+    @property
     def top_z(self) -> float:
-        """base_link 기준 상판 윗면 z (= 로봇팔 base_link 원점 높이)"""
-        return DECK_TOP_Z + self.height
+        """base_link 기준 팔 바닥이 닿는 면 z (= 로봇팔 base_link 원점 높이)"""
+        return DECK_TOP_Z + self.arm_top_h
 
 
-STAND = StandSpec()
+# 받침대 = Tray AMR 받침대와 같은 구조 (11-28 사용자 결정): 높이 0.12 m, 기둥 간격 0.35 x 0.35 (그 아래 가운데 라이다), 상판 0.66 x 0.46 캔틸레버
+#  11-30 사용자 결정 (jhk): 두산 CS-01 컨트롤러 박스(490 x 390 x 252 mm, 13 kg)를 받침대 상판 위에 다시 올리고 그 위 장착판 + 팔 (WORKLOG 27번 구조)
+#  → 받침대 0.22 → 0.12 m 로 되돌림. 팔 바닥 z = 0.33 + 0.12 + 0.252 + 0.02 = 0.722 m (main 0.68 m 와 4.2 cm 차이)
+#  (11-28 에는 박스 빼고 받침대 0.22 m, 팔 바닥 0.55 m 였음 → junhyuk 데모 버전)
+#  11-30 사용자 결정: 박스 높이만 0.252 → 0.15 m (무게 13 kg 그대로) → 팔 바닥 z = 0.33 + 0.12 + 0.15 + 0.02 = 0.62 m
+STAND = StandSpec(height=0.12, plate_size_xy=(0.66, 0.46), plate_thickness=0.015, pillar_span_xy=(0.35, 0.35),
+                  controller_box_size=(0.49, 0.39, 0.15), controller_box_mass=13.0,
+                  arm_plate_size_xy=(0.49, 0.39), arm_plate_thickness=0.02)
 
 # ---------------------------------------------------------------------------
 # 3. 로봇팔 사양 (교체 시 이 블록만 새로 작성)
@@ -87,8 +115,12 @@ class ArmSpec:
     wrist_camera_parent: str = ""     # 손목 RGB-D(D455) 를 붙일 링크 (팔 prim 기준). 빈 값 = 팔 USD 에 이미 포함
     wrist_camera_pose: tuple = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))   # 부모 링크 기준 (xyz m, rpy deg)
     extra_articulation_roots: List[str] = field(default_factory=list)  # 팔 USD 안의 별도 ArticulationRoot (팔 prim 기준) → 빌드에서 제거해 차체 하나로 묶음
+    joint_max_torque_nm: List[float] = field(default_factory=list)
+    # 충돌체 자르기: {강체 상대경로: ((x,y,z 최소), (x,y,z 최대))} 강체 좌표. 범위 안 점만 볼록 껍데기 충돌체로, 원본 충돌은 끔 (시각은 그대로)
+    collider_crop: Dict[str, Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = field(default_factory=dict)
+    # 잘라낸 충돌체를 높이(z, 강체 좌표) 구간별 볼록 껍데기 여러 개로 나눔 → 판 + 원통처럼 오목한 모양을 실제대로 (껍데기 하나면 빈 공간이 비탈면으로 막힘)
+    collider_slices_z: Dict[str, List[Tuple[float, float]]] = field(default_factory=dict)   # 관절별 최대 토크 (N·m, arm_joints 순서). 비우면 원본 USD 값 유지
     mount_z_offset: float = 0.0       # 팔 base_link 원점 ~ 팔 바닥면 높이 (m). 원점보다 바닥이 아래인 USD 는 그만큼 올려 상판에 얹음
-    joint_max_force: Dict[str, float] = field(default_factory=dict)  # 관절별 현실 토크 제한 (N·m). 비어 있으면 원본 USD 값 유지
     inline_gripper: bool = False      # True면 WristMount를 tool0 축과 일자(I자) 정면 체결로 정렬
 
 
@@ -185,9 +217,20 @@ ARM_M0609C = ArmSpec(
     gripper_closed=[0.13, -0.13],     # m, 슬라이드 한계 (실제 파지는 접촉력 제어로 이보다 덜 닫힘)
     use_mimic_joints=False,
     extra_articulation_roots=["Tool_2FGP20"],
-    mount_z_offset=0.0,               # 케이블 꼬다리 제거 후 원통 콜라이더(z=0~0.052m) 교체 → 플랜지 바닥을 받침대 상판(0.680m)에 밀착
-    joint_max_force={"joint_1": 180.0, "joint_2": 180.0, "joint_3": 130.0, "joint_4": 60.0, "joint_5": 60.0, "joint_6": 60.0},
-    inline_gripper=True,              # link_6/tool0 축과 2FGP20 일자(I자) 정면 체결 (실물 기구학 일치)
+    # 두산 매뉴얼 'Allowable Torque' 표 M0609: J1 160, J2 160, J3 90, J4~J6 45 N·m (11-28)
+    #  원본 USD 는 joint_1~2 maxForce 9600 N·m → 충돌해도 모터가 밀고 들어가 link_2 가 팔 바닥을 관통 (WORKLOG 26번)
+    joint_max_torque_nm=[160.0, 160.0, 90.0, 45.0, 45.0, 45.0],
+    # 팔 바닥 메쉬에 뒤로 늘어진 케이블(y −0.10 ~ −0.34 m)이 포함 → 볼록 껍데기가 34 cm 쐐기가 되어 몸통 회전 시 link_2 가 허공에서 걸림 (11-28)
+    #  케이블은 실제로 휘는 물체 → 본체(18 x 18 cm, y ≥ −0.097)만 충돌, 케이블·커넥터는 시각만 (사용자 결정 'B안')
+    collider_crop={"Model/base_link": ((-0.13, -0.097, -0.06), (0.13, 0.13, 0.07))},
+    # M0609 팔 바닥 = 정사각 판(18.2 cm, 모서리 볼트 자리까지 z 0~0.018) + 둥근 목(z 0.013~0.035, 반지름 8.4 → 6.4 cm) + 원통(반지름 6.5 cm, ~0.052)
+    #  껍데기 하나로 싸면 원통 꼭대기 ↔ 판 모서리 사이가 비탈면으로 막혀 몸통 회전 시 link_2 가 걸림 (실물은 안 걸림, 11-28 사용자 승인)
+    collider_slices_z={"Model/base_link": [(-0.06, 0.0185), (0.018, 0.026), (0.025, 0.036), (0.035, 0.07)]},
+    # 0.0452 → 0 (11-28): 원점 아래 4.52 cm 는 본체가 아니라 늘어진 케이블 끝이었음 (본체 바닥 z = 0). 케이블을 충돌에서 뺐으므로
+    #  본체 바닥이 상판에 바로 닿게 0. 전엔 팔이 케이블 끝으로 서서 상판 위 4.5 cm 떠 있었음 (팀원 월드도 +0.04525 로 같은 상태)
+    mount_z_offset=0.0,
+    # 11-30 (jhk): main 과 같이 플랜지 정면 일자 체결 — M0609 tool0 축이 플랜지와 90° 틀어져 있어 그대로 붙이면 그리퍼가 옆으로 누움 (실물은 일자)
+    inline_gripper=True,
     wrist_camera_parent="Tool_2FGP20/Housing",
     wrist_camera_pose=((0.10, 0.0, 0.115), (0.0, 10.0, 0.0)),   # M1013 A안과 같은 Housing 기준 (빌드 후 위치 확인 필요)
     tf_links=["Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
@@ -230,6 +273,11 @@ LIDAR_HOUSING_RADIUS = 0.038
 LIDAR_SCAN_Z = DECK_TOP_Z + 0.040            # 스캔 평면 높이 (base_link 기준)
 # 기둥까지 최대 거리 ≈ 0.247m → 자기 기둥 반사를 LaserScan 에서 빼기 위해 near range 를 그보다 크게
 LIDAR_MIN_RANGE_M = 0.26
+# Arm AMR 라이다: 받침대(Tray 와 같은 구조) 아래 가운데 — 기둥 사이로 360° (11-28 앞 범퍼 이동안은 받침대 유지로 취소)
+#  Tray AMR 은 tray_config 가 LIDAR_SCAN_Z / LIDAR_MIN_RANGE_M 를 직접 참조
+ARM_LIDAR_XY = STAND.center_xy
+ARM_LIDAR_SCAN_Z = LIDAR_SCAN_Z              # 0.37 m (받침대 상판 아래면 0.435 m 보다 아래)
+ARM_LIDAR_MIN_RANGE_M = LIDAR_MIN_RANGE_M    # 기둥 반사 제거 (기둥 간격 0.35 x 0.35 그대로)
 LIDAR_MAX_RANGE_M = 30.0                     # S2E 사양 최대 거리
 LIDAR_SCAN_RATE_HZ = 10.0                    # S2E 회전 주기 (config scanRateBaseHz)
 LIDAR_SCAN_BINS = 3200                       # 1회전 빔 수 = 32000 points/s ÷ 10 Hz (각 분해능 0.1125°)
@@ -306,24 +354,21 @@ STEER_FOLD_ENABLED = True
 #  (Ranger 바퀴 충돌체가 차체 박스와 겹쳐 있어 그냥 켜면 폭주 → 그 쌍은 FilteredPairsAPI 로 제외)
 SELF_COLLISION_ENABLED = True
 SELF_COLLISION_FILTER_GAP = 0.01   # m, 충돌체 AABB 끼리 이 거리 안이면 '원래 붙어 있는 쌍'으로 보고 충돌 제외
-SOLVER_VELOCITY_ITERATIONS = 8     # PhysX Articulation 속도 반복 횟수 (접촉 안정성 보강)
+SOLVER_VELOCITY_ITERATIONS = 8     # PhysX Articulation 속도 반복 횟수 (접촉 안정성 보강, main)
 
-# 전체 차체·마운트·센서 물리 콜라이더 (changro_world 검증 사양 정식 통합)
+# 전체 차체·마운트·센서 물리 콜라이더 (main changro_world 검증 사양)
 CHASSIS_FULL_COLLIDER_ENABLED = True
-CHASSIS_FULL_COLLIDER_CENTER = (-0.019, 0.0, 0.226)
+CHASSIS_FULL_COLLIDER_CENTER = (-0.019, 0.0, 0.226)     # 차체는 main 과 같음
 CHASSIS_FULL_COLLIDER_SIZE = (0.752, 0.502, 0.240)
+# 받침대 기둥 안쪽을 채우는 충돌체: main 은 0.68 m 받침대 고정값(0.35 x 0.35 x 0.33) → 우리 받침대(기둥 간격·높이)에서 계산 (11-30)
+#  상판 아래 기둥 구간만 (상판·컨트롤러 박스·장착판은 각자 충돌체가 있음). mount 프레임 = 데크 윗면 기준
 MOUNT_CORE_COLLIDER_ENABLED = True
-MOUNT_CORE_COLLIDER_CENTER = (0.0, 0.0, 0.175)
-MOUNT_CORE_COLLIDER_SIZE = (0.350, 0.350, 0.330)
+MOUNT_CORE_COLLIDER_CENTER = (0.0, 0.0, round(STAND.pillar_height / 2, 4))
+MOUNT_CORE_COLLIDER_SIZE = (STAND.pillar_span[0], STAND.pillar_span[1], round(STAND.pillar_height, 4))
 SENSOR_HOUSING_COLLISION_ENABLED = True
 COLLIDER_CONTACT_OFFSET = 0.008
 COLLIDER_REST_OFFSET = 0.0
-
-# M0609 base_link 케이블 꼬다리 제외 원통 콜라이더 (실측 몸통: r=0.0912m, z=0.0~0.052m)
-M0609_BASE_CYLINDER_COLLIDER_ENABLED = True
-M0609_BASE_CYLINDER_RADIUS = 0.092
-M0609_BASE_CYLINDER_HEIGHT = 0.052
-M0609_BASE_CYLINDER_CENTER_Z = 0.026
+# 팔 바닥은 main 의 원통 충돌체 대신 ARM_M0609C.collider_crop + collider_slices_z (WORKLOG 28번) 사용
 ARM_JOINT_TOL = 0.0175        # rad (≈1도) 관절 목표 도달 판정
 # 관절공간 보간 최대 속도/가속도 (관절별 지정 가능)
 ARM_MAX_JOINT_SPEED = [0.8, 0.8, 0.8, 0.8, 0.8, 0.8]   # rad/s

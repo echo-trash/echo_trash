@@ -41,11 +41,21 @@ _DEMO_DIR = str(_repo_root() / "assets/robot/mobile_manipulator/demo_bag_pick")
 if _DEMO_DIR not in sys.path:
     sys.path.insert(0, _DEMO_DIR)
 
+def _load_fresh(_name: str):
+    """Isaac(Kit) 은 켜 둔 동안 고친 모듈도 import 시 옛 .pyc 를 씀 (11-30 확인: pop + import 해도 새 함수 없음)
+    → 소스를 직접 컴파일해 새 모듈로 등록 (Play 할 때마다 최신 플래너 반영)."""
+    import types
+    _fp = os.path.join(_DEMO_DIR, _name + ".py")
+    _m = types.ModuleType(_name)
+    _m.__file__ = _fp
+    sys.modules[_name] = _m
+    exec(compile(open(_fp, encoding="utf-8").read(), _fp, "exec"), _m.__dict__)
+    return _m
+
+
 importlib.invalidate_caches()
-for _mod in ("target_geometry", "grasp_planner"):
-    sys.modules.pop(_mod, None)
-import target_geometry as _tg_mod
-import grasp_planner as _gp_mod
+_tg_mod = _load_fresh("target_geometry")
+_gp_mod = _load_fresh("grasp_planner")
 
 # ---------------------------------------------------------------------------
 # 실행 및 제어 상수 (단위: m, rad, s, N)
@@ -77,6 +87,11 @@ REPLAN_INTERVAL_S = 0.45             # 실시간 재계획 최소 주기 (프레
 RESCAN_HOLD_S = 0.50                 # 후진 후 탐색 자세에서 Mock 카메라 재인식 대기 시간 (s)
 FLYBY_RAD = 0.14                     # ready/hover 경유점 연속 통과 여유 각도 (rad)
 VMAX = 0.85                          # 빈손 관절 이동 최대 속도 (rad/s)
+# 재배치 모드 (11-30, jhk): True 면 '못 잡음 / 미끄러짐' 때 제자리 재시도 대신 팔을 접고 AMR 재배치 요청을 결과로 남김
+#  결과(S["result"]) = PickTrash.srv 응답 확장안: success / message / need_reposition / suggested_base_pose / reposition_reason
+#  실제 이동은 코디네이터(Part 2 역할, pick_with_reposition.py)가 /arm_robot/cmd_vel 로 수행한 뒤 이 스크립트를 다시 실행
+REPOSITION_MODE = bool(getattr(builtins, "_reposition_mode", False))
+TRAY_KEEPOUT_M = 0.80                 # Tray 차체 중심에서 이 반경 안 정차 금지 (두 차체 길이 0.752 m + 여유 5 cm)
 
 ARMJ = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 CHAIN = [
@@ -264,6 +279,10 @@ print("FK 대조 (mm):", fk_err)
 fwd = T_world_base[:3, 0] * np.array([1.0, 1.0, 0.0])
 fwd /= np.linalg.norm(fwd)
 side = builtins._tray_dir
+if REPOSITION_MODE:
+    # 차가 옮겨지면 처음 스폰 때의 '오른쪽' 방향이 더는 맞지 않음 → 팔 바닥에서 투입 위치(바구니) 방향으로 다시 계산
+    _to_drop = builtins._bags[0]["drop"][:2] - T_world_arm0[:2, 3]
+    side = np.array([_to_drop[0], _to_drop[1], 0.0]) / max(1e-6, float(np.linalg.norm(_to_drop)))
 R_front = np.column_stack([fwd, np.cross([0, 0, 1], fwd), [0, 0, 1]])
 R_side = np.column_stack([side, np.cross([0, 0, 1], side), [0, 0, 1]])
 yaw_turn = (np.arctan2(side[1], side[0]) - np.arctan2(fwd[1], fwd[0]) + np.pi) % (2 * np.pi) - np.pi
@@ -279,12 +298,13 @@ def goal_world(grip_world, Rg):
 GRID_M1013 = [np.radians([0, a2, a3, 0, a5, 0]) for a2 in (20, 45, 70) for a3 in (60, 90, 120) for a5 in (-60, 0, 60)]
 
 
-def solve_world(g, Rg, seed, local, avoid_singular=False, ref=None, iters=100):
+def solve_world(g, Rg, seed, local, avoid_singular=False, ref=None, iters=100, T_arm=None):
+    T_arm = T_world_arm0 if T_arm is None else T_arm      # 재배치 후보 검사 때는 가상 팔 위치
     best = None
     ref = seed if ref is None else ref
     seeds = [seed] if local else [seed] + GRID_M1013
     for idx, s0 in enumerate(seeds):
-        q, ok, _ = ik(T_world_arm0, goal_world(g, Rg), s0, iters=iters)
+        q, ok, _ = ik(T_arm, goal_world(g, Rg), s0, iters=iters)
         if ok and avoid_singular and abs(np.degrees(q[4])) < 10:
             continue
         if ok and local and np.max(np.abs(np.degrees(q - seed)[1:5])) > 85:
@@ -512,6 +532,59 @@ def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optiona
     return sol, stats, None
 
 
+def _drop_reachable_from(T_hyp: np.ndarray) -> bool:
+    """가상 정차 위치에서 바구니 투입까지 되는지 — 실제 계획(아래 M0609C 분기)과 똑같이 carry→above→drop→retreat 을 풀어 봄.
+    (11-30: 예전엔 above 하나만 느슨하게 봐서, 재배치 후 실제 계획에서 above 실패 → 파지 시작 안 함)"""
+    T_arm_h = T_hyp @ T_base_arm0
+    D_ = builtins._bags[0]["drop"]
+    fwd_h = T_hyp[:3, 0] * np.array([1.0, 1.0, 0.0])
+    fwd_h /= np.linalg.norm(fwd_h)
+    to_d = D_[:2] - T_arm_h[:2, 3]
+    sd_ = np.array([to_d[0], to_d[1], 0.0]) / max(1e-6, float(np.linalg.norm(to_d)))
+    R_fh = np.column_stack([fwd_h, np.cross([0, 0, 1], fwd_h), [0, 0, 1]])
+    R_sd = np.column_stack([sd_, np.cross([0, 0, 1], sd_), [0, 0, 1]])
+    yaw_h = (np.arctan2(sd_[1], sd_[0]) - np.arctan2(fwd_h[1], fwd_h[0]) + np.pi) % (2 * np.pi) - np.pi
+    carry_ref = np.radians([0.0, -16.0, 113.0, 0.0, -7.0, -180.0])
+    carry_pt = T_hyp[:3, 3] + fwd_h * 0.55 + np.array([0.0, 0.0, CARRY_Z])
+    Dg_ = D_ + sd_ * GRASP_DEPTH_DROP + np.array([0.0, 0.0, GRASP_DZ_DROP + DROP_EXTRA])
+    q_c = solve_world(carry_pt, R_fh, carry_ref, True, ref=carry_ref, T_arm=T_arm_h)
+    if q_c is None:
+        return False
+    sd = q_c.copy()
+    sd[0] += yaw_h
+    q_a = solve_world(Dg_ + [0, 0, 0.15], R_sd, sd, True, T_arm=T_arm_h)
+    if q_a is None:
+        return False
+    q_d = solve_world(Dg_, R_sd, q_a, True, T_arm=T_arm_h)
+    if q_d is None:
+        return False
+    return solve_world(Dg_ - sd_ * 0.25 + [0, 0, 0.15], R_sd, q_d, True, T_arm=T_arm_h) is not None
+
+
+def request_reposition(bname: str, q_cur: np.ndarray, reason: str, prefer_closer: bool = False) -> Dict:
+    """현재 위치에서 못 잡을 때: 봉투 둘레 정차 후보를 플래너로 미리 평가해 PickTrash 응답 형태로 반환."""
+    Tw_b = link_T(v.get_link_transforms().reshape(len(lnk), 7), "base_link")
+    bag_xy = bag_views[bname].get_transforms().reshape(-1)[:2].astype(float)
+    # 충돌 금지 구역 = Tray 차체 중심 기준 (spawn_bags 가 builtins._tray_xy 지정, 없으면 투입 지점)
+    tray_xy = np.asarray(getattr(builtins, "_tray_xy", builtins._bags[0]["drop"][:2]), dtype=float)[:2]
+    res = _gp_mod.search_reposition_base_pose(
+        points_in_base_fn=lambda T_h: geom_provider.get_points_in_base_link(bname, T_h, floor_z_in_base=0.0),
+        T_world_base=Tw_b, bag_world_xy=bag_xy, T_base_arm=T_base_arm0, fk_fn=fk, ik_fn=ik,
+        q_current=q_cur, reason=reason, keepout_xy=[(tray_xy, TRAY_KEEPOUT_M)], extra_check_fn=_drop_reachable_from,
+        visited_poses=list(getattr(builtins, "_repos_visited", [])), prefer_closer=prefer_closer,
+    )
+    res["success"] = False
+    res["message"] = res.get("message", f"{reason}: AMR 재배치 필요")
+    ok_n = sum(1 for t in res["tried"] if "score" in t)
+    print(f"[reposition] {reason} -> 후보 {len(res['tried'])}곳 중 파지 가능 {ok_n}곳, 제안={res.get('suggested_base_pose')}, 예상={res.get('expected')}", flush=True)
+    # 탈락 이유 집계 + 후보별 한 줄 (same_as_current/visited/keepout/drop_unreachable/no_points/no_grasp)
+    from collections import Counter as _Ctr
+    print(f"[reposition]  탈락 이유: {dict(_Ctr(t.get('skip', 'ok') for t in res['tried']))}", flush=True)
+    for t in res["tried"]:
+        print(f"[reposition]   d={t['dist_m']:.3f} b={t['bearing_deg']:+.0f}° xy={t['xy']} yaw={t['yaw_deg']} -> {t.get('skip', 'ok ' + str(t.get('score')))}", flush=True)
+    return res
+
+
 # ---------------------------------------------------------------------------
 # 초기 계획 수립 (트레이 적재 경로 포함)
 # ---------------------------------------------------------------------------
@@ -683,6 +756,25 @@ S = {
 }
 builtins._m13_state = S
 
+if REPOSITION_MODE and plan_ok and INITIAL_BACKOFF is not None:
+    # 처음 위치에서 후보가 하나도 없음 → 팔은 그대로(접힌 자세) 두고 재배치 요청만 남기고 끝냄
+    S["result"] = request_reposition(builtins._bags[0]["name"], q_now, "no_grasp_at_current_pose")
+    S["done"] = True
+    plan_ok = False
+
+if not plan_ok and not S.get("done"):
+    # 계획 실패도 '끝'으로 알림 (11-30: 안 알려서 코디네이터가 무한 대기). 재배치 모드면 다른 자리 제안
+    _why = "drop_unreachable" if any(ik_report.get(builtins._bags[0]["name"], {}).get(k) == "실패" for k in ("above", "drop", "retreat")) else "plan_failed"
+    print(f"[pick] 계획 실패 ({_why}): {ik_report}", flush=True)
+    if REPOSITION_MODE:
+        try:
+            S["result"] = request_reposition(builtins._bags[0]["name"], q_now, _why)
+        except Exception as _ex:
+            S["result"] = {"success": False, "need_reposition": False, "message": f"{_why} / 재배치 계산 실패: {_ex}"}
+    else:
+        S["result"] = {"success": False, "need_reposition": False, "message": _why}
+    S["done"] = True
+
 if plan_ok:
     _b0 = builtins._bags[0]["name"]
     _tf0 = bag_views[_b0].get_transforms().reshape(-1).astype(float)
@@ -713,6 +805,48 @@ if plan_ok:
                 if _sk in _map and _map[_sk][0] is not None:
                     SEQ[_idx] = (_sn, _map[_sk][0], _map[_sk][1])
 
+    def _try_reposition(bname: str, qq_all: np.ndarray, reason: str, prefer_closer: bool = False) -> bool:
+        """재배치 모드 공통 실패 처리: 재배치 위치 계산 → 그리퍼 열고 hover(봉투 위)로 뺀 뒤 home 으로 접기 → 결과 남김.
+        True = 처리함 (호출한 곳은 바로 return), False = 재배치 불가 → 기존 제자리 재시도로 진행."""
+        if not REPOSITION_MODE or "result" in S or S.get("repos_err"):
+            return False
+        try:
+            res = request_reposition(bname, qq_all[ai].astype(float), reason, prefer_closer=prefer_closer)
+        except Exception as _ex:
+            import traceback
+            S["repos_err"] = traceback.format_exc()     # 매 스텝 같은 예외 반복 방지
+            print(f"[reposition] 계산 실패 -> 제자리 재시도로 진행: {_ex}", flush=True)
+            return False
+        if not res.get("need_reposition"):
+            # 갈 자리가 0곳 → 횟수 남았어도 바로 포기 (팔 접고 '실패' 결과 → 코디네이터가 관리자 알림)
+            print(f"[reposition] {reason}: 갈 만한 정차 위치 없음 -> 팔 접고 파지 포기", flush=True)
+            res = {"success": False, "need_reposition": False, "reposition_reason": reason,
+                   "message": f"{reason}: 갈 만한 정차 위치 없음 (no_reachable_base_pose)"}
+        else:
+            print(f"[pick] {S['phase']} {reason} -> 팔 접고 AMR 재배치 요청", flush=True)
+        S["result"] = res
+        if FC is not None:
+            FC["active"] = False
+            FC["cmd"] = np.zeros(2)
+            FC["filt"] = np.zeros(2)
+            FC["stable"] = 0
+        S["s_from"] = qq_all[si].copy()
+        S["q_from"] = qq_all[ai].copy()
+        S["q_cmd"] = qq_all[ai].copy()
+        S["drop_cnt"] = 0.0
+        S["stall_t"] = 0.0
+        S["st"] = 0.0
+        S["stowing"] = True                  # hover 도착 → home 으로 바로 (중간 단계·봉투 추적 생략)
+        S["rescan_mode"] = False
+        S["wait_unreachable"] = False
+        for _ri, (_rn, _, _) in enumerate(SEQ):
+            if _rn == f"{bname}:hover":
+                S["i"] = _ri
+                break
+        # 접는 동안은 그리퍼를 열어 둠 (hover 단계 기본 폭 대신)
+        SEQ[S["i"]] = (SEQ[S["i"]][0], SEQ[S["i"]][1], OPEN)
+        return True
+
     def on_step(dt):
         if S["done"]:
             return
@@ -728,7 +862,7 @@ if plan_ok:
         is_track = M0609C and kind in ("ready", "hover", "to_pre")
         is_approach = M0609C and kind == "approach"
 
-        if (is_track or is_approach) and slow_tick:
+        if (is_track or is_approach) and slow_tick and not S.get("stowing"):
             tf_now = bag_views[bname].get_transforms().reshape(-1).astype(float)
             dp, dang = _pose_diff(tf_now, S["ref_bag_tf"])
             if (dp >= REPLAN_POS_THRESH_M or dang >= REPLAN_ROT_THRESH_DEG) and (S["t"] - S["last_replan_t"] >= REPLAN_INTERVAL_S):
@@ -851,6 +985,11 @@ if plan_ok:
             tilt_ = float(np.degrees(np.arccos(np.clip(link_T(T_, "base_link")[2, 2], -1.0, 1.0))))
             S["last_tilt"] = tilt_
             S["max_tilt"] = max(S.get("max_tilt", 0.0), tilt_)
+            if tilt_ > 5.0 and not S.get("stowing"):
+                # 재배치 모드: 너무 멀리 뻗어 차가 기움 → 봉투에 더 가까운 자리 우선으로 재배치 요청
+                if _try_reposition(bname, v.get_dof_positions().reshape(-1), "base_tilt", prefer_closer=True):
+                    S["log"].append({"phase": name, "TILT": round(tilt_, 2), "bags": bag_pos()})
+                    return
             if tilt_ > 5.0:
                 qq_ = v.get_dof_positions().reshape(-1)
                 tg[0, ai] = qq_[ai]
@@ -858,6 +997,8 @@ if plan_ok:
                 S["log"].append({"phase": name, "ABORT": f"차체 기울기 {tilt_:.1f}° > 5°", "bags": bag_pos()})
                 S["done"] = True
                 S["aborted"] = name
+                if "result" in S:
+                    S["result"]["arm_not_stowed"] = True     # 팔을 못 접은 채 멈춤 → 코디네이터가 주행하지 않음
                 return
 
         # 직선 하강 중 조기 접촉 감지 시 즉시 close 전환
@@ -879,6 +1020,8 @@ if plan_ok:
         if FC is not None and FC["active"] and kind in ("lift", "carry", "above") and S["st"] > 0.3:
             if float(np.min(FC["filt"])) < 10.0:
                 S["drop_cnt"] = S.get("drop_cnt", 0.0) + dt
+                if S["drop_cnt"] >= 0.25 and _try_reposition(bname, qq, "grasp_slip"):
+                    return
                 if S["drop_cnt"] >= 0.25 and S["retries"] < 3:
                     print(f"[pick] {name} 파지 유실 감지 -> 재계획 및 hover 복귀", flush=True)
                     FC["active"] = False
@@ -921,6 +1064,19 @@ if plan_ok:
         # 관절 막힘 감지 (Pre-IK 필터를 뚫고 예기치 않게 막힌 경우 안전 복귀)
         if (is_track or is_approach) and (cmd_done or (is_approach and s >= 0.999)) and not track_reached:
             S["stall_t"] = S.get("stall_t", 0.0) + dt
+            if S["stall_t"] >= 1.5 and S.get("stowing"):
+                # 접다가 hover 에서 막힘 → 재계획하지 말고 바로 home 으로 (재배치 요청은 이미 남김)
+                S["stall_t"] = 0.0
+                S["q_from"] = qq[ai].copy()
+                S["q_cmd"] = qq[ai].copy()
+                S["st"] = 0.0
+                for _ri, (_rn, _, _) in enumerate(SEQ):
+                    if _rn == f"{bname}:home":
+                        S["i"] = _ri
+                        break
+                return
+            if S["stall_t"] >= 1.5 and _try_reposition(bname, qq, "joint_stall"):
+                return
             if S["stall_t"] >= 1.5 and S["retries"] < 3:
                 print(f"[pick] {name} 관절 오차 정체({np.degrees(q_err):.1f}°) -> 재계획 및 ready 복귀", flush=True)
                 S["stall_t"] = 0.0
@@ -945,6 +1101,8 @@ if plan_ok:
 
         done_step = early_hit or track_reached or (not (is_track or is_approach) and S["st"] >= Tdur + 0.3)
         if done_step:
+            if FC is not None and kind == "close" and float(np.min(FC["filt"])) < 35.0 and _try_reposition(bname, qq, "grip_force_low"):
+                return
             if FC is not None and kind == "close" and float(np.min(FC["filt"])) < 35.0 and S["retries"] < 3:
                 print(f"[pick] {name} 파지 압력 부족({np.round(FC['filt'], 1).tolist()} N) -> 점군 재스캔 후 to_pre 재시도", flush=True)
                 FC["active"] = False
@@ -995,11 +1153,21 @@ if plan_ok:
                 S["q_from"] = S["q_cmd"].copy()
             S["s_from"] = np.array(sg, dtype=float)
             S["i"] += 1
+            if S.get("stowing") and kind == "hover":
+                for _ri, (_rn, _, _) in enumerate(SEQ):
+                    if _rn == f"{bname}:home":
+                        S["i"] = _ri
+                        break
             S["st"] = 0.0
             S["early_hits"] = 0
             S["app_bag_pos"] = None
             if S["i"] >= len(SEQ):
                 S["done"] = True
+                if "result" not in S:
+                    _kg = tray_kg()
+                    S["result"] = {"success": _kg > 0.5, "need_reposition": False,
+                                   "message": f"트레이 적재 {_kg} kg" if _kg > 0.5 else "트레이 무게 변화 없음"}
+                print(f"[pick] 결과: { {k: v_ for k, v_ in S['result'].items() if k != 'tried'} }", flush=True)
 
     builtins._pick_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(on_step)
     print("pick started", len(SEQ), "steps")

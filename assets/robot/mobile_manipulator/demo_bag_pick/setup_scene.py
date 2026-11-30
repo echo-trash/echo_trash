@@ -25,7 +25,13 @@ for k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub", "_m1013_sub"):
     s = getattr(builtins, k, None)
     if s is not None: s.unsubscribe(); setattr(builtins, k, None)
 for k in ("_depth_rp", "_depth_annot"): setattr(builtins, k, None)
-ctx = omni.usd.get_context(); ctx.open_stage(str(ROOT / "assets/scenes/corridor_env/corridor_env.usd"))
+# 맵 선택: builtins._scene_map (GUI 에서 지정) > 환경변수 ECHO_SCENE > 기본 changro (11-30 변경)
+#   changro  = changro_pjt 의 changro_world 에서 맵만 추출 (복도 + 흰 바닥 + 현관문 3개, 좌표는 corridor_env 와 동일)
+#   corridor = 예전 복도 맵 (문 없음, 기존 Nav2 지도 corridor.pgm 을 만든 맵)
+_SCENES = {"changro": "assets/scenes/changro_map/changro_map.usd", "corridor": "assets/scenes/corridor_env/corridor_env.usd"}
+builtins._scene_map = getattr(builtins, "_scene_map", None) or os.environ.get("ECHO_SCENE", "changro")
+print("scene map:", builtins._scene_map, _SCENES[builtins._scene_map])
+ctx = omni.usd.get_context(); ctx.open_stage(str(ROOT / _SCENES[builtins._scene_map]))
 st = ctx.get_stage(); st.SetEditTarget(Usd.EditTarget(st.GetSessionLayer()))
 PhysxSchema.PhysxSceneAPI.Apply(st.GetPrimAtPath("/physicsScene")).CreateTimeStepsPerSecondAttr(120)
 UsdLux.DomeLight.Define(st, "/World/TestDome").CreateIntensityAttr(800)
@@ -51,6 +57,17 @@ if WITH_ARM:
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)
+# /clock 은 Arm AMR USD 만 발행 (두 대 같이 띄울 때 중복 방지, tray_config.PUBLISH_CLOCK = False)
+#  → Arm 없이 Tray 만 띄우면 /clock 이 없어 Nav2(use_sim_time) 가 시작을 못 함 (11-28) → 씬에 시계 그래프 추가
+if not WITH_ARM and not st.GetPrimAtPath("/World/ClockGraph"):
+    import omni.graph.core as og
+    og.Controller.edit({"graph_path": "/World/ClockGraph", "evaluator_name": "execution"}, {
+        og.Controller.Keys.CREATE_NODES: [("Tick", "omni.graph.action.OnPlaybackTick"), ("Ctx", "isaacsim.ros2.bridge.ROS2Context"),
+                                          ("Time", "isaacsim.core.nodes.IsaacReadSimulationTime"), ("Pub", "isaacsim.ros2.bridge.ROS2PublishClock")],
+        og.Controller.Keys.CONNECT: [("Tick.outputs:tick", "Pub.inputs:execIn"), ("Ctx.outputs:context", "Pub.inputs:context"),
+                                     ("Time.outputs:simulationTime", "Pub.inputs:timeStamp")],
+        og.Controller.Keys.SET_VALUES: [("Pub.inputs:topicName", "/clock")]})
+    print("Tray 단독 → /clock 그래프 추가")
 from isaacsim.core.utils.viewports import set_camera_view
 set_camera_view(eye=[-5.6, 1.0, 2.2], target=[-7.5, 2.7, 0.5])
 print("scene ready")

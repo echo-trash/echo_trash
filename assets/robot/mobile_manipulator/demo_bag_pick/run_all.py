@@ -33,8 +33,13 @@ for fname in ("setup_scene.py", "spawn_bags.py", "autoplay.py"):
         _ps = _st.GetPrimAtPath("/physicsScene")
         if _ps.IsValid():
             PhysxSchema.PhysxSceneAPI(_ps).CreateTimeStepsPerSecondAttr(60)
+        import builtins as _bi
+        # 재배치 데모(pick_with_reposition.py)는 Arm AMR 을 cmd_vel 로 움직여야 하므로 Arm 주행 그래프는 살려 둠 (11-30)
+        _keep_arm = bool(getattr(_bi, "_keep_arm_drive", False))
         for _base in ("/World/arm_amr", "/World/tray_amr"):
             for _gn in ("ROS_Odometry", "steering_wheel_controller"):
+                if _keep_arm and _base == "/World/arm_amr" and _gn == "steering_wheel_controller":
+                    continue
                 _gp = _st.GetPrimAtPath(f"{_base}/{_gn}")
                 if _gp.IsValid():
                     _gp.SetActive(False)
