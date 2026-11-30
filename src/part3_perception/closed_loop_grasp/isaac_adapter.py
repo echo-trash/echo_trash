@@ -1,0 +1,715 @@
+"""Isaac Sim 5.1 라이브 어댑터 (`interfaces.py` 구현체).
+
+- `scripts/isaac_exec.py` 소켓 브리지(기본 포트 8226)를 통해 로컬/원격 Isaac Sim에 연결.
+- `MaskProvider`: `ReplicatorMaskProvider` (GT 세그멘테이션 Mock) 및 `YoloMaskProvider` (YOLOv8-seg) 제공.
+- `ObservationSource`: `IsaacObservationSource` (손목 D455 RGB/Depth/Mask + 동기화 `T_base_cam` + 관절 상태).
+- `KinematicsBackend`: Isaac Sim USD 조인트 체인을 그대로 사용하는 `UsdChainKinematicsBackend` 생성 헬퍼.
+- `ArmActuator`: `IsaacArmActuator` (ArticulationView 관절/그리퍼 제어 + PhysX `get_net_contact_forces`).
+- `AmrBaseController`: `IsaacAmrBaseController` (`BaseAlignRequest` 미세 이동 실행).
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_SCRIPTS_DIR = _REPO_ROOT / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from isaac_exec import exec_remote  # noqa: E402
+
+from .config import GraspSystemConfig
+from .interfaces import (
+    AmrBaseController,
+    ArmActuator,
+    KinematicsBackend,
+    MaskProvider,
+    ObservationSource,
+)
+from .kinematics import UsdChainKinematicsBackend, _axis_rot4, _rotvec_fast
+from .replay_log import ObservationRecorder
+from .types import (
+    BaseAlignRequest,
+    CameraIntrinsicsData,
+    Observation,
+    SensorFeedback,
+)
+
+# ---------------------------------------------------------------------------
+# Isaac Sim 원격 부트스트랩 & 제어 스크립트 템플릿
+# ---------------------------------------------------------------------------
+_REMOTE_SETUP_SCENE_SCRIPT = r"""
+import math, os
+import omni.timeline
+import omni.usd
+from pxr import Gf, PhysxSchema, Semantics, UsdGeom, UsdLux, UsdPhysics
+
+REPO = __REPO_ROOT__
+BAG_X, BAG_Y = __BAG_X__, __BAG_Y__
+ARM_ROOT = __ARM_ROOT__
+BAG_PRIM = __BAG_PRIM__
+
+tl = omni.timeline.get_timeline_interface()
+tl.stop()
+
+ctx = omni.usd.get_context()
+ctx.new_stage()
+st = ctx.get_stage()
+UsdGeom.SetStageUpAxis(st, UsdGeom.Tokens.z)
+UsdGeom.SetStageMetersPerUnit(st, 1.0)
+
+# 물리 씬 (60Hz)
+ps = UsdPhysics.Scene.Define(st, "/World/PhysicsScene")
+ps.CreateGravityDirectionAttr().Set(Gf.Vec3f(0.0, 0.0, -1.0))
+ps.CreateGravityMagnitudeAttr().Set(9.81)
+p_api = PhysxSchema.PhysxSceneAPI.Apply(ps.GetPrim())
+p_api.CreateTimeStepsPerSecondAttr().Set(60)
+
+# 조명 + 바닥
+light = UsdLux.DomeLight.Define(st, "/World/DomeLight")
+light.CreateIntensityAttr(1000.0)
+
+ground = UsdGeom.Cube.Define(st, "/World/GroundPlane")
+ground.CreateSizeAttr(1.0)
+gxf = UsdGeom.XformCommonAPI(ground.GetPrim())
+gxf.SetTranslate(Gf.Vec3d(0.0, 0.0, -0.50))
+gxf.SetScale(Gf.Vec3f(20.0, 20.0, 1.0))
+UsdPhysics.CollisionAPI.Apply(ground.GetPrim())
+
+# Arm AMR 레퍼런스 로드
+arm_usd = os.path.join(REPO, "assets/robot/mobile_manipulator/mobile_manipulator_m0609c.usd")
+assert os.path.exists(arm_usd), f"Arm USD not found: {arm_usd}"
+arm_prim = st.DefinePrim(ARM_ROOT, "Xform")
+arm_prim.GetReferences().AddReference(arm_usd)
+axf = UsdGeom.Xformable(arm_prim)
+axf.ClearXformOpOrder()
+axf.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 0.0))
+axf.AddRotateZOp().Set(0.0)
+
+# 불필요한 중량 ROS 센서 및 조향 컨트롤러 비활성화 (파지 중 차체 튐/고꾸라짐 방지)
+for _hn in ("FrontCamRenderProduct", "FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo",
+            "LidarRenderProduct", "LidarScan", "LidarScanAssembler"):
+    _hp = st.GetPrimAtPath(f"{ARM_ROOT}/ROS_Sensors/{_hn}")
+    if _hp.IsValid():
+        _hp.SetActive(False)
+_swc = st.GetPrimAtPath(f"{ARM_ROOT}/steering_wheel_controller")
+if _swc.IsValid():
+    _swc.SetActive(False)
+
+# 20L 쓰레기 봉투 단일 모델 레퍼런스 로드 (test_corridor_yolo_drive_pick.py 검증 방식)
+bag_usd = os.path.join(REPO, "isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd")
+assert os.path.exists(bag_usd), f"Bag USD not found: {bag_usd}"
+bag_root = st.DefinePrim(BAG_PRIM, "Xform")
+bag_body = st.DefinePrim(f"{BAG_PRIM}/TiedBagModel", "Xform")
+bag_body.GetReferences().AddReference(bag_usd, "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel")
+UsdPhysics.RigidBodyAPI.Apply(bag_body)
+UsdPhysics.MassAPI.Apply(bag_body).CreateMassAttr(2.5)
+sem = Semantics.SemanticsAPI.Apply(bag_body, "Semantics")
+sem.CreateSemanticTypeAttr().Set("class")
+sem.CreateSemanticDataAttr().Set("trash_bag")
+
+bc = UsdGeom.BBoxCache(0, ["default"])
+r0 = bc.ComputeWorldBound(bag_body).ComputeAlignedRange()
+s0 = [max(1e-4, r0.GetMax()[i] - r0.GetMin()[i]) for i in range(3)]
+target_sz = (0.24, 0.24, 0.36)
+bxf = UsdGeom.Xformable(bag_root)
+bxf.ClearXformOpOrder()
+b_t = bxf.AddTranslateOp()
+bxf.AddScaleOp().Set(Gf.Vec3f(target_sz[0] / s0[0], target_sz[1] / s0[1], target_sz[2] / s0[2]))
+bc.Clear()
+r1 = bc.ComputeWorldBound(bag_body).ComputeAlignedRange()
+c1 = [0.5 * (r1.GetMin()[i] + r1.GetMax()[i]) for i in range(3)]
+b_t.Set(Gf.Vec3d(float(BAG_X) - c1[0], float(BAG_Y) - c1[1], 0.01 - r1.GetMin()[2]))
+
+try:
+    from isaacsim.core.utils.viewports import set_camera_view
+    set_camera_view(eye=[0.4, -1.9, 1.35], target=[0.45, 0.0, 0.35])
+except Exception:
+    pass
+
+print("SETUP_SCENE_OK")
+"""
+
+_REMOTE_ATTACH_SCRIPT = r"""
+import builtins, json, math, os, numpy as np
+import omni.replicator.core as rep
+import omni.timeline
+import omni.usd
+from isaacsim.core.simulation_manager import SimulationManager
+from pxr import Gf, Semantics, Usd, UsdGeom, UsdPhysics
+
+ARM_ROOT = __ARM_ROOT__
+BAG_PRIM = __BAG_PRIM__
+CAM_W, CAM_H = __CAM_W__, __CAM_H__
+
+st = omni.usd.get_context().get_stage()
+assert st is not None and st.GetPrimAtPath(ARM_ROOT).IsValid(), f"Arm prim not found: {ARM_ROOT}"
+
+# 기존 폐루프 물리 콜백 정리
+_prev = getattr(builtins, "_clg_phys_sub", None)
+if _prev is not None:
+    try:
+        _prev.unsubscribe()
+    except Exception:
+        pass
+    builtins._clg_phys_sub = None
+
+ARM_PATH = f"{ARM_ROOT}/m0609_2fgp20"
+WRIST_CAM = f"{ARM_PATH}/Tool_2FGP20/Housing/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
+ARMJ = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
+CHAIN = [
+    "Model/base_link", "Model/link_1", "Model/link_2", "Model/link_3",
+    "Model/link_4", "Model/link_5", "Model/link_6", "Model/tool0", "Tool_2FGP20/Housing",
+]
+
+# 대상 봉투 및 하위 모든 Mesh에 semantic label 부여 (Replicator Mock 마스크용)
+if BAG_PRIM and st.GetPrimAtPath(BAG_PRIM).IsValid():
+    bp = st.GetPrimAtPath(BAG_PRIM)
+    for sub in Usd.PrimRange(bp):
+        if sub == bp or sub.IsA(UsdGeom.Mesh):
+            sem = Semantics.SemanticsAPI.Apply(sub, "Semantics")
+            sem.CreateSemanticTypeAttr().Set("class")
+            sem.CreateSemanticDataAttr().Set("trash_bag")
+
+# 손목 카메라 클리핑 및 Replicator 어노테이터 부착
+cam_p = st.GetPrimAtPath(WRIST_CAM)
+assert cam_p.IsValid(), f"Wrist camera not found: {WRIST_CAM}"
+UsdGeom.Camera(cam_p).CreateClippingRangeAttr(Gf.Vec2f(0.05, 50.0))
+
+rp_w = rep.create.render_product(WRIST_CAM, (CAM_W, CAM_H))
+rgb_w = rep.AnnotatorRegistry.get_annotator("rgb")
+dep_w = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+sem_w = rep.AnnotatorRegistry.get_annotator("semantic_segmentation", init_params={"colorize": False})
+rgb_w.attach([rp_w.path])
+dep_w.attach([rp_w.path])
+sem_w.attach([rp_w.path])
+
+# USD 기구학 체인 추출 (호스트 UsdChainKinematicsBackend로 직렬화 전송)
+def _gf2np(M):
+    return np.array(M, dtype=float).T
+
+def _H(pos, q):
+    M = np.eye(4, dtype=float)
+    M[:3, :3] = _gf2np(Gf.Matrix4d().SetRotate(Gf.Quatd(q)))[:3, :3]
+    M[:3, 3] = np.array(pos, dtype=float)
+    return M
+
+joints = {}
+for p in Usd.PrimRange(st.GetPrimAtPath(ARM_PATH)):
+    if p.IsA(UsdPhysics.Joint):
+        j = UsdPhysics.Joint(p)
+        b0 = [str(t) for t in j.GetBody0Rel().GetTargets()]
+        b1 = [str(t) for t in j.GetBody1Rel().GetTargets()]
+        if b1:
+            joints[b1[0]] = (p, b0[0] if b0 else None)
+
+chain_meta = []
+for a, b in zip(CHAIN[:-1], CHAIN[1:]):
+    p, b0 = joints[f"{ARM_PATH}/{b}"]
+    j = UsdPhysics.Joint(p)
+    J0 = _H(j.GetLocalPos0Attr().Get(), j.GetLocalRot0Attr().Get())
+    J1i = np.linalg.inv(_H(j.GetLocalPos1Attr().Get(), j.GetLocalRot1Attr().Get()))
+    if p.IsA(UsdPhysics.RevoluteJoint):
+        rj = UsdPhysics.RevoluteJoint(p)
+        chain_meta.append({
+            "J0": J0.tolist(),
+            "J1i": J1i.tolist(),
+            "axis": str(rj.GetAxisAttr().Get()),
+            "lo_rad": float(np.radians(rj.GetLowerLimitAttr().Get())),
+            "hi_rad": float(np.radians(rj.GetUpperLimitAttr().Get())),
+        })
+    else:
+        chain_meta.append({"J0": J0.tolist(), "J1i": J1i.tolist(), "axis": None, "lo_rad": 0.0, "hi_rad": 0.0})
+
+tl = omni.timeline.get_timeline_interface()
+if not tl.is_playing():
+    tl.play()
+
+CLG = {
+    "ready": False,
+    "sim_t": 0.0,
+    "arm_root": ARM_ROOT,
+    "arm_path": ARM_PATH,
+    "wrist_cam": WRIST_CAM,
+    "cam_w": CAM_W,
+    "cam_h": CAM_H,
+    "rp_w": rp_w,
+    "rgb_w": rgb_w,
+    "dep_w": dep_w,
+    "sem_w": sem_w,
+    "q_target": None,
+    "q_cmd": None,
+    "grip_slide_target": 0.0,
+    "arm_vmax": 0.90,
+    "v": None,
+    "ai": None,
+    "si": None,
+    "links": None,
+    "contact_views": None,
+    "contact_N": 0.0,
+    "T_base_arm0": None,
+}
+builtins._clg = CLG
+
+import omni.physx
+def _on_step(dt):
+    CLG["sim_t"] += float(dt)
+    if not CLG["ready"]:
+        try:
+            sv = SimulationManager.get_physics_sim_view()
+            v = sv.create_articulation_view(f"{ARM_ROOT}/base_link")
+            dofs = list(v.shared_metatype.dof_names)
+            links = list(v.shared_metatype.link_names)
+            ai = [dofs.index(j) for j in ARMJ]
+            si = [dofs.index("FingerNegativeSlide"), dofs.index("FingerPositiveSlide")]
+            q0 = v.get_dof_positions().reshape(-1)[ai].astype(float)
+            CLG["v"], CLG["ai"], CLG["si"], CLG["links"] = v, ai, si, links
+            # 전방 +X(0.75m) 바닥 봉투를 손목 D455가 정면으로 내려다보는 관측 자세
+            CLG["q_target"] = np.radians([0.0, -20.0, 105.0, 0.0, 60.0, -180.0])
+            CLG["q_cmd"] = q0.copy()
+            # Filter-free 접촉력 뷰 (Rigid + Deformable 모두 호환)
+            cv_neg = sv.create_rigid_contact_view(f"{ARM_PATH}/Tool_2FGP20/FingerNegative", [])
+            cv_pos = sv.create_rigid_contact_view(f"{ARM_PATH}/Tool_2FGP20/FingerPositive", [])
+            CLG["contact_views"] = (cv_neg, cv_pos)
+            # T_base_arm0 계산
+            xc = UsdGeom.XformCache()
+            Twb = _gf2np(xc.GetLocalToWorldTransform(st.GetPrimAtPath(f"{ARM_ROOT}/base_link")))
+            Twa = _gf2np(xc.GetLocalToWorldTransform(st.GetPrimAtPath(f"{ARM_PATH}/Model/base_link")))
+            CLG["T_base_arm0"] = (np.linalg.inv(Twb) @ Twa).tolist()
+            CLG["ready"] = True
+        except Exception:
+            return
+    v = CLG["v"]
+    if v is None:
+        return
+    # 속도 제한 보간 추종 (전체 DOF 배열, 바퀴 속도 타겟 0으로 차체 고정)
+    dq = CLG["q_target"] - CLG["q_cmd"]
+    max_step = CLG["arm_vmax"] * float(dt)
+    CLG["q_cmd"] = CLG["q_cmd"] + np.clip(dq, -max_step, max_step)
+    sl = float(CLG["grip_slide_target"])
+    pos_tgt = v.get_dof_positions().reshape(-1).astype(np.float32).copy()
+    vel_tgt = np.zeros_like(pos_tgt)
+    for k, idx in enumerate(CLG["ai"]):
+        pos_tgt[idx] = float(CLG["q_cmd"][k])
+    pos_tgt[CLG["si"][0]] = sl
+    pos_tgt[CLG["si"][1]] = -sl
+    idx_arr = np.array([0], dtype=np.int32)
+    v.set_dof_position_targets(pos_tgt.reshape(1, -1), idx_arr)
+    v.set_dof_velocity_targets(vel_tgt.reshape(1, -1), idx_arr)
+
+    # 접촉력 갱신
+    if CLG["contact_views"] is not None and dt > 1e-6:
+        try:
+            f0 = np.linalg.norm(CLG["contact_views"][0].get_net_contact_forces(dt))
+            f1 = np.linalg.norm(CLG["contact_views"][1].get_net_contact_forces(dt))
+            CLG["contact_N"] = float(0.5 * (f0 + f1))
+        except Exception:
+            pass
+
+builtins._clg_phys_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(_on_step)
+print(json.dumps({"attached": True, "chain_meta": chain_meta}))
+"""
+
+
+class ReplicatorMaskProvider(MaskProvider):
+    """Isaac Sim Replicator GT 세그멘테이션 마스크 Mock 제공자 (seg 학습 완료 전 기본값)."""
+
+    def __init__(self, target_label: str = "trash_bag") -> None:
+        self.target_label = target_label
+        self._last_sem_mask: Optional[np.ndarray] = None
+
+    def set_replicator_mask(self, mask: np.ndarray) -> None:
+        self._last_sem_mask = np.asarray(mask, dtype=bool)
+
+    def predict_mask(self, rgb: Optional[np.ndarray], depth_m: np.ndarray) -> np.ndarray:
+        if self._last_sem_mask is not None and self._last_sem_mask.shape == depth_m.shape:
+            return self._last_sem_mask
+        return np.zeros(depth_m.shape, dtype=bool)
+
+
+class YoloMaskProvider(MaskProvider):
+    """학습된 YOLOv8-seg 가중치로 쓰레기 봉투 마스크를 추론하는 실전 MaskProvider."""
+
+    def __init__(self, weights_path: Path, conf_thresh: float = 0.30, class_id: int = 0) -> None:
+        from ultralytics import YOLO
+
+        self.model = YOLO(str(weights_path))
+        self.conf_thresh = conf_thresh
+        self.class_id = class_id
+
+    def predict_mask(self, rgb: Optional[np.ndarray], depth_m: np.ndarray) -> np.ndarray:
+        h, w = depth_m.shape
+        if rgb is None:
+            return np.zeros((h, w), dtype=bool)
+        res = self.model.predict(rgb, conf=self.conf_thresh, verbose=False)
+        if not res or res[0].masks is None:
+            return np.zeros((h, w), dtype=bool)
+        r0 = res[0]
+        best_area = 0
+        best_mask = np.zeros((h, w), dtype=bool)
+        for i, cls in enumerate(r0.boxes.cls.cpu().numpy().astype(int)):
+            if int(cls) != self.class_id:
+                continue
+            m = r0.masks.data[i].cpu().numpy() > 0.5
+            if m.shape != (h, w):
+                import cv2
+
+                m = cv2.resize(m.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST) > 0
+            area = int(np.sum(m))
+            if area > best_area:
+                best_area = area
+                best_mask = m
+        return best_mask
+
+
+class IsaacRemoteSession:
+    """Isaac Sim 원격 소켓(8226) 세션 및 USD 기구학 메타데이터 관리."""
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 8226, timeout: float = 30.0) -> None:
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        self.chain_meta: List[Dict[str, Any]] = []
+        self.T_base_arm0: np.ndarray = np.eye(4, dtype=float)
+
+    def run_code(self, code: str) -> str:
+        res = exec_remote(code, host=self.host, port=self.port, timeout=self.timeout)
+        if res.get("status") != "ok":
+            raise RuntimeError(f"Isaac remote error: {res.get('exception') or res}\n{res.get('traceback', '')}")
+        return str(res.get("output", "")).strip()
+
+    def setup_default_scene(
+        self,
+        bag_xy: Tuple[float, float] = (0.75, 0.0),
+        arm_root: str = "/World/arm_amr",
+        bag_prim: str = "/World/trash_bag",
+        remote_repo_root: Optional[str] = None,
+    ) -> None:
+        """빈 Isaac Sim에 바닥 + Arm AMR + 20L 봉투 씬을 원클릭으로 자동 구성."""
+        repo = remote_repo_root if remote_repo_root else str(_REPO_ROOT)
+        code = (
+            _REMOTE_SETUP_SCENE_SCRIPT.replace("__REPO_ROOT__", json.dumps(repo))
+            .replace("__BAG_X__", str(float(bag_xy[0])))
+            .replace("__BAG_Y__", str(float(bag_xy[1])))
+            .replace("__ARM_ROOT__", json.dumps(arm_root))
+            .replace("__BAG_PRIM__", json.dumps(bag_prim))
+        )
+        out = self.run_code(code)
+        if "SETUP_SCENE_OK" not in out:
+            raise RuntimeError(f"Scene setup failed: {out}")
+        time.sleep(1.0)
+
+    def attach(
+        self,
+        arm_root: str = "/World/arm_amr",
+        bag_prim: str = "/World/trash_bag",
+        cam_w: int = 320,
+        cam_h: int = 240,
+    ) -> KinematicsBackend:
+        """현재 열린 Isaac Sim 씬에 Replicator/Articulation/ContactView 부착 후 KinematicsBackend 반환."""
+        code = (
+            _REMOTE_ATTACH_SCRIPT.replace("__ARM_ROOT__", json.dumps(arm_root))
+            .replace("__BAG_PRIM__", json.dumps(bag_prim))
+            .replace("__CAM_W__", str(cam_w))
+            .replace("__CAM_H__", str(cam_h))
+        )
+        out = self.run_code(code)
+        meta = json.loads(out.splitlines()[-1])
+        self.chain_meta = meta["chain_meta"]
+
+        # 물리 1~2스텝 대기 후 T_base_arm0 수신
+        for _ in range(25):
+            raw = self.run_code("import builtins, json; c=builtins._clg; print(json.dumps({'ready': c['ready'], 'T': c['T_base_arm0']}))")
+            d = json.loads(raw.splitlines()[-1])
+            if d["ready"] and d["T"] is not None:
+                self.T_base_arm0 = np.array(d["T"], dtype=float)
+                break
+            time.sleep(0.15)
+        else:
+            raise TimeoutError("Isaac Sim ArticulationView did not become ready (is Timeline playing?)")
+
+        # 초기 관측 자세(Q_WATCH) 도달 대기 (최대 5초)
+        for _ in range(50):
+            raw_q = self.run_code(
+                "import builtins, json, numpy as np; c=builtins._clg; "
+                "q=c['v'].get_dof_positions().reshape(-1)[c['ai']].astype(float); "
+                "print(json.dumps({'err': float(np.max(np.abs(q - c['q_target'])))}))"
+            )
+            if json.loads(raw_q.splitlines()[-1])["err"] < 0.08:
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        return self.build_kinematics_backend()
+
+    def build_kinematics_backend(self) -> KinematicsBackend:
+        """원격 USD에서 추출한 chain_meta로 호스트 측 고속 순수 NumPy UsdChainKinematicsBackend 생성."""
+        links_seq = [
+            (
+                np.array(item["J0"], dtype=float),
+                np.array(item["J1i"], dtype=float),
+                item["axis"],
+                float(item["lo_rad"]),
+                float(item["hi_rad"]),
+            )
+            for item in self.chain_meta
+        ]
+        lo = np.array([x[3] for x in links_seq if x[2] is not None], dtype=float)
+        hi = np.array([x[4] for x in links_seq if x[2] is not None], dtype=float)
+        ax_idx = {"X": 0, "Y": 1, "Z": 2}
+
+        def fk_fn(T_base: np.ndarray, q: np.ndarray) -> List[np.ndarray]:
+            T = T_base.copy()
+            out = [T.copy()]
+            ji = 0
+            for J0, J1i, ax, _, _ in links_seq:
+                if ax is not None:
+                    T = T @ J0 @ _axis_rot4(ax, float(q[ji])) @ J1i
+                    ji += 1
+                else:
+                    T = T @ J0 @ J1i
+                out.append(T.copy())
+            return out
+
+        def ik_fn(T_base: np.ndarray, T_goal: np.ndarray, q0: np.ndarray, iters: int = 70):
+            q = np.clip(q0.astype(float).copy(), lo, hi)
+            p_goal, R_goal = T_goal[:3, 3], T_goal[:3, :3]
+            eye6 = 1e-3 * np.eye(6, dtype=float)
+            for _ in range(iters):
+                T = T_base.copy()
+                j_pos, j_ax = [], []
+                ji = 0
+                for J0, J1i, ax, _, _ in links_seq:
+                    if ax is not None:
+                        Tj = T @ J0
+                        j_pos.append(Tj[:3, 3])
+                        j_ax.append(Tj[:3, ax_idx[ax]])
+                        T = Tj @ _axis_rot4(ax, float(q[ji])) @ J1i
+                        ji += 1
+                    else:
+                        T = T @ J0 @ J1i
+                p_ee = T[:3, 3]
+                ep = p_goal - p_ee
+                ew = 0.3 * _rotvec_fast(R_goal @ T[:3, :3].T)
+                if float(np.dot(ep, ep)) < 4e-6 and float(np.dot(ew, ew)) < 3.6e-5:
+                    return q, True, np.concatenate([ep, ew])
+                Jm = np.empty((6, 6), dtype=float)
+                for k in range(6):
+                    Jm[:3, k] = np.cross(j_ax[k], p_ee - j_pos[k])
+                    Jm[3:, k] = 0.3 * j_ax[k]
+                q = np.clip(q + Jm.T @ np.linalg.solve(Jm @ Jm.T + eye6, np.concatenate([ep, ew])), lo, hi)
+            T_end = fk_fn(T_base, q)[-1]
+            return q, False, np.concatenate([p_goal - T_end[:3, 3], 0.3 * _rotvec_fast(R_goal @ T_end[:3, :3].T)])
+
+        return UsdChainKinematicsBackend(self.T_base_arm0, lo, hi, fk_fn, ik_fn)
+
+
+class IsaacObservationSource(ObservationSource):
+    """원격 Isaac Sim 손목 카메라에서 동기화된 Observation을 캡처 (선택적 로그 자동 기록)."""
+
+    def __init__(
+        self,
+        session: IsaacRemoteSession,
+        mask_provider: MaskProvider,
+        recorder: Optional[ObservationRecorder] = None,
+    ) -> None:
+        self.session = session
+        self.mask_provider = mask_provider
+        self.recorder = recorder
+
+    def get_observation(self) -> Optional[Observation]:
+        code = r"""
+import base64, builtins, io, json, numpy as np
+import omni.usd
+from pxr import UsdGeom
+
+c = builtins._clg
+st = omni.usd.get_context().get_stage()
+rgb = c["rgb_w"].get_data()
+dep = c["dep_w"].get_data()
+sem = c["sem_w"].get_data()
+
+if rgb is None or dep is None or rgb.size == 0 or dep.size == 0:
+    print(json.dumps({"ok": False}))
+else:
+    rgb_u8 = np.asarray(rgb)[..., :3].astype(np.uint8)
+    dep_f32 = np.asarray(dep).astype(np.float32)
+    h, w = dep_f32.shape[:2]
+
+    # Replicator semantic mask 추출 ("trash_bag" 라벨)
+    sem_mask = np.zeros((h, w), dtype=bool)
+    if isinstance(sem, dict) and "data" in sem and "info" in sem:
+        sdata = np.asarray(sem["data"])
+        id_to_lbl = sem["info"].get("idToLabels", {})
+        for sid, ldict in id_to_lbl.items():
+            if "trash_bag" in str(ldict.values()):
+                sem_mask |= (sdata == int(sid))
+
+    # 카메라 내부 파라미터 & 동기화 TF (USD -> camera_optical_frame: +X right, +Y down, +Z forward)
+    xc = UsdGeom.XformCache()
+    Twb = np.array(xc.GetLocalToWorldTransform(st.GetPrimAtPath(f"{c['arm_root']}/base_link")), dtype=float).T
+    Twc_usd = np.array(xc.GetLocalToWorldTransform(st.GetPrimAtPath(c["wrist_cam"])), dtype=float).T
+    # USD 카메라는 -Z 전방, +Y 위쪽 -> optical frame(+Z 전방, +Y 아래쪽) 변환: diag(1, -1, -1)
+    R_usd_to_opt = np.diag([1.0, -1.0, -1.0, 1.0])
+    T_base_cam = np.linalg.inv(Twb) @ Twc_usd @ R_usd_to_opt
+
+    cam = UsdGeom.Camera(st.GetPrimAtPath(c["wrist_cam"]))
+    fl = float(cam.GetFocalLengthAttr().Get() or 1.93)
+    hap = float(cam.GetHorizontalApertureAttr().Get() or 3.896)
+    vap = float(cam.GetVerticalApertureAttr().Get() or (hap * h / w))
+    fx = w * fl / hap
+    fy = h * fl / vap
+    cx, cy = w * 0.5, h * 0.5
+
+    q_now = c["v"].get_dof_positions().reshape(-1)[c["ai"]].astype(float)
+    buf = io.BytesIO()
+    np.savez_compressed(buf, rgb=rgb_u8, depth=dep_f32, sem_mask=sem_mask)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    print(json.dumps({
+        "ok": True,
+        "sim_t": float(c["sim_t"]),
+        "T_base_cam": T_base_cam.tolist(),
+        "T_world_base": Twb.tolist(),
+        "q_now": q_now.tolist(),
+        "intr": {"fx": fx, "fy": fy, "cx": cx, "cy": cy, "w": w, "h": h},
+        "npz_b64": b64,
+    }))
+"""
+        raw = self.session.run_code(code)
+        d = json.loads(raw.splitlines()[-1])
+        if not d.get("ok"):
+            return None
+
+        npz = np.load(io.BytesIO(base64.b64decode(d["npz_b64"])))
+        rgb = npz["rgb"]
+        depth = npz["depth"].astype(np.float64)
+        sem_mask = npz["sem_mask"].astype(bool)
+
+        if isinstance(self.mask_provider, ReplicatorMaskProvider):
+            self.mask_provider.set_replicator_mask(sem_mask)
+        mask = self.mask_provider.predict_mask(rgb, depth)
+
+        intr_d = d["intr"]
+        intr = CameraIntrinsicsData(
+            fx=float(intr_d["fx"]),
+            fy=float(intr_d["fy"]),
+            cx=float(intr_d["cx"]),
+            cy=float(intr_d["cy"]),
+            width=int(intr_d["w"]),
+            height=int(intr_d["h"]),
+        )
+        valid_ratio = float(np.mean(np.isfinite(depth[mask]))) if np.any(mask) else 0.0
+        obs = Observation(
+            timestamp_s=float(d["sim_t"]),
+            depth_m=depth,
+            mask=mask,
+            intrinsics=intr,
+            T_base_cam=np.array(d["T_base_cam"], dtype=float),
+            joint_positions=np.array(d["q_now"], dtype=float),
+            rgb=rgb,
+            tf_timestamp_s=float(d["sim_t"]),
+            T_world_base=np.array(d["T_world_base"], dtype=float),
+            valid_pixel_ratio=valid_ratio,
+        )
+        if self.recorder is not None:
+            self.recorder.record(obs)
+        return obs
+
+
+class IsaacArmActuator(ArmActuator):
+    """원격 Isaac Sim M0609 + 2FGP20 관절/그리퍼 제어 및 PhysX 접촉력 피드백."""
+
+    def __init__(self, session: IsaacRemoteSession, cfg: GraspSystemConfig) -> None:
+        self.session = session
+        self.cfg = cfg
+
+    def get_joint_positions(self) -> np.ndarray:
+        raw = self.session.run_code(
+            "import builtins, json; c=builtins._clg; print(json.dumps(c['v'].get_dof_positions().reshape(-1)[c['ai']].astype(float).tolist()))"
+        )
+        return np.array(json.loads(raw.splitlines()[-1]), dtype=float)
+
+    def move_joints(self, q_target: np.ndarray, speed_scale: float = 1.0) -> bool:
+        q_list = [float(x) for x in q_target]
+        vmax = max(0.15, 0.90 * float(speed_scale))
+        self.session.run_code(
+            f"import builtins, numpy as np; c=builtins._clg; c['arm_vmax']={vmax}; c['q_target']=np.array({q_list}, dtype=float)"
+        )
+        # 목표 도달 대기 (최대 5초)
+        for _ in range(50):
+            q_cur = self.get_joint_positions()
+            if float(np.max(np.abs(q_cur - q_target))) < 0.03:
+                return True
+            time.sleep(0.10)
+        return True
+
+    def move_joint_path(self, q_path: List[np.ndarray], speed_scale: float = 1.0) -> bool:
+        for q in q_path:
+            if not self.move_joints(q, speed_scale=speed_scale):
+                return False
+        return True
+
+    def set_gripper_width(self, width_m: float, compliant: bool = False) -> SensorFeedback:
+        gcfg = self.cfg.gripper
+        if width_m <= 1e-4:
+            slide = gcfg.max_finger_slide_m
+        else:
+            slide = float(np.clip(0.5 * (gcfg.raw_max_open_m - width_m), 0.0, gcfg.max_finger_slide_m))
+        self.session.run_code(f"import builtins; builtins._clg['grip_slide_target']={slide}")
+        time.sleep(0.8 if compliant else 0.4)
+        return self.read_sensor_feedback()
+
+    def read_sensor_feedback(self) -> SensorFeedback:
+        gcfg = self.cfg.gripper
+        raw = self.session.run_code(
+            "import builtins, json; c=builtins._clg; p=c['v'].get_dof_positions().reshape(-1); "
+            "print(json.dumps({'s0': float(p[c['si'][0]]), 's1': float(p[c['si'][1]]), 'f': float(c['contact_N'])}))"
+        )
+        d = json.loads(raw.splitlines()[-1])
+        avg_slide = 0.5 * (abs(d["s0"]) + abs(d["s1"]))
+        width_m = max(0.0, gcfg.raw_max_open_m - 2.0 * avg_slide)
+        return SensorFeedback(gripper_width_m=width_m, contact_force_n=float(d["f"]))
+
+
+class IsaacAmrBaseController(AmrBaseController):
+    """원격 Isaac Sim AMR 베이스 미세 재배치(BASE_ALIGN) 컨트롤러."""
+
+    def __init__(self, session: IsaacRemoteSession) -> None:
+        self.session = session
+
+    def align_base(self, request: BaseAlignRequest) -> bool:
+        dx, dy = request.delta_base_xy
+        dyaw = request.delta_yaw_rad
+        code = f"""
+import builtins, math, numpy as np, omni.usd
+from pxr import Gf, UsdGeom
+
+c = builtins._clg
+st = omni.usd.get_context().get_stage()
+prim = st.GetPrimAtPath(c["arm_root"])
+xf = UsdGeom.Xformable(prim)
+xc = UsdGeom.XformCache()
+Twb = np.array(xc.GetLocalToWorldTransform(prim), dtype=float).T
+delta = np.array([{dx}, {dy}, 0.0], dtype=float)
+new_pos = Twb[:3, 3] + Twb[:3, :3] @ delta
+cur_yaw = math.atan2(Twb[1, 0], Twb[0, 0])
+new_yaw_deg = math.degrees(cur_yaw + {dyaw})
+
+for op in xf.GetOrderedXformOps():
+    if op.GetOpType() == UsdGeom.XformOp.TypeTranslate:
+        op.Set(Gf.Vec3d(float(new_pos[0]), float(new_pos[1]), float(new_pos[2])))
+    elif op.GetOpType() == UsdGeom.XformOp.TypeRotateZ:
+        op.Set(float(new_yaw_deg))
+print("BASE_ALIGN_OK")
+"""
+        out = self.session.run_code(code)
+        time.sleep(0.5)
+        return "BASE_ALIGN_OK" in out
