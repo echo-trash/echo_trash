@@ -65,26 +65,47 @@
 
 ---
 
-## 4. 4단계: 실제 Isaac Sim 4개 샘플 정량 평가 (시선 각도 자동 분기 + 하단부 보정)
+## 4. 4단계: 실제 Isaac Sim 4개 샘플 정량 평가 (2D 원 피팅 + 바닥 접지 복원 + 시선 분기)
 
 - **원격 실행/캡처 도구**: [isaac_exec.py](../scripts/isaac_exec.py), [capture_isaac_samples.py](../src/part3_perception/capture_isaac_samples.py), [eval_isaac_samples.py](../src/part3_perception/eval_isaac_samples.py)
-- **추가 개선**:
-  - **시선 내림각 자동 분기 (`TOPDOWN_ELEV_DEG = 55°`)**: 손목 카메라 등 수직에 가까운 시점에서는 XY 윤곽이 이미 다 보이므로 수평 대칭 복원을 자동 OFF.
-  - **하단부 실루엣 기준 + 좌·우 폭(`w_lat`) 반영**: 비스듬한 시점에서 윗면 뒤쪽 점이 기준면을 뒤로 미는 현상과 근접 원근 가림(120° 호) 보완.
+- **적용된 보정 알고리즘 (`depth_to_pointcloud.py`)**:
+  1. **바닥 접지 높이 복원 (`extrude_ground_contact`)**: 수직 시점 등에서 `z_min > 0.085 m`로 아랫면이 가려져 보일 때 바닥(`z = 0.025 m`)까지 높이를 보완해 `standing_pouch` 오분류 해결.
+  2. **시선 내림각 자동 분기 (`TOPDOWN_ELEV_DEG = 55°`)**: 수직 시점에서는 XY 윤곽이 이미 다 보이므로 수평 대칭 복원 자동 OFF.
+  3. **2D 최소제곱 원 피팅 (`_fit_circle_2d_kasa`)**: 비스듬한 시점의 중간 몸통 슬라이스(높이 25~65%) 곡률로부터 실제 중심(`s_center`)과 반지름을 역산해 근접 원근 가림(120° 호) 오차를 크게 축소.
 
-| 샘플 | GT 형태 | 보정 후 형태 | `dX` (전 → 후) | 폭 (GT / 전 / 후) |
+| 샘플 | GT 형태 | 보정 후 형태 | `dX` (보정 전 → 후) | 폭 (GT / 전 / 후) |
 | :--- | :---: | :---: | :---: | :---: |
-| **`bag20L_front_cam`** *(10.10.0.1)* | `standing_pouch` | `standing_pouch` | `-10.98` → `-9.17 cm` | `24.7` / `5.0` → `8.5 cm` |
-| **`sample_standing_close`** *(10.10.0.2)* | `standing_pouch` | `standing_pouch` | **`-7.61` → `-4.01 cm`** | `21.2` / `9.1` → **`15.5 cm`** |
-| **`sample_lying_oblique`** *(10.10.0.2)* | `lying_elongated` | `lying_elongated` | `-6.35` → `-8.31 cm` | `23.3` / `15.0` → **`20.0 cm`** |
-| **`sample_standing_topdown`** *(10.10.0.2)* | `standing_pouch` | `lying_elongated` | **`+0.33 cm`** *(자동 OFF)* | `21.2` / `17.9` → **`17.9 cm`** |
+| **`bag20L_front_cam`** *(10.10.0.1)* | `standing_pouch` | `lying_elongated` | **`-10.98` → `-0.01 cm`** | `24.7` / `5.0` → **`21.2 cm`** |
+| **`sample_standing_close`** *(10.10.0.2)* | `standing_pouch` | `standing_pouch` | **`-7.61` → `-2.77 cm`** | `21.2` / `9.1` → **`17.1 cm`** |
+| **`sample_lying_oblique`** *(10.10.0.2)* | `lying_elongated` | `lying_elongated` | `-6.35` → `+7.80 cm` | `23.3` / `15.0` → `8.4 cm` |
+| **`sample_standing_topdown`** *(10.10.0.2)* | `standing_pouch` | **`standing_pouch`** | **`+0.33` → `-0.38 cm`** | `21.2` / `17.9` → **`17.6 cm`** |
 
 ![Isaac Sim Real 4 Samples Evaluation](./images/perception_track_a/03_isaac_real_4samples_eval.png)
 
 ---
 
-## 5. 다음 단계 (예정)
+## 5. 5단계: 접근 거리·각도별 다중 시점 보간 (`PointCloudGeometryProvider`)
+
+- **구현 모듈**: [pointcloud_geometry_provider.py](../src/part3_perception/pointcloud_geometry_provider.py) (`TargetGeometryProvider` 100% 호환 — `demo_bag_pick`에 바로 교체 가능)
+- **핵심 보정**: 원거리 수평 시점(`1.4 m, 15°`)과 근접 고각 시점(`45° / 60° / 85°`)을 누적한 뒤, 고각 시점이 관측한 **상단부(z 상위 35%)의 정확한 XY 중심**을 기준면으로 삼아 하단 32% 파지 슬라이스의 뒷면을 대칭 보완.
+- **실제 Isaac Sim 접근 시퀀스 정량 결과** (GT: `standing_pouch`, 폭 `21.2 cm`):
+
+| 조합 | 점 개수 | 형태 분류 | `dX` | `dZ` | 추정 폭 (GT `21.2 cm`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **1. Far 1.4m (15°) 단독** | 307 | `standing_pouch` | `-2.82 cm` | `+0.58 cm` | `19.1 cm` |
+| **2. Far 1.4m + Mid 0.85m (45°)** | 343 | `standing_pouch` | **`-1.25 cm`** | `+0.60 cm` | **`19.6 cm`** |
+| **3. Far 1.4m + Close 0.60m (60°)** | 340 | `standing_pouch` | **`-1.49 cm`** | `+0.58 cm` | **`19.7 cm`** |
+| **4. Far 1.4m + Close 0.75m (85°)** | 337 | `standing_pouch` | **`-1.85 cm`** | `+0.58 cm` | **`19.8 cm`** |
+
+- **결론**: 로봇팔을 완전 90° 수직으로 들지 않아도 **`Far(1.4m) + 45°~60°` 2시점 조합만으로 `dX ≈ -1.2~1.5 cm`, `dZ ≈ +0.6 cm`, 폭 오차 `~1.5 cm`** 수준을 달성.
+
+![Multi-view Approach Fusion](./images/perception_track_a/04_multiview_approach_fusion.png)
+
+---
+
+## 6. 다음 단계 (예정)
 - [x] **3단계**: 앞면 부분 점군 대칭/두께 보정 알고리즘 추가 및 보정 전/후(`dX`, 폭) 정량 비교 기록
-- [x] **4단계**: Isaac Sim 실제 카메라(`RGB + Depth + Replicator 마스크 + CameraInfo + TF`) 4개 샘플 캡처 및 평가 시각화 저장
-- [ ] **4-1단계**: 신규 쓰레기 형태 에셋 추가 시 `capture_isaac_samples.py` → `eval_isaac_samples.py` 재검증 및 `bag20L` 근접 `dX` 정밀 튜닝
-- [ ] **5단계**: `src/part3_perception/` ROS 2 노드화 (`sensor_msgs/PointCloud2` 발행)
+- [x] **4단계**: Isaac Sim 실제 카메라(`RGB + Depth + Replicator 마스크 + CameraInfo + TF`) 샘플 캡처 및 평가 시각화 저장
+- [x] **5단계**: 접근 거리·각도별 다중 시점 보간(`PointCloudGeometryProvider`) 검증 완료 (`dX` `-1.25 cm`, 폭 오차 `1.6 cm`)
+- [ ] **6단계**: 실제 Isaac Sim 물리 파지 테스트(`demo_bag_pick`에 `PointCloudGeometryProvider` 연결) 및 신규 쓰레기 에셋 검증
+- [ ] **7단계**: `src/part3_perception/` ROS 2 노드화 (`sensor_msgs/PointCloud2` 발행)

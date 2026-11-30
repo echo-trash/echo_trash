@@ -142,6 +142,64 @@ def voxel_downsample(
 
 
 TOPDOWN_ELEV_DEG: float = 55.0   # 이 각도 이상 위에서 내려다보면 수평 대칭 복원 자동 OFF
+UPRIGHT_PCA_Z_THRESH: float = 0.65   # cos(49.5°): 주축 수직 성분이 이 이상이면 서 있는 봉투로 간주해 원 피팅 적용
+CIRCLE_MIN_RADIUS_M: float = 0.06
+CIRCLE_MAX_RADIUS_M: float = 0.22
+CIRCLE_MAX_RESIDUAL_M: float = 0.035
+GROUND_OCCLUSION_Z_M: float = 0.085  # z_min이 이 값보다 높으면 아랫면 가림으로 간주해 바닥 접지 복원
+
+
+def _fit_circle_2d_kasa(xy: np.ndarray) -> tuple[np.ndarray, float, float] | None:
+    """2D 앞면 호(Arc) 점군에 최소제곱 원 피팅(Kåsa)을 수행해 (center_xy, radius, mean_residual) 반환."""
+    if len(xy) < 8:
+        return None
+    x = xy[:, 0]
+    y = xy[:, 1]
+    A = np.column_stack((2.0 * x, 2.0 * y, np.ones_like(x)))
+    b = x * x + y * y
+    try:
+        sol, _, _, _ = np.linalg.lstsq(A, b, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    cx, cy, c = float(sol[0]), float(sol[1]), float(sol[2])
+    r_sq = cx * cx + cy * cy + c
+    if r_sq <= 1e-6:
+        return None
+    r = float(np.sqrt(r_sq))
+    center = np.array([cx, cy], dtype=np.float64)
+    dists = np.linalg.norm(xy - center[None, :], axis=1)
+    residual = float(np.mean(np.abs(dists - r)))
+    return center, r, residual
+
+
+def extrude_ground_contact(
+    pts_base: np.ndarray,
+    floor_margin_m: float = FLOOR_MARGIN_M,
+    z_occluded_thresh_m: float = GROUND_OCCLUSION_Z_M,
+) -> np.ndarray:
+    """수직 시점 등에서 봉투 아랫면이 가려져 공중에 떠 보일 때 바닥(z=floor_margin_m)까지 높이를 복원합니다."""
+    if len(pts_base) < 6:
+        return pts_base
+    z_min = float(np.min(pts_base[:, 2]))
+    if z_min <= z_occluded_thresh_m:
+        return pts_base
+
+    # 관측된 점 중 하단 40%의 XY 윤곽을 바닥까지 3개 높이 층으로 보간
+    z_max = float(np.max(pts_base[:, 2]))
+    ring = pts_base[pts_base[:, 2] <= z_min + 0.40 * max(z_max - z_min, 0.04)]
+    if len(ring) < 6:
+        ring = pts_base
+    if len(ring) > 80:
+        idx = np.linspace(0, len(ring) - 1, 80, dtype=int)
+        ring = ring[idx]
+
+    z_levels = np.linspace(floor_margin_m, z_min, 3, endpoint=False)
+    extras = [pts_base]
+    for zl in z_levels:
+        layer = ring.copy()
+        layer[:, 2] = zl
+        extras.append(layer)
+    return np.vstack(extras)
 
 
 def complete_partial_cloud_by_view_symmetry(
@@ -149,16 +207,20 @@ def complete_partial_cloud_by_view_symmetry(
     cam_pos_base: np.ndarray,
     topdown_elev_deg: float = TOPDOWN_ELEV_DEG,
 ) -> np.ndarray:
-    """단일 카메라 앞면 부분 점군을 시선 각도와 실루엣 폭에 따라 대칭 복원합니다.
+    """단일 카메라 앞면 부분 점군을 시선 각도·2D 원 피팅·바닥 접지 조건으로 보완합니다.
 
-    1. 시선 내림각(elevation) >= 55° (Top-down): XY 윤곽이 이미 다 보이므로 수평 대칭 복원 OFF.
-    2. 비스듬한 시점(< 55°):
-       - 하단부(z 하위 45%) 실루엣 끝(s_far_low)을 사용해 윗면 뒤쪽 점이 기준면을 미는 현상 방지.
-       - 근접 원근 가림(앞면 120°만 보임) 시 좌·우 가로 폭(w_lat)의 절반을 하한으로 사용해
-         실제 전후 중심(s_mid)을 복원.
+    1. 바닥 접지 보정: 수직 시점 등에서 z_min이 떠 있으면 바닥(z=0.025m)까지 높이 복원.
+    2. 시선 내림각 >= 55° (Top-down): XY 윤곽이 이미 다 보이므로 수평 대칭 복원 OFF.
+    3. 비스듬한 시점(< 55°):
+       - 중간 높이 슬라이스에 2D 원 피팅(Kåsa)을 우선 적용해 근접 원근 가림(120° 호)에서도
+         곡률로부터 진짜 중심(s_center)과 반지름을 역산.
+       - 원 피팅이 물리 범위를 벗어나면 하단부 실루엣(s_far_low) + 좌·우 폭(w_lat) 폴백 사용.
     """
     if len(pts_base) < 10:
         return pts_base
+
+    # 1. 아랫면 가림 시 바닥 접지 높이 복원
+    pts_base = extrude_ground_contact(pts_base)
 
     cam_pos = np.asarray(cam_pos_base, dtype=np.float64)
     centroid = np.mean(pts_base, axis=0)
@@ -167,7 +229,7 @@ def complete_partial_cloud_by_view_symmetry(
     if horiz_dist < 1e-4:
         return pts_base
 
-    # 카메라가 봉투를 내려다보는 각도 (deg)
+    # 2. 수직 시점(Top-down) 자동 분기
     elev_deg = float(np.rad2deg(np.arctan2(abs(vec[2]), horiz_dist)))
     if elev_deg >= topdown_elev_deg:
         return pts_base
@@ -183,20 +245,41 @@ def complete_partial_cloud_by_view_symmetry(
     z_min, z_max = float(np.min(pts_base[:, 2])), float(np.max(pts_base[:, 2]))
     height = z_max - z_min
 
-    # 하단부(z 하위 45%) 실루엣 끝을 기준으로 삼아 윗면 뒤쪽 점의 영향 차단
-    low_mask = pts_base[:, 2] <= (z_min + 0.45 * max(height, 0.05))
-    s_low = s[low_mask] if np.sum(low_mask) >= 6 else s
-    s_far_low = float(np.percentile(s_low, 95))
-
     if (float(np.percentile(s, 95)) - s_near) < 0.02:
         return pts_base
 
-    # 서 있는 봉투(height >= 0.22m)는 근접 원근 가림으로 s_far가 짧아지므로 좌·우 폭의 절반을 반영
-    w_lat = float(np.percentile(lat, 95) - np.percentile(lat, 5))
-    if height >= 0.22:
-        s_mid = max(s_far_low, s_near + 0.5 * min(w_lat, 0.28))
-    else:
-        s_mid = s_far_low
+    # 3-A. 3D PCA 주축의 수직 성분(|vz|)으로 서 있는 봉투인지 판별 (크기 무관)
+    centered = pts_base - centroid
+    cov3 = (centered.T @ centered) / max(1, len(pts_base) - 1)
+    _, eigvecs3 = np.linalg.eigh(cov3)
+    major_z = abs(float(eigvecs3[2, 2]))
+
+    s_mid: float | None = None
+    if major_z >= UPRIGHT_PCA_Z_THRESH:
+        # 서 있는 봉투: 중간 몸통 슬라이스(높이 25~65%) 2D 원 피팅 적용
+        body_mask = (pts_base[:, 2] >= z_min + 0.25 * height) & (pts_base[:, 2] <= z_min + 0.65 * height)
+        body_xy = pts_base[body_mask, :2] if np.sum(body_mask) >= 12 else pts_base[:, :2]
+        fit = _fit_circle_2d_kasa(body_xy)
+        if fit is not None:
+            center_xy, radius, residual = fit
+            s_center = float((center_xy - cam_pos[:2]) @ u_view)
+            if (
+                CIRCLE_MIN_RADIUS_M <= radius <= CIRCLE_MAX_RADIUS_M
+                and residual <= CIRCLE_MAX_RESIDUAL_M
+                and s_center > s_near + 0.03
+            ):
+                s_mid = s_center
+
+    # 3-B. 누워있는 봉투(|vz| < 0.65) 또는 원 피팅 폴백: 하단부 실루엣 기준 대칭
+    if s_mid is None:
+        low_mask = pts_base[:, 2] <= (z_min + 0.45 * max(height, 0.05))
+        s_low = s[low_mask] if np.sum(low_mask) >= 6 else s
+        s_far_low = float(np.percentile(s_low, 95))
+        if major_z >= UPRIGHT_PCA_Z_THRESH:
+            w_lat = float(np.percentile(lat, 95) - np.percentile(lat, 5))
+            s_mid = max(s_far_low, s_near + 0.5 * min(w_lat, 0.28))
+        else:
+            s_mid = s_far_low
 
     pts_mirror = pts_base.copy()
     pts_mirror[:, :2] = pts_base[:, :2] + (2.0 * (s_mid - s))[:, None] * u_view[None, :]
@@ -238,3 +321,52 @@ def extract_bag_pointcloud_in_base_link(
     if complete_back_symmetry and len(pts_base) > 0:
         pts_base = complete_partial_cloud_by_view_symmetry(pts_base, T_base_cam[:3, 3])
     return voxel_downsample(pts_base, voxel_size_m=voxel_size_m, max_points=max_points)
+
+
+def fuse_multiview_pointclouds(
+    clouds_base: Sequence[np.ndarray],
+    *,
+    cam_positions_base: Sequence[np.ndarray] | None = None,
+    floor_margin_m: float = FLOOR_MARGIN_M,
+    voxel_size_m: float = VOXEL_SIZE_M,
+    max_points: int = MAX_SAMPLE_POINTS,
+) -> np.ndarray:
+    """여러 거리/시점에서 얻은 base_link(또는 odom) 기준 점군들을 하나로 누적·보완합니다.
+
+    cam_positions_base가 주어지면(다중 시점 중 수평 + 고각 45~85° 조합),
+    고각 시점이 관측한 상단부(z 상위 35%)의 정확한 XY 중심을 기준면으로 삼아
+    하단 앞면 점들을 뒤쪽으로 대칭 보완해 32% 파지 슬라이스의 중심·폭을 복원합니다.
+    """
+    valid = [c for c in clouds_base if c is not None and len(c) > 0]
+    if not valid:
+        return np.zeros((0, 3), dtype=np.float64)
+    merged = np.vstack(valid)
+    merged = merged[merged[:, 2] >= floor_margin_m]
+
+    if cam_positions_base is not None and len(cam_positions_base) >= 2 and len(merged) >= 20:
+        z_min, z_max = float(np.min(merged[:, 2])), float(np.max(merged[:, 2]))
+        height = z_max - z_min
+        top_mask = merged[:, 2] >= (z_min + 0.65 * height)
+        if np.sum(top_mask) >= 10:
+            c_top_xy = np.mean(merged[top_mask, :2], axis=0)
+            # 첫 번째(가장 수평에 가까운) 카메라 시선 방향 기준
+            cam0_xy = np.asarray(cam_positions_base[0], dtype=np.float64)[:2]
+            v_xy = c_top_xy - cam0_xy
+            norm = float(np.linalg.norm(v_xy))
+            if norm > 1e-4:
+                u_view = v_xy / norm
+                s_mid = float((c_top_xy - cam0_xy) @ u_view)
+                low_pts = merged[~top_mask]
+                if len(low_pts) >= 6:
+                    s_low = (low_pts[:, :2] - cam0_xy) @ u_view
+                    # 앞면(s < s_mid)에 있는 하단 점들만 상단 중심(s_mid) 기준으로 뒤쪽 대칭 보완
+                    front_low = low_pts[s_low < s_mid]
+                    if len(front_low) >= 6:
+                        s_fl = (front_low[:, :2] - cam0_xy) @ u_view
+                        mirrored = front_low.copy()
+                        mirrored[:, :2] = (
+                            front_low[:, :2] + (2.0 * (s_mid - s_fl))[:, None] * u_view[None, :]
+                        )
+                        merged = np.vstack((merged, mirrored))
+
+    return voxel_downsample(merged, voxel_size_m=voxel_size_m, max_points=max_points)

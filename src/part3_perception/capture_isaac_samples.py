@@ -81,9 +81,13 @@ async def _capture_suite():
 
         scenarios = [
             # full-trash-bag-tied.usd 는 Y-up (높이 0.79m) 이므로 X=+90° 회전해 Z-up 으로 세우고 0.45 스케일(~0.36m)
-            ("sample_standing_close",   (0.75, 0.0, 0.0),  (90.0, 0.0, 0.0),   (0.45, 0.45, 0.45), (0.15, 0.0, 0.52), (0.75, 0.0, 0.16)),
-            ("sample_lying_oblique",    (0.82, 0.0, 0.12), (10.0, 0.0, 20.0),  (0.45, 0.45, 0.45), (0.15, 0.0, 0.52), (0.82, 0.0, 0.12)),
-            ("sample_standing_topdown", (0.75, 0.0, 0.0),  (90.0, 0.0, 0.0),   (0.45, 0.45, 0.45), (0.72, 0.0, 0.92), (0.75, 0.0, 0.16)),
+            # 1) 접근 거리·각도별 다중 시점 시퀀스 (Pre-Stop 1.4m 수평 -> 접근 45° -> 근접 60° -> 수직 85°)
+            ("approach_far_140cm_15deg",  (0.75, 0.0, 0.0), (90.0, 0.0, 0.0),  (0.45, 0.45, 0.45), (-0.65, 0.0, 0.52), (0.75, 0.0, 0.16)),
+            ("approach_mid_85cm_45deg",   (0.75, 0.0, 0.0), (90.0, 0.0, 0.0),  (0.45, 0.45, 0.45), (0.15,  0.0, 0.76), (0.75, 0.0, 0.16)),
+            ("approach_close_60cm_60deg", (0.75, 0.0, 0.0), (90.0, 0.0, 0.0),  (0.45, 0.45, 0.45), (0.45,  0.0, 0.68), (0.75, 0.0, 0.16)),
+            ("approach_close_75cm_85deg", (0.75, 0.0, 0.0), (90.0, 0.0, 0.0),  (0.45, 0.45, 0.45), (0.68,  0.0, 0.90), (0.75, 0.0, 0.16)),
+            # 2) 누운 자세 비교 샘플
+            ("sample_lying_oblique",      (0.82, 0.0, 0.12), (10.0, 0.0, 20.0), (0.45, 0.45, 0.45), (0.15, 0.0, 0.52), (0.82, 0.0, 0.12)),
         ]
 
         summary = []
@@ -178,7 +182,13 @@ def main() -> None:
             break
 
     if st.startswith("OK"):
-        for name in ("sample_standing_close", "sample_lying_oblique", "sample_standing_topdown"):
+        for name in (
+            "approach_far_140cm_15deg",
+            "approach_mid_85cm_45deg",
+            "approach_close_60cm_60deg",
+            "approach_close_75cm_85deg",
+            "sample_lying_oblique",
+        ):
             sz = pull_remote_file(
                 f"/home/rokey/echo_trash/captures/isaac_samples/{name}.npz",
                 str(REPO_ROOT / "captures" / "isaac_samples" / f"{name}.npz"),
