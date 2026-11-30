@@ -41,7 +41,7 @@ import mm_config as C  # noqa: E402
 from mm_scene import Recorder, quat_mul, rotate  # noqa: E402
 
 rec = Recorder("test_sensors")
-LIDAR_XY = np.array(C.STAND.center_xy)               # 로봇이 원점에 있으므로 라이다 월드 xy
+LIDAR_XY = np.array(C.ARM_LIDAR_XY)                 # 로봇이 원점에 있으므로 라이다 월드 xy (11-28 앞 범퍼로 이동)
 OBST_R = 1.5
 OBST_ANGLES_DEG = [0, 30, 90, 150, 180, 225, 270, 330]   # 225 는 뒤-오른쪽 기둥 방향 (사각지대 예상)
 OBST_SIZE = 0.20
@@ -243,7 +243,7 @@ rec.add("TF 트리 (프레임당 부모 1개, world→odom 미발행)", not mult
         f"부모 중복 {multi}, world 포함 {any(p == 'world' for p, _ in edges)}")
 if (C.FRAME_BASE, C.FRAME_LIDAR) in edges:
     tr = edges[(C.FRAME_BASE, C.FRAME_LIDAR)][1].transform.translation
-    exp = (C.STAND.center_xy[0], C.STAND.center_xy[1], C.LIDAR_SCAN_Z)
+    exp = (C.ARM_LIDAR_XY[0], C.ARM_LIDAR_XY[1], C.ARM_LIDAR_SCAN_Z)
     rec.add("TF base_link→lidar_link 값", bool(np.allclose([tr.x, tr.y, tr.z], exp, atol=2e-3)),
             f"({tr.x:.3f}, {tr.y:.3f}, {tr.z:.3f}) 예상 {np.round(exp, 3)} [{edges[(C.FRAME_BASE, C.FRAME_LIDAR)][0]}]")
 if (C.FRAME_BASE, C.FRAME_FRONT_CAM_OPTICAL) in edges:

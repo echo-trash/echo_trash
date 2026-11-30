@@ -8,7 +8,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 # 모든 경로는 이 파일 위치 기준 상대경로 → 팀원 PC 계정명이 달라도 동작
 ASSET_DIR = Path(__file__).resolve().parent
@@ -48,18 +48,43 @@ class StandSpec:
     center_xy: Tuple[float, float] = (round((DECK_FLAT_X[0] + DECK_FLAT_X[1]) / 2, 4), 0.0)
     plate_density: float = 2700.0          # 알루미늄 판 (kg/m^3)
     pillar_linear_mass: float = 0.85       # 30x30 알루미늄 프로파일 (kg/m)
+    pillar_span_xy: Tuple[float, float] = (0.0, 0.0)    # 기둥 바깥 모서리 간격. 0 이면 상판 크기 (상판이 기둥 밖으로 나온 캔틸레버 구조용)
+    # 받침대 상판 위 컨트롤러 박스 (11-28): 크기(x, y, z m)·질량이 있으면 박스 + 그 위 팔 장착판 + 팔
+    controller_box_size: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    controller_box_mass: float = 0.0
+    arm_plate_size_xy: Tuple[float, float] = (0.0, 0.0)  # 박스 위 팔 장착판
+    arm_plate_thickness: float = 0.0
+
+    @property
+    def has_controller_box(self) -> bool:
+        return self.controller_box_mass > 0.0
 
     @property
     def pillar_height(self) -> float:
         return self.height - self.plate_thickness
 
     @property
+    def pillar_span(self) -> Tuple[float, float]:
+        return self.pillar_span_xy if self.pillar_span_xy[0] > 0 else self.plate_size_xy
+
+    @property
+    def arm_top_h(self) -> float:
+        """데크 윗면 → 팔 바닥이 닿는 면 높이 (박스 있으면 받침대 + 박스 + 장착판)"""
+        if self.has_controller_box:
+            return self.height + self.controller_box_size[2] + self.arm_plate_thickness
+        return self.height
+
+    @property
     def top_z(self) -> float:
-        """base_link 기준 상판 윗면 z (= 로봇팔 base_link 원점 높이)"""
-        return DECK_TOP_Z + self.height
+        """base_link 기준 팔 바닥이 닿는 면 z (= 로봇팔 base_link 원점 높이)"""
+        return DECK_TOP_Z + self.arm_top_h
 
 
-STAND = StandSpec()
+# 받침대 = Tray AMR 받침대와 같은 구조 (11-28 사용자 결정): 높이 0.12 m, 기둥 간격 0.35 x 0.35 (그 아래 가운데 라이다), 상판 0.66 x 0.46 캔틸레버
+#  11-28 사용자 결정: 컨트롤러 박스 빼고 팔을 받침대 상판에 바로 올림, 받침대 0.12 → 0.22 m 로 조금 올림
+#  → 팔 바닥 z = 0.33 + 0.22 = 0.55 m
+#  (전: CS-01 AC 컨트롤러 13 kg 490 x 390 x 252 + 장착판 2 cm 위에 팔 → 0.722 m. 컨트롤러는 실물에선 차체 안/다른 곳에 둔다고 가정)
+STAND = StandSpec(height=0.22, plate_size_xy=(0.66, 0.46), plate_thickness=0.015, pillar_span_xy=(0.35, 0.35))
 
 # ---------------------------------------------------------------------------
 # 3. 로봇팔 사양 (교체 시 이 블록만 새로 작성)
@@ -87,6 +112,11 @@ class ArmSpec:
     wrist_camera_parent: str = ""     # 손목 RGB-D(D455) 를 붙일 링크 (팔 prim 기준). 빈 값 = 팔 USD 에 이미 포함
     wrist_camera_pose: tuple = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))   # 부모 링크 기준 (xyz m, rpy deg)
     extra_articulation_roots: List[str] = field(default_factory=list)  # 팔 USD 안의 별도 ArticulationRoot (팔 prim 기준) → 빌드에서 제거해 차체 하나로 묶음
+    joint_max_torque_nm: List[float] = field(default_factory=list)
+    # 충돌체 자르기: {강체 상대경로: ((x,y,z 최소), (x,y,z 최대))} 강체 좌표. 범위 안 점만 볼록 껍데기 충돌체로, 원본 충돌은 끔 (시각은 그대로)
+    collider_crop: Dict[str, Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = field(default_factory=dict)
+    # 잘라낸 충돌체를 높이(z, 강체 좌표) 구간별 볼록 껍데기 여러 개로 나눔 → 판 + 원통처럼 오목한 모양을 실제대로 (껍데기 하나면 빈 공간이 비탈면으로 막힘)
+    collider_slices_z: Dict[str, List[Tuple[float, float]]] = field(default_factory=dict)   # 관절별 최대 토크 (N·m, arm_joints 순서). 비우면 원본 USD 값 유지
     mount_z_offset: float = 0.0       # 팔 base_link 원점 ~ 팔 바닥면 높이 (m). 원점보다 바닥이 아래인 USD 는 그만큼 올려 상판에 얹음
 
 
@@ -183,7 +213,18 @@ ARM_M0609C = ArmSpec(
     gripper_closed=[0.13, -0.13],     # m, 슬라이드 한계 (실제 파지는 접촉력 제어로 이보다 덜 닫힘)
     use_mimic_joints=False,
     extra_articulation_roots=["Tool_2FGP20"],
-    mount_z_offset=0.0452,            # m0609.usd base_link 충돌체가 원점 아래 4.52 cm (팀원 월드도 z +0.04525 로 올려 둠, 첫 빌드 AABB 겹침 0.0452 m)
+    # 두산 매뉴얼 'Allowable Torque' 표 M0609: J1 160, J2 160, J3 90, J4~J6 45 N·m (11-28)
+    #  원본 USD 는 joint_1~2 maxForce 9600 N·m → 충돌해도 모터가 밀고 들어가 link_2 가 팔 바닥을 관통 (WORKLOG 26번)
+    joint_max_torque_nm=[160.0, 160.0, 90.0, 45.0, 45.0, 45.0],
+    # 팔 바닥 메쉬에 뒤로 늘어진 케이블(y −0.10 ~ −0.34 m)이 포함 → 볼록 껍데기가 34 cm 쐐기가 되어 몸통 회전 시 link_2 가 허공에서 걸림 (11-28)
+    #  케이블은 실제로 휘는 물체 → 본체(18 x 18 cm, y ≥ −0.097)만 충돌, 케이블·커넥터는 시각만 (사용자 결정 'B안')
+    collider_crop={"Model/base_link": ((-0.13, -0.097, -0.06), (0.13, 0.13, 0.07))},
+    # M0609 팔 바닥 = 정사각 판(18.2 cm, 모서리 볼트 자리까지 z 0~0.018) + 둥근 목(z 0.013~0.035, 반지름 8.4 → 6.4 cm) + 원통(반지름 6.5 cm, ~0.052)
+    #  껍데기 하나로 싸면 원통 꼭대기 ↔ 판 모서리 사이가 비탈면으로 막혀 몸통 회전 시 link_2 가 걸림 (실물은 안 걸림, 11-28 사용자 승인)
+    collider_slices_z={"Model/base_link": [(-0.06, 0.0185), (0.018, 0.026), (0.025, 0.036), (0.035, 0.07)]},
+    # 0.0452 → 0 (11-28): 원점 아래 4.52 cm 는 본체가 아니라 늘어진 케이블 끝이었음 (본체 바닥 z = 0). 케이블을 충돌에서 뺐으므로
+    #  본체 바닥이 상판에 바로 닿게 0. 전엔 팔이 케이블 끝으로 서서 상판 위 4.5 cm 떠 있었음 (팀원 월드도 +0.04525 로 같은 상태)
+    mount_z_offset=0.0,
     wrist_camera_parent="Tool_2FGP20/Housing",
     wrist_camera_pose=((0.10, 0.0, 0.115), (0.0, 10.0, 0.0)),   # M1013 A안과 같은 Housing 기준 (빌드 후 위치 확인 필요)
     tf_links=["Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
@@ -226,6 +267,11 @@ LIDAR_HOUSING_RADIUS = 0.038
 LIDAR_SCAN_Z = DECK_TOP_Z + 0.040            # 스캔 평면 높이 (base_link 기준)
 # 기둥까지 최대 거리 ≈ 0.247m → 자기 기둥 반사를 LaserScan 에서 빼기 위해 near range 를 그보다 크게
 LIDAR_MIN_RANGE_M = 0.26
+# Arm AMR 라이다: 받침대(Tray 와 같은 구조) 아래 가운데 — 기둥 사이로 360° (11-28 앞 범퍼 이동안은 받침대 유지로 취소)
+#  Tray AMR 은 tray_config 가 LIDAR_SCAN_Z / LIDAR_MIN_RANGE_M 를 직접 참조
+ARM_LIDAR_XY = STAND.center_xy
+ARM_LIDAR_SCAN_Z = LIDAR_SCAN_Z              # 0.37 m (받침대 상판 아래면 0.435 m 보다 아래)
+ARM_LIDAR_MIN_RANGE_M = LIDAR_MIN_RANGE_M    # 기둥 반사 제거 (기둥 간격 0.35 x 0.35 그대로)
 LIDAR_MAX_RANGE_M = 30.0                     # S2E 사양 최대 거리
 LIDAR_SCAN_RATE_HZ = 10.0                    # S2E 회전 주기 (config scanRateBaseHz)
 LIDAR_SCAN_BINS = 3200                       # 1회전 빔 수 = 32000 points/s ÷ 10 Hz (각 분해능 0.1125°)

@@ -1,0 +1,87 @@
+[
+  {
+    "item": "1. Play 안정성 (3s 정지)",
+    "status": "PASS",
+    "detail": "z 범위 0.0000~0.0000 m (초기 0.0000), 최대 roll/pitch 0.00 deg, 수평 drift 0.1 mm"
+  },
+  {
+    "item": "받침대 위 팔 장착 위치",
+    "status": "PASS",
+    "detail": "base_link→arm base = [-0.015 -0.     0.68 ] (설계 [-0.015  0.     0.68 ])"
+  },
+  {
+    "item": "ROS odom 수신",
+    "status": "PASS",
+    "detail": "/arm_robot/odom 90개"
+  },
+  {
+    "item": "정지 시 팔 접힘 자세 유지",
+    "status": "PASS",
+    "detail": "최대 관절 오차 0.14 deg"
+  },
+  {
+    "item": "2. 전진",
+    "status": "PASS",
+    "detail": "이동 [0.911 0.007] m (명령 [0.9 0. ]), 방향 cos 1.000, yaw 변화 0.4 deg, 정지 후 속도 0.000 m/s, 최대 roll/pitch 0.38 deg, odom 이동 0.911 m (실제 0.911 m)"
+  },
+  {
+    "item": "2. 후진",
+    "status": "PASS",
+    "detail": "이동 [-0.905  0.001] m (명령 [-0.9  0. ]), 방향 cos 1.000, yaw 변화 0.3 deg, 정지 후 속도 0.001 m/s, 최대 roll/pitch 0.40 deg, odom 이동 0.905 m (실제 0.905 m)"
+  },
+  {
+    "item": "2. 좌측 이동",
+    "status": "PASS",
+    "detail": "이동 [0.05  0.803] m (명령 [0.  0.9]), 방향 cos 0.998, yaw 변화 1.6 deg, 정지 후 속도 0.001 m/s, 최대 roll/pitch 0.26 deg, odom 이동 0.804 m (실제 0.804 m)"
+  },
+  {
+    "item": "2. 우측 이동",
+    "status": "PASS",
+    "detail": "이동 [ 0.017 -0.783] m (명령 [ 0.  -0.9]), 방향 cos 1.000, yaw 변화 -2.1 deg, 정지 후 속도 0.000 m/s, 최대 roll/pitch 0.18 deg, odom 이동 0.783 m (실제 0.783 m)"
+  },
+  {
+    "item": "2. 제자리 회전 CCW",
+    "status": "PASS",
+    "detail": "yaw 변화 83.5 deg (명령 86), 위치 변화 1.0 cm, 정지 후 속도 0.000 m/s, 최대 roll/pitch 1.33 deg, odom 이동 0.010 m (실제 0.010 m)"
+  },
+  {
+    "item": "2. 제자리 회전 CW",
+    "status": "PASS",
+    "detail": "yaw 변화 -82.1 deg (명령 -86), 위치 변화 0.9 cm, 정지 후 속도 0.000 m/s, 최대 roll/pitch 1.27 deg, odom 이동 0.009 m (실제 0.009 m)"
+  },
+  {
+    "item": "2. 대각 이동",
+    "status": "PASS",
+    "detail": "이동 [0.653 0.599] m (명령 [0.63 0.63]), 방향 cos 0.999, yaw 변화 -0.1 deg, 정지 후 속도 0.001 m/s, 최대 roll/pitch 0.09 deg, odom 이동 0.886 m (실제 0.886 m)"
+  },
+  {
+    "item": "3. 주행 중 받침대·팔 base 상대자세 고정",
+    "status": "PASS",
+    "detail": "최대 위치 변화 0.00 mm, 최대 각도 변화 0.056 deg"
+  },
+  {
+    "item": "주행 중 팔 접힘 자세 유지",
+    "status": "PASS",
+    "detail": "주행 중 최대 관절 편차 0.29 deg"
+  },
+  {
+    "item": "차체 이동 시 팔 base 동반 이동",
+    "status": "PASS",
+    "detail": "테스트 전체 차체 순이동 0.988 m, 팔 base 순이동 0.988 m"
+  },
+  {
+    "item": "주행 중 팔 동작 요청 거부 (인터록)",
+    "status": "PASS",
+    "detail": "차체 이동 중: 팔 동작 거부 (접힘 자세 유지)"
+  },
+  {
+    "item": "10. Stop→Play 초기 위치 복귀",
+    "status": "PASS",
+    "detail": "Stop 전 위치 [1.039 0.663] → 재시작 후 [-0.  0.] (초기 [-0.  0.]), 팔 오차 0.14 deg"
+  },
+  {
+    "item": "Stop→Play 후 재주행 (조향 ScriptNode 재초기화)",
+    "status": "PASS",
+    "detail": "전진 0.910 m"
+  }
+]

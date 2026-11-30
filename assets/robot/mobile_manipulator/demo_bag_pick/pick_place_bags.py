@@ -16,12 +16,41 @@ VARIANT = getattr(builtins, "_arm_variant", "m0609c")
 #          (45° 숙임 접근은 그리퍼 몸체 윗모서리가 봉투 앞-위로 파고들어 버림).
 #          1차 시험(집어 들고 5 s 버티기) 성공 → 2차: 들고 → 옆 Tray 바구니 위로 → 놓기 (PICK_ONLY = False)
 M0609C = VARIANT == "m0609c"
+# 파지 방식 (11-28): "top" = 그리퍼를 수직으로 세워 봉투 위에서 내려와 윗부분(목 바로 아래, 폭 0.20~0.25 m)을 옆에서 쥠
+#   - 옆(수평)에서 봉투 아래쪽을 잡으면 어깨를 121° 까지 숙여 위팔이 받침대(컨트롤러 박스) 앞 모서리를 6~9 mm 파고듦
+#   - 수직 파지는 팔 바닥 앞 0.60 m 까지만 닿음 → spawn_bags 가 봉투를 차 중심 앞 0.58 m 에 둠
+#   - 바구니(옆 0.75 m)는 수직 자세로 닿지 않음 → 우선 집어 들고 버티기까지 (PICK_ONLY)
+#   - 목(폭 5 cm)은 손가락을 끝까지 오므려도(간격 10~14 cm) 못 잡음
+#   "side" = 기존 수평 접근
+#   "upper" = 그리퍼 수평(손가락 곡면 패드가 봉투 둘레를 가로로 감쌈), 위에서 수직으로 내려와 봉투 윗부분(바닥 위 0.28 m)을 쥠 (사용자 제안, 11-28)
+GRASP_MODE = getattr(builtins, "_grasp_mode", "top") if M0609C else "side"
+TOP = GRASP_MODE == "top"
+UPPER = GRASP_MODE == "upper"
+UPPER_CARRY_Z = 1.18                             # upper: 들고 이동 파지점 높이 (m) → 봉투 바닥 0.90 m (바구니 테두리 0.83 m)
+UPPER_DROP_Z = (1.16, 0.10)                      # upper: 놓는 파지점 높이 (봉투 바닥 0.88 m), 위 경유 +0.10 m
+TOP_DZ = 0.055                                   # top: 봉투 중심 대비 파지 높이 (m) → 봉투 바닥 위 0.28 m, 손가락 끝 0.225 m (20 L, upper 모드)
+TOP_SKIP_HOME = True                             # top: 봉투 사이 처음 자세 복귀 생략 (복귀할 때 link_2 가 팔 바닥 충돌체에 걸려 다음 봉투가 꼬임, 11-28)
+TOP_SIDE_LIFT_Z = 0.70                           # top: 옆·뒤 봉투 들어 올리는 파지점 높이 (m)
+TOP_MIN_GRIP_Z = 0.0                             # top: 파지점 최저 높이 (m). 0 = 제한 없음 (11-28 팔 0.722 m 때 0.29 → 받침대 낮춘 뒤 해제)
+TOP_GRIP_FRAC = 0.50                             # top: 파지 높이 = 봉투 높이 비율. 0.62 → 0.50 (11-28 팔 0.55 m 로 낮춘 뒤 사용자 요청 '더 내려서'). 전 설명: 62 % (20 L 0.45 m → 0.28 m 로 위 TOP_DZ 와 같음, 10 L·5 L 은 비율로)
+# top 바구니 적재 (11-28 오프라인 IK): 수직으로 들어 올림 → 그리퍼를 수평(앞)으로 돌려 봉투를 눕힌 채 몸쪽으로
+#   → 받침만 돌려 바구니 위 → 눕힌 채 내려놓기 → 손을 위로 빼기 (그리퍼 수직 자세로는 옆 0.75 m 바구니에 안 닿음)
+TOP_CARRY = (0.45, 1.00)                         # 들고 이동: 팔 바닥 앞 0.45 m, 파지점 높이 1.00 m (그리퍼 수평)
+TOP_CARRY_REF = [-2, -31, 129, 0, 81, -182]      # 오프라인 IK 해 (deg)
+TOP_V_SEARCH = False                             # True = 수직 담기 자리를 후보 여러 개로 찾기 (계산이 무거워 Isaac 이 멈춤, 11-28) → 끔
+TOP_ROTATE = True                                # False = 그리퍼를 수직 그대로 두고 담기 (사용자 지시 11-28: 돌리지 말고 시도). True = 수평으로 돌려 눕혀 담기
+TOP_V_CARRY = [(0.45, 1.15), (0.45, 1.05), (0.50, 0.95), (0.55, 0.85)]   # 수직 들고 이동 후보 (팔 바닥 앞 m, 파지점 높이 m) → 앞에서부터 풀리는 것
+TOP_V_DROP_Z = 1.15                              # 수직 놓기 파지점 높이 (봉투 바닥 ≈ 0.87 m, 바구니 테두리 0.83 m)
+TOP_V_DROP_SIDE = [0.75, 0.70, 0.65, 0.60, 0.55] # 수직 놓기 옆 거리 후보 (팔 바닥에서 바구니 쪽 m, 바구니 중심 0.75 / 가까운 벽 0.51)
+TOP_DROP = (0.66, 1.00, 0.15)                    # 놓기: 팔 바닥에서 바구니 쪽 0.66 m, 파지점 높이 1.00 m (봉투 바닥 0.87 m), 위 경유 +0.15 m
+TOP_PAD_FORCE_N = 185.0                          # top: 손가락당 목표 접촉력 (N). 150 → 185 (11-28 사용자 요청, 안정 범위 175~195 N, 손가락 모터 최대 200 N 이내)
+TOP_DESCEND = (0.22, 0.10)                       # top: 파지점 위 경유 높이 (m). 0.22 → 손가락 끝이 봉투 윗면 위 4 cm
 APPROACH_PITCH_DEG = 0.0                         # 접근 시 그리퍼 숙임 (아래로 +). 0 = 수평
 GRASP_DZ = -0.07 if M0609C else 0.0              # 봉투 중심 대비 파지 높이 (m)
 GRASP_DEPTH = 0.015 if M0609C else 0.0           # 접근 방향으로 더 밀어 넣기 (m)
 PRE_DIST = 0.30                                  # m1013a: 접근 시작점 = 파지점에서 전방 축 뒤로 (m)
 DESCEND_FROM = (0.45, 0.10)                      # m0609c: 파지점 위 경유 높이 (m). 0.45 → 손가락 아래끝이 봉투 윗면(0.46 m) 위 7 cm
-PICK_ONLY = False                                # True = 집어 들고 HOLD_S 버티기까지만 (트레이 적재 안 함)
+PICK_ONLY = False                               # True = 집어 들고 HOLD_S 버티기까지만 (트레이 적재 안 함)
 HOLD_S = 5.0                                     # PICK_ONLY: 들어 올린 뒤 버티는 시간 (s)
 # m0609c 운반 경로 (오프라인 IK 로 전부 도달 확인, WORKLOG 21번)
 CARRY_BACK = 0.15                                # 들고 이동: 파지점에서 몸쪽으로 (m) → 팔 토크 줄임
@@ -30,7 +59,7 @@ DROP_EXTRA = 0.05                                # spawn_bags 의 '테두리 위
 FORCE_GRIP = M0609C                              # 접촉력 제어 닫기 (팀원 방식)
 FORCE_GAIN = 1e-5                                # m/N, 한 물리 스텝당 닫힘 보정 (팀원 값)
 FORCE_STEP_MAX = 0.00035                         # m, 한 스텝 최대 보정 (120 Hz → 최대 4.2 cm/s)
-SLIDE_MAX = 0.085                                # m, 접촉력 제어 시 최대 닫힘 (팀원 값)
+SLIDE_MAX = 0.12 if TOP else 0.085  # top: 5 L 윗부분(폭 ≈ 0.13 m)까지 닫히게 0.12 (관절 한계 0.13).                                # m, 접촉력 제어 시 최대 닫힘 (팀원 값)
 CLOSE_TIMEOUT_S = 4.0
 ARMJ = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 CHAIN = ["Model/base_link", "Model/link_1", "Model/link_2", "Model/link_3", "Model/link_4", "Model/link_5", "Model/link_6",
@@ -133,11 +162,19 @@ AX = R_pick[:, 0]
 def goal(grip_world, Rg):
     T = np.eye(4); T[:3, :3] = Rg; T[:3, 3] = grip_world - Rg @ GRIP_OFF; return T
 GRID = [np.radians([0, a2, a3, 0, a5, 0]) for a2 in (20, 45, 70) for a3 in (60, 90, 120) for a5 in (-60, 0, 60)]
-if M0609C:   # 오프라인 IK 로 찾은 M0609 수평 파지 자세 근처 (joint_2 ≈ 121°, joint_3 ≈ 35°, joint_5 ≈ 24°, joint_6 ≈ 180°, 손목이 아래로 섬)
-    GRID = [np.radians([0, a2, a3, 0, a5, 180]) for a2 in (110, 120, 130) for a3 in (10, 25, 40) for a5 in (15, 30, 45)] + GRID
+# joint_6 은 −180° 쪽 해를 씀 (+180° 와 그리퍼 방향 같음, 가동범위 ±360°).
+#  0° → +180° 로 돌리면 joint_6 15~165° 구간에서 그리퍼 몸체 옆면이 link_5 충돌체에 최대 29 mm 겹쳐 손목이 꼬임
+#  (11-28 접촉 기록: link_5↔Housing 충격 → joint_4 −368°). 0° → −180° 는 겹침 0 인 구간(180~360° 와 같은 쪽)만 지남
+J6_REF_DEG = -180.0
+if M0609C:   # 오프라인 IK 로 찾은 M0609 수평 파지 자세 근처 (joint_2 ≈ 121°, joint_3 ≈ 35°, joint_5 ≈ 24°, joint_6 ≈ −180°, 손목이 아래로 섬)
+    GRID = [np.radians([0, a2, a3, 0, a5, J6_REF_DEG]) for a2 in (110, 120, 130) for a3 in (10, 25, 40) for a5 in (15, 30, 45)] + GRID
 # 파지 자세 기준값: 여러 IK 해 중 이 자세에 가장 가까운 해를 고름
 #  (전에는 '현재 자세(Stop 직후 ≈ 0)'에 가장 가까운 해 → Stop 마다 다른 해가 뽑혀 손목 뒤집힌 해가 나오면 hover 계획 실패, 11-28)
-GRASP_REF = np.radians([0, 121, 35, 0, 24, 180]) if M0609C else None
+GRASP_REF = np.radians([0, 121, 35, 0, 24, J6_REF_DEG]) if M0609C else None
+R_top = np.column_stack([[0, 0, -1.0], np.cross(fwd, [0, 0, -1.0]), fwd])   # Housing x = 아래, z = 차 전방, 손가락은 좌우로 닫힘
+if TOP:   # 오프라인 IK (봉투 0.58 m 앞, 파지 높이 0.29 m): joint_2 95°, joint_3 29°, joint_5 146°, joint_6 −181°
+    GRASP_REF = np.radians([0, 95, 29, 0, 146, J6_REF_DEG])
+    GRID = [np.radians([0, a2, a3, 0, a5, J6_REF_DEG]) for a2 in (80, 95, 110) for a3 in (15, 30, 45) for a5 in (130, 145, 160)] + GRID
 def solve(g, Rg, seed, local, avoid_singular=False, ref=None):
     best = None
     ref = seed if ref is None else ref
@@ -158,20 +195,79 @@ for bg in builtins._bags:
     n = bg["name"]
     if M0609C:   # (PICK_ONLY 여부와 상관없이 M0609 수직 하강 방식. 전에 if PICK_ONLY 로 묶어 둬서 적재 모드에서 M1013 경로로 빠짐, 11-28)
         # 파지점 위 0.45 m → 0.10 m → 파지점 (수직 하강, 자세 수평 유지) → 수직 인양 → (버티기 또는 트레이 적재)
-        G = C_ + AX * GRASP_DEPTH + [0, 0, GRASP_DZ]
-        P["grasp"] = solve(G, R_pick, GRASP_REF, False, avoid_singular=True)
-        P["pre"] = solve(G + [0, 0, DESCEND_FROM[1]], R_pick, P["grasp"], True) if P["grasp"] is not None else None
-        P["hover"] = solve(G + [0, 0, DESCEND_FROM[0]], R_pick, P["pre"], True) if P["pre"] is not None else None
-        P["lift"] = solve(G + [0, 0, 0.30], R_pick, P["grasp"], True) if P["grasp"] is not None else None
+        Rg_, G = (R_top, np.array([C_[0], C_[1], max(0.01 + TOP_GRIP_FRAC * 2 * (C_[2] - 0.01), TOP_MIN_GRIP_Z)])) if TOP else (R_pick, C_ + AX * GRASP_DEPTH + [0, 0, TOP_DZ if UPPER else GRASP_DZ])
+        side_bag = False
+        if TOP:   # 차 둘레 봉투 (앞/옆/뒤, 11-28): 그리퍼 z 축 = 팔 바닥 → 봉투 방향 → 손가락은 그 방향에 수직으로 닫힘
+            #  (옆 봉투에서 손가락이 차 좌우로 벌어지면 차체에 닿으므로, 옆 봉투는 앞뒤로 닫히게)
+            d_ = (G - T_base[:3, 3]) * np.array([1, 1, 0]); d_ /= np.linalg.norm(d_)
+            Rg_ = np.column_stack([[0, 0, -1.0], np.cross(d_, [0, 0, -1.0]), d_])
+            side_bag = float(d_ @ fwd) < 0.85       # 정면에서 30° 넘게 벗어난 봉투
+        DF = TOP_DESCEND if TOP else DESCEND_FROM
+        ref_ = GRASP_REF
+        if TOP:   # 옆에 놓인 봉투: 시작값의 joint_1 을 봉투 방향으로 돌려 둠 (시작값이 모두 joint_1 = 0 이라 옆 0.30 m 봉투에서 IK 가 못 풀림, 11-28)
+            v_ = G - T_base[:3, 3]; lf_ = np.cross([0, 0, 1.0], fwd)
+            ref_ = GRASP_REF.copy(); ref_[0] = np.arctan2(float(v_ @ lf_), float(v_ @ fwd))
+        P["grasp"] = solve(G, Rg_, ref_, False, avoid_singular=True)
+        P["pre"] = solve(G + [0, 0, DF[1]], Rg_, P["grasp"], True) if P["grasp"] is not None else None
+        P["hover"] = solve(G + [0, 0, DF[0]], Rg_, P["pre"], True) if P["pre"] is not None else None
+        # 옆·뒤 봉투는 차 위를 돌아 앞으로 옮기므로 더 높이 듦 (0.80 m 는 IK 실패 → 0.70 m, 시작값 근처 제한 없이 풂, 11-28)
+        #  계산 가볍게 (11-28: 시작값 81 개 전역 풀이가 Isaac 화면을 멈춤) → 잡는 자세 근처 풀이만, 높은 데서부터 낮춰 가며 시도
+        P["lift"] = None
+        if P["grasp"] is not None:
+            for lz_ in ((TOP_SIDE_LIFT_Z, 0.60) if side_bag else ()) + (G[2] + 0.30,):
+                P["lift"] = solve(np.array([G[0], G[1], max(lz_, G[2] + 0.30)]), Rg_, P["grasp"], True)
+                if P["lift"] is not None: break
         ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
         ik_report[n]["grasp_point"] = np.round(G, 3).tolist()
-        if not PICK_ONLY and P["lift"] is not None:
+        if TOP and TOP_V_SEARCH and not PICK_ONLY and P["lift"] is not None:
+            base_ = T_base[:3, 3]
+            R_top_side = np.column_stack([[0, 0, -1.0], np.cross(side, [0, 0, -1.0]), side])   # 수직 그대로, 몸통만 바구니 쪽
+            for cf_, cz_ in TOP_V_CARRY:
+                cg = base_ + fwd * cf_; cg[2] = cz_
+                P["carry"] = solve(cg, R_top, P["lift"], False)
+                if P["carry"] is not None: break
+            Dg = None
+            if P["carry"] is not None:
+                sd = P["carry"].copy(); sd[0] += yaw_turn
+                for sl_ in TOP_V_DROP_SIDE:
+                    Dg = D_ + side * (sl_ - float((D_ - base_) @ side)); Dg[2] = TOP_V_DROP_Z
+                    P["above"] = solve(Dg + [0, 0, 0.10], R_top_side, sd, False)
+                    P["drop"] = solve(Dg, R_top_side, P["above"], True) if P["above"] is not None else None
+                    if P["drop"] is not None: break
+                P["retreat"] = solve(Dg + [0, 0, 0.15], R_top_side, P["drop"], True) if P["drop"] is not None else None
+            ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
+            ik_report[n]["grasp_point"] = np.round(G, 3).tolist(); ik_report[n]["drop_point"] = None if Dg is None else np.round(Dg, 3).tolist()
+            ik_report[n]["carry_point"] = np.round(cg, 3).tolist()
+        elif TOP and not PICK_ONLY and P["lift"] is not None:
+            base_ = T_base[:3, 3]
+            cg = base_ + fwd * TOP_CARRY[0]; cg[2] = TOP_CARRY[1]
+            # TOP_ROTATE False: 같은 이동·놓기 지점을 그리퍼 수직 그대로 (돌리지 않음)
+            R_c = R_front if TOP_ROTATE else R_top
+            R_d = R_side if TOP_ROTATE else np.column_stack([[0, 0, -1.0], np.cross(side, [0, 0, -1.0]), side])
+            P["carry"] = solve(cg, R_c, np.radians(TOP_CARRY_REF) if TOP_ROTATE else P["lift"], False)
+            if P["carry"] is not None:
+                sd = P["carry"].copy(); sd[0] += yaw_turn
+                # 바구니 안 앞뒤 자리가 팔에서 멀어 안 닿으면 바구니 중심 쪽으로 당김 (원래 → 60 % → 중심, 가벼운 풀이 3 번까지, 11-28)
+                off_ = float((D_ - base_) @ fwd)
+                for k_ in (1.0, 0.6, 0.0):
+                    Dk = D_ - fwd * off_ * (1 - k_)
+                    Dg = Dk + side * (TOP_DROP[0] - float((Dk - base_) @ side)); Dg[2] = TOP_DROP[1]
+                    P["above"] = solve(Dg + [0, 0, TOP_DROP[2]], R_d, sd, True)
+                    P["drop"] = solve(Dg, R_d, P["above"], True) if P["above"] is not None else None
+                    if P["drop"] is not None: break
+                P["retreat"] = solve(Dg + [0, 0, 0.15], R_d, P["drop"], True) if P["drop"] is not None else None
+            else:
+                Dg = D_
+            ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
+            ik_report[n]["grasp_point"] = np.round(G, 3).tolist(); ik_report[n]["drop_point"] = np.round(Dg, 3).tolist()
+        elif not PICK_ONLY and P["lift"] is not None:
             # 바구니에서 봉투와 파지점의 상대 위치는 집을 때와 같음 (봉투 중심 기준 접근축 +15 mm, 아래 7 cm)
             Dg = D_ + side * GRASP_DEPTH + [0, 0, GRASP_DZ + DROP_EXTRA]
-            P["carry"] = solve(np.array([*(G - fwd * CARRY_BACK)[:2], CARRY_Z]), R_front, P["lift"], False)
+            if UPPER: Dg[2] = UPPER_DROP_Z[0]
+            P["carry"] = solve(np.array([*(G - fwd * CARRY_BACK)[:2], UPPER_CARRY_Z if UPPER else CARRY_Z]), R_front, P["lift"], False)
             if P["carry"] is not None:
                 sd = P["carry"].copy(); sd[0] += yaw_turn      # 들어 올린 자세에서 받침만 트레이 쪽으로 돈 자세를 시작값으로
-                P["above"] = solve(Dg + [0, 0, 0.15], R_side, sd, True)
+                P["above"] = solve(Dg + [0, 0, UPPER_DROP_Z[1] if UPPER else 0.15], R_side, sd, True)
                 P["drop"] = solve(Dg, R_side, P["above"], True) if P["above"] is not None else None
                 P["retreat"] = solve(Dg - side * 0.25 + [0, 0, 0.15], R_side, P["drop"], True) if P["drop"] is not None else None
             ik_report[n] = {k: (np.round(np.degrees(q), 1).tolist() if q is not None else "실패") for k, q in P.items()}
@@ -185,8 +281,9 @@ for bg in builtins._bags:
             SEQ.append((f"{n}:hold", P["lift"], SLIDE_CLOSE))
         else:
             SEQ += [(f"{n}:carry", P["carry"], SLIDE_CLOSE), (f"{n}:above", P["above"], SLIDE_CLOSE),
-                    (f"{n}:drop", P["drop"], SLIDE_CLOSE), (f"{n}:release", P["drop"], OPEN), (f"{n}:retreat", P["retreat"], OPEN),
-                    (f"{n}:home", q_now.copy(), OPEN)]
+                    (f"{n}:drop", P["drop"], SLIDE_CLOSE), (f"{n}:release", P["drop"], OPEN), (f"{n}:retreat", P["retreat"], OPEN)]
+            if not (TOP and TOP_SKIP_HOME):   # B안 (11-28): 봉투 사이 처음 자세 복귀 생략 → 손 뺀 뒤 바로 다음 봉투 위로 (마지막은 settle 이 처음 자세로)
+                SEQ.append((f"{n}:home", q_now.copy(), OPEN))
         continue
     # 잡는 자세를 먼저 풀고(손목 특이자세 |joint_5|<10° 제외), 접근·들기는 그 근처 해만 → 봉투 앞에서 손목이 비틀리지 않음
     P["grasp"] = solve(C_, R_front, q_now, False, avoid_singular=True)
@@ -220,9 +317,11 @@ FC = None
 if FORCE_GRIP and plan_ok:
     _fa = st.GetPrimAtPath(ARM).GetAttribute("echo:targetPadForceN")
     _target = float(_fa.Get()) if _fa and _fa.Get() is not None else 85.0
-    _bag = builtins._bags[0]["path"]
-    _sens = [sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/{f}", [_bag]) for f in ("FingerNegative", "FingerPositive")]
-    if any(x is None or x.sensor_count != 1 or x.filter_count != 1 for x in _sens):
+    if TOP or UPPER:   # 위쪽 파지: 85 N 에서 인양 때 6 cm 미끄러짐 (11-28) → 150 N (2FGP20 실제 최대 약 400 N 양쪽 합, 손가락 모터 최대 200 N 이내)
+        _target = TOP_PAD_FORCE_N
+    _bagp = [b["path"] for b in builtins._bags]      # 봉투 여러 개 → 핑거 ↔ 각 봉투 힘을 합쳐 씀 (쥔 봉투만 힘이 생김)
+    _sens = [sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/{f}", _bagp) for f in ("FingerNegative", "FingerPositive")]
+    if any(x is None or x.sensor_count != 1 or x.filter_count != len(_bagp) for x in _sens):
         raise RuntimeError("핑거 접촉력 센서 초기화 실패 (FingerNegative/Positive ↔ 봉투)")
     FC = {"target": _target, "lo": max(50.0, _target - 10.0), "hi": _target + 10.0, "cmd": np.zeros(2), "filt": np.zeros(2),
           "stable": 0, "peak": np.zeros(2), "active": False}
@@ -230,7 +329,7 @@ if FORCE_GRIP and plan_ok:
 SIGN = np.array([1.0, -1.0])     # FingerNegativeSlide + = 닫힘, FingerPositiveSlide − = 닫힘
 
 def force_update(dt):
-    meas = np.array([float(np.linalg.norm(x.get_contact_force_matrix(dt)[0, 0])) for x in _sens])
+    meas = np.array([float(np.linalg.norm(x.get_contact_force_matrix(dt)[0].sum(axis=0))) for x in _sens])
     if not np.all(np.isfinite(meas)):
         meas = np.zeros(2)
     FC["filt"] = 0.8 * FC["filt"] + 0.2 * meas
@@ -240,7 +339,7 @@ def force_update(dt):
     FC["stable"] = FC["stable"] + 1 if ok else 0
     return FC["cmd"] * SIGN
 
-S = {"phase": "init", "done": False, "log": [], "fk_err_mm": fk_err, "plan_ok": plan_ok, "t": 0.0, "variant": VARIANT}
+S = {"phase": "init", "done": False, "log": [], "fk_err_mm": fk_err, "plan_ok": plan_ok, "t": 0.0, "variant": VARIANT, "grasp_mode": GRASP_MODE, "ik": ik_report}
 builtins._m13_state = S
 if plan_ok:
     S.update(i=0, st=0.0, q_from=q_now.copy(), s_from=np.zeros(2))

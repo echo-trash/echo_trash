@@ -1,0 +1,172 @@
+[
+  {
+    "item": "토픽 수신 /arm_robot/scan",
+    "status": "PASS",
+    "detail": "LaserScan, 35개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /camera/rgb/image_raw",
+    "status": "PASS",
+    "detail": "Image, 36개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /camera/depth/image_rect_raw",
+    "status": "PASS",
+    "detail": "Image, 36개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /camera/depth/points",
+    "status": "PASS",
+    "detail": "PointCloud2, 36개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /camera/camera_info",
+    "status": "PASS",
+    "detail": "CameraInfo, 36개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /tf",
+    "status": "PASS",
+    "detail": "TFMessage, 37개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /tf_static",
+    "status": "PASS",
+    "detail": "TFMessage, 1개 수신, 약 0.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /clock",
+    "status": "PASS",
+    "detail": "Clock, 35개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /arm_robot/joint_states",
+    "status": "PASS",
+    "detail": "JointState, 36개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "토픽 수신 /arm_robot/odom",
+    "status": "PASS",
+    "detail": "Odometry, 36개 수신, 약 2.0 Hz (wall-clock, 실시간 비율 0.33)"
+  },
+  {
+    "item": "LaserScan 형식",
+    "status": "True",
+    "detail": "frame_id=arm_robot/lidar_link, angle [-180.0, 179.9] deg, inc 0.113 deg, 3200 beams, range [0.26, 30.0] m"
+  },
+  {
+    "item": "6. LiDAR 장애물 0deg",
+    "status": "PASS",
+    "detail": "측정 1.391 m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 장애물 30deg",
+    "status": "PASS",
+    "detail": "측정 1.357 m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 장애물 90deg",
+    "status": "PASS",
+    "detail": "측정 1.391 m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 장애물 150deg",
+    "status": "FAIL",
+    "detail": "측정 nan m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 장애물 180deg",
+    "status": "PASS",
+    "detail": "측정 1.385 m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 장애물 225deg (기둥 사각지대 예상)",
+    "status": "PASS",
+    "detail": "측정 nan m (예상 1.40 m) → 기둥에 가려 미감지 = 예상대로"
+  },
+  {
+    "item": "6. LiDAR 장애물 270deg",
+    "status": "PASS",
+    "detail": "측정 1.389 m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 장애물 330deg",
+    "status": "FAIL",
+    "detail": "측정 nan m (예상 1.40 m)"
+  },
+  {
+    "item": "6. LiDAR 기둥 사각지대",
+    "status": "FAIL",
+    "detail": "측정 141.8 deg / 예측 42.8 deg; 측정 구간 [(-180.0, -180.0), (-140.3, -129.7), (-59.8, 0.0), (25.0, 25.0), (26.0, 26.0), (26.7, 26.7), (28.4, 28.4), (39.7, 50.3), (120.2, 179.9)]; 예측(기둥) [(39.6, 50.4), (129.6, 140.4), (-140.4, -129.6), (-50.4, -39.6)]"
+  },
+  {
+    "item": "6. 차체·상판에 의한 감지 방해 없음",
+    "status": "PASS",
+    "detail": "1m 이내 유효 반사 0개 (기둥 반사는 near range 0.26 m 로 제거)"
+  },
+  {
+    "item": "LiDAR 는 낮은 상자(높이 0.1m) 미감지 (평면 아래)",
+    "status": "INFO",
+    "detail": "23deg 방향 최소 거리 1.40 m → 카메라로 보완 필요"
+  },
+  {
+    "item": "7. RGB 영상",
+    "status": "True",
+    "detail": "640x360 rgb8, frame camera_color_optical_frame, 픽셀 표준편차 46.6"
+  },
+  {
+    "item": "7. Depth 영상",
+    "status": "True",
+    "detail": "640x360 32FC1, 유효 픽셀 100%, 중앙 depth 0.599 m (바닥 기하 예상 0.600 m)"
+  },
+  {
+    "item": "7. CameraInfo",
+    "status": "PASS",
+    "detail": "fx 337.2 (예상 337.2), fy 337.2, cx 320.0, cy 180.0, frame camera_color_optical_frame"
+  },
+  {
+    "item": "7. PointCloud",
+    "status": "True",
+    "detail": "230400점, frame camera_color_optical_frame, 표본 20946점 중 바닥(|z|<2cm) 74%"
+  },
+  {
+    "item": "7. 카메라로 낮은 장애물 감지 (PointCloud)",
+    "status": "PASS",
+    "detail": "낮은 상자 영역 점 1595개 (상자 윗면 z≈0.10m, 점 z 최대 0.101)"
+  },
+  {
+    "item": "8. TF 연결",
+    "status": "PASS",
+    "detail": "필수 edge 8/8, 누락 []; 전체 edge 16개"
+  },
+  {
+    "item": "TF 트리 (프레임당 부모 1개, world→odom 미발행)",
+    "status": "PASS",
+    "detail": "부모 중복 {}, world 포함 False"
+  },
+  {
+    "item": "TF base_link→lidar_link 값",
+    "status": "PASS",
+    "detail": "(-0.015, 0.000, 0.370) 예상 [-0.015  0.     0.37 ] [tf_static]"
+  },
+  {
+    "item": "TF optical frame 방향 (시선 = 전방 하향)",
+    "status": "PASS",
+    "detail": "optical +Z in base_link = [ 0.866  0.    -0.5  ] (예상 [ 0.866  0.    -0.5  ])"
+  },
+  {
+    "item": "/clock 단조 증가 (sim time)",
+    "status": "PASS",
+    "detail": "0.97 → 5.80 s"
+  },
+  {
+    "item": "joint_states 관절 구성",
+    "status": "PASS",
+    "detail": "20개: ['fl_steering_joint', 'fr_steering_joint', 'rl_steering_joint', 'rr_steering_joint', 'fl_wheel', 'fr_wheel', 'rl_wheel', 'rr_wheel', 'joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'joint_6', 'finger_joint', 'left_inner_knuckle_joint', 'left_outer_knuckle_joint', 'right_inner_knuckle_joint', 'right_inner_finger_joint', 'left_inner_finger_joint']"
+  },
+  {
+    "item": "LiDAR 사각지대 상세",
+    "status": "INFO",
+    "detail": "{'measured_sectors_deg': [(-180.0, -180.0), (-140.3, -129.7), (-59.8, 0.0), (25.0, 25.0), (26.0, 26.0), (26.7, 26.7), (28.4, 28.4), (39.7, 50.3), (120.2, 179.9)], 'predicted_pillar_sectors_deg': [(39.6, 50.4), (129.6, 140.4), (-140.4, -129.6), (-50.4, -39.6)]}"
+  }
+]

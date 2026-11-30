@@ -44,6 +44,17 @@ if WITH_ARM:
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)
+# /clock 은 Arm AMR USD 만 발행 (두 대 같이 띄울 때 중복 방지, tray_config.PUBLISH_CLOCK = False)
+#  → Arm 없이 Tray 만 띄우면 /clock 이 없어 Nav2(use_sim_time) 가 시작을 못 함 (11-28) → 씬에 시계 그래프 추가
+if not WITH_ARM and not st.GetPrimAtPath("/World/ClockGraph"):
+    import omni.graph.core as og
+    og.Controller.edit({"graph_path": "/World/ClockGraph", "evaluator_name": "execution"}, {
+        og.Controller.Keys.CREATE_NODES: [("Tick", "omni.graph.action.OnPlaybackTick"), ("Ctx", "isaacsim.ros2.bridge.ROS2Context"),
+                                          ("Time", "isaacsim.core.nodes.IsaacReadSimulationTime"), ("Pub", "isaacsim.ros2.bridge.ROS2PublishClock")],
+        og.Controller.Keys.CONNECT: [("Tick.outputs:tick", "Pub.inputs:execIn"), ("Ctx.outputs:context", "Pub.inputs:context"),
+                                     ("Time.outputs:simulationTime", "Pub.inputs:timeStamp")],
+        og.Controller.Keys.SET_VALUES: [("Pub.inputs:topicName", "/clock")]})
+    print("Tray 단독 → /clock 그래프 추가")
 from isaacsim.core.utils.viewports import set_camera_view
 set_camera_view(eye=[-5.6, 1.0, 2.2], target=[-7.5, 2.7, 0.5])
 print("scene ready")

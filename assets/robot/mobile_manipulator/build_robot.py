@@ -316,15 +316,27 @@ gray = (0.55, 0.56, 0.58)
 geo = f"{MOUNT}/geometry"
 stage.DefinePrim(geo, "Xform")
 add_box(stage, f"{geo}/top_plate", (0, 0, S.height - S.plate_thickness / 2), (sx, sy, S.plate_thickness), gray)
-pillar_xy = [(sgx * (sx / 2 - px / 2), sgy * (sy / 2 - py / 2)) for sgx in (1, -1) for sgy in (1, -1)]
+# 기둥: 바깥 모서리 간격 = pillar_span (Tray AMR 처럼 상판이 기둥 밖으로 나온 구조면 상판보다 좁음)
+spx, spy = S.pillar_span
+pillar_xy = [(sgx * (spx / 2 - px / 2), sgy * (spy / 2 - py / 2)) for sgx in (1, -1) for sgy in (1, -1)]
 for i, (x, y) in enumerate(pillar_xy):
     add_box(stage, f"{geo}/pillar_{i}", (x, y, ph / 2), (px, py, ph), gray)
+box_parts = []
+if S.has_controller_box:
+    # 받침대 상판 위 컨트롤러 박스 (충돌체 + 질량) → 그 위 팔 장착판
+    bx, by, bz = S.controller_box_size
+    apx, apy = S.arm_plate_size_xy; apt = S.arm_plate_thickness
+    add_box(stage, f"{geo}/controller_box", (0, 0, S.height + bz / 2), (bx, by, bz), (0.85, 0.86, 0.88))
+    add_box(stage, f"{geo}/arm_plate", (0, 0, S.height + bz + apt / 2), (apx, apy, apt), gray)
+    box_parts = [(S.controller_box_mass, np.array([0, 0, S.height + bz / 2]), np.array([bx, by, bz])),
+                 (S.plate_density * apx * apy * apt, np.array([0, 0, S.height + bz + apt / 2]), np.array([apx, apy, apt]))]
 
 # 질량/관성 (박스 근사, 평행축 정리)
 m_plate = S.plate_density * sx * sy * S.plate_thickness
 m_pillar = S.pillar_linear_mass * ph
 parts = [(m_plate, np.array([0, 0, S.height - S.plate_thickness / 2]), np.array([sx, sy, S.plate_thickness]))]
 parts += [(m_pillar, np.array([x, y, ph / 2]), np.array([px, py, ph])) for x, y in pillar_xy]
+parts += box_parts
 m_tot = sum(p[0] for p in parts)
 com = sum(p[0] * p[1] for p in parts) / m_tot
 inertia = np.zeros(3)
@@ -338,12 +350,13 @@ mass_api.CreateCenterOfMassAttr(Gf.Vec3f(*com.tolist()))
 mass_api.CreateDiagonalInertiaAttr(Gf.Vec3f(*inertia.tolist()))
 report["stand"] = {"mass_kg": round(m_tot, 3), "com_in_mount": np.round(com, 4).tolist(),
                    "diag_inertia": np.round(inertia, 5).tolist(), "height": S.height,
-                   "plate": [sx, sy, S.plate_thickness], "pillar": [px, py, ph],
+                   "plate": [sx, sy, S.plate_thickness], "pillar": [px, py, ph], "pillar_span": list(S.pillar_span),
+                   "controller_box": {"size": list(S.controller_box_size), "mass_kg": S.controller_box_mass} if S.has_controller_box else None,
                    "center_xy_in_base": list(S.center_xy), "top_z_in_base": S.top_z}
 
 # 팔 장착 기준 프레임 (TF: arm_base_link)
 arm_base_frame = stage.DefinePrim(f"{MOUNT}/{C.FRAME_ARM_BASE}", "Xform")
-set_pose(arm_base_frame, (0, 0, S.height + C.ARM.mount_z_offset), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
+set_pose(arm_base_frame, (0, 0, S.arm_top_h + C.ARM.mount_z_offset), Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 0, 1), math.degrees(C.ARM.mount_yaw)).GetQuat()))
 
 # ---------------------------------------------------------------------------
 # 3. 로봇팔 참조 + World 고정 관절 해제 + 받침대에 Fixed Joint
@@ -464,6 +477,18 @@ for rel in C.ARM.extra_articulation_roots:
     xr.RemoveAPI(PhysxSchema.PhysxArticulationAPI)
     report.setdefault("arm_extra_articulation_roots_removed", []).append(rel)
 
+# 팔 관절 최대 토크를 실제 로봇 값으로 (C.ARM.joint_max_torque_nm) — 강성·감쇠는 원본 유지
+if C.ARM.joint_max_torque_nm:
+    _jp = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(ARM_ROOT)) if p.IsA(UsdPhysics.RevoluteJoint)}
+    for jn, tq in zip(C.ARM.arm_joints, C.ARM.joint_max_torque_nm):
+        if jn not in _jp:
+            warn(f"토크 설정할 관절 {jn} 없음"); continue
+        drv = UsdPhysics.DriveAPI.Get(_jp[jn], "angular")
+        before = drv.GetMaxForceAttr().Get()
+        drv.CreateMaxForceAttr().Set(float(tq))
+        report.setdefault("arm_joint_max_torque_nm", {})[jn] = [before, tq]
+    print("[arm torque] 원본 → 실제:", report.get("arm_joint_max_torque_nm"))
+
 arm_base = f"{ARM_ROOT}/{C.ARM.base_link}"
 j1 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_mount_joint")
 j1.CreateBody0Rel().SetTargets([BASE])
@@ -475,7 +500,7 @@ j1.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
 j2 = UsdPhysics.FixedJoint.Define(stage, f"{JOINTS}/arm_base_joint")
 j2.CreateBody0Rel().SetTargets([MOUNT])
 j2.CreateBody1Rel().SetTargets([arm_base])
-j2.CreateLocalPos0Attr(Gf.Vec3f(0, 0, S.height))
+j2.CreateLocalPos0Attr(Gf.Vec3f(0, 0, S.arm_top_h))
 j2.CreateLocalRot0Attr(Gf.Quatf(arm_q))
 j2.CreateLocalPos1Attr(Gf.Vec3f(0, 0, 0))
 j2.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
@@ -492,7 +517,7 @@ for rel_name, targets in (("isaac:physics:robotJoints", [f"{JOINTS}/arm_mount_jo
 # 4. LiDAR: base_link 자식 (받침대 아래 중앙), RTX RPLIDAR S2E
 # ---------------------------------------------------------------------------
 lidar_link = stage.DefinePrim(f"{BASE}/{C.PRIM_LIDAR}", "Xform")
-set_pose(lidar_link, (S.center_xy[0], S.center_xy[1], C.LIDAR_SCAN_Z))
+set_pose(lidar_link, (C.ARM_LIDAR_XY[0], C.ARM_LIDAR_XY[1], C.ARM_LIDAR_SCAN_Z))   # 앞 범퍼 위 (받침대 자리는 컨트롤러 박스)
 # 하우징은 스캔 평면 '아래'에만 (평면을 가리면 모든 빔이 막힘), 충돌체 없음
 housing = UsdGeom.Cylinder.Define(stage, f"{BASE}/{C.PRIM_LIDAR}/housing")
 housing.CreateRadiusAttr(C.LIDAR_HOUSING_RADIUS)
@@ -532,7 +557,7 @@ for a in lidar_sensor.GetAttributes():
         near_attr = a
 if near_attr is not None:
     report["lidar_near_range_original"] = near_attr.Get()
-    near_attr.Set(C.LIDAR_MIN_RANGE_M)
+    near_attr.Set(C.ARM_LIDAR_MIN_RANGE_M)
     report["lidar_near_range_attr"] = near_attr.GetName()
 else:
     warn("LiDAR near range 속성을 찾지 못해 기본값 사용 (기둥 반사가 scan 에 포함될 수 있음)")
@@ -651,7 +676,7 @@ add_graph_node("LidarScanAssembler", "omni.graph.scriptnode.ScriptNode", graph=G
                    ("frameId", S_.String, C.FRAME_LIDAR, None),
                    ("numBins", S_.Int, C.LIDAR_SCAN_BINS, None),
                    ("scanRateHz", S_.Double, C.LIDAR_SCAN_RATE_HZ, None),
-                   ("rangeMin", S_.Double, C.LIDAR_MIN_RANGE_M, None),
+                   ("rangeMin", S_.Double, C.ARM_LIDAR_MIN_RANGE_M, None),
                    ("rangeMax", S_.Double, C.LIDAR_MAX_RANGE_M, None),
                ] + script_inputs("lidar_scan_assembler_script.py"))
 
@@ -676,6 +701,57 @@ set_targets("FrontCamRenderProduct", "inputs:cameraPrim", [str(cam.GetPath())])
 missing_tf = [l for l in C.ARM.tf_links if not stage.GetPrimAtPath(f"{ARM_ROOT}/{l}").IsValid()]
 if missing_tf:
     warn(f"TF 대상 팔 링크 없음: {missing_tf}")
+
+# ---------------------------------------------------------------------------
+# 6-0. 충돌체 자르기 (C.ARM.collider_crop): 범위 안 점만으로 볼록 껍데기 충돌체를 새로 만들고 원본 충돌은 끔 (시각 메쉬는 그대로)
+#   M0609 base_link: 메쉬에 늘어진 케이블 포함 → 껍데기가 34 cm 쐐기 → 몸통 회전 시 link_2 가 허공에서 걸림 (11-28)
+# ---------------------------------------------------------------------------
+from scipy.spatial import ConvexHull  # noqa: E402
+for rel, (lo, hi) in C.ARM.collider_crop.items():
+    body = stage.GetPrimAtPath(f"{ARM_ROOT}/{rel}")
+    if not body.IsValid():
+        warn(f"충돌체 자를 강체 {rel} 없음"); continue
+    Bi = np.linalg.inv(np.array(UsdGeom.Xformable(body).ComputeLocalToWorldTransform(0)).T)
+    pts, cols = [], []
+    for q in Usd.PrimRange(body):
+        if q != body and q.HasAPI(UsdPhysics.RigidBodyAPI):
+            continue
+        if q.HasAPI(UsdPhysics.CollisionAPI):
+            cols.append(q)
+            for m in Usd.PrimRange(q):
+                if m.IsA(UsdGeom.Mesh):
+                    X = np.array(UsdGeom.Mesh(m).GetPointsAttr().Get() or [], float)
+                    if len(X):
+                        Mw = np.array(UsdGeom.Xformable(m).ComputeLocalToWorldTransform(0)).T
+                        pts.append(((Bi @ Mw) @ np.c_[X, np.ones(len(X))].T).T[:, :3])
+    if not pts:
+        warn(f"{rel}: 충돌 메쉬 점 없음"); continue
+    P = np.vstack(pts); keep = np.all((P >= np.array(lo)) & (P <= np.array(hi)), axis=1); K = P[keep]
+    for q in cols:
+        q.CreateAttribute("physics:collisionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    # 높이 구간별 볼록 껍데기 (collider_slices_z 없으면 하나)
+    bands = C.ARM.collider_slices_z.get(rel, [(-1e9, 1e9)])
+    Vall, pieces = [], []
+    for bi, (z0, z1) in enumerate(bands):
+        Kb = K[(K[:, 2] >= z0) & (K[:, 2] <= z1)]
+        if len(Kb) < 4:
+            warn(f"{rel}: z {z0}~{z1} 구간 점 부족 ({len(Kb)})"); continue
+        h = ConvexHull(Kb); V = Kb[h.vertices]; idx = {v: i for i, v in enumerate(h.vertices)}
+        name = "collisions_cropped" if len(bands) == 1 else f"collisions_cropped_{bi}"
+        cm = UsdGeom.Mesh.Define(stage, f"{body.GetPath()}/{name}")
+        cm.CreatePointsAttr([Gf.Vec3f(*v) for v in V.tolist()])
+        cm.CreateFaceVertexCountsAttr([3] * len(h.simplices))
+        cm.CreateFaceVertexIndicesAttr([int(idx[i]) for tri in h.simplices for i in tri])
+        cm.CreatePurposeAttr(UsdGeom.Tokens.guide)
+        UsdPhysics.CollisionAPI.Apply(cm.GetPrim())
+        UsdPhysics.MeshCollisionAPI.Apply(cm.GetPrim()).CreateApproximationAttr(UsdPhysics.Tokens.convexHull)
+        Vall.append(V); pieces.append({"z": [z0, z1], "xy_half": np.round(np.abs(V[:, :2]).max(0), 3).tolist(), "z_range": np.round([V[:, 2].min(), V[:, 2].max()], 4).tolist()})
+    V = np.vstack(Vall)
+    report.setdefault("collider_crop", {})[rel] = {"points_total": int(len(P)), "points_kept": int(keep.sum()),
+                                                  "extent_before": [np.round(P.min(0), 3).tolist(), np.round(P.max(0), 3).tolist()],
+                                                  "extent_after": [np.round(V.min(0), 3).tolist(), np.round(V.max(0), 3).tolist()],
+                                                  "pieces": pieces}
+    print(f"[collider crop] {rel}: 점 {len(P)} → {int(keep.sum())}, 범위 {np.round(V.min(0), 3).tolist()} ~ {np.round(V.max(0), 3).tolist()}")
 
 # ---------------------------------------------------------------------------
 # 6-1. 자기 충돌 켜기 + 원래 붙어 있는 강체 쌍만 제외 (팔이 차체·받침대·라이다를 관통하던 문제, 11-28)
@@ -706,11 +782,41 @@ if C.SELF_COLLISION_ENABLED:
     boxes_c = {k: v for k, v in boxes_c.items() if np.all(np.isfinite(v[0]))}
     keys = sorted(boxes_c)
     g = C.SELF_COLLISION_FILTER_GAP
+
+    # 관절 연결 그래프: 충돌체 없는 강체(tool0 등)는 통과해서 '바로 이웃한 충돌 강체'를 찾음
+    adj = {k: set() for k in body_set}
+    for p in Usd.PrimRange(root):
+        if p.IsA(UsdPhysics.Joint) and p.IsActive():
+            j = UsdPhysics.Joint(p)
+            b0 = [str(t) for t in j.GetBody0Rel().GetTargets()]; b1 = [str(t) for t in j.GetBody1Rel().GetTargets()]
+            if b0 and b1 and b0[0] in adj and b1[0] in adj:
+                adj[b0[0]].add(b1[0]); adj[b1[0]].add(b0[0])
+
+    def joint_neighbors(a):
+        seen, stack, out = {a}, list(adj[a]), set()
+        while stack:
+            n = stack.pop()
+            if n in seen:
+                continue
+            seen.add(n)
+            if n in boxes_c:
+                out.add(n)
+            else:
+                stack.extend(adj[n])
+        return out
+
+    nbr = {k: joint_neighbors(k) for k in keys}
+    arm_prefix = ARM_ROOT + "/"
     filtered = []
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:
             (alo, ahi), (blo, bhi) = boxes_c[a], boxes_c[b]
-            if np.all(alo - g <= bhi) and np.all(blo - g <= ahi):
+            close = np.all(alo - g <= bhi) and np.all(blo - g <= ahi)
+            # 팔 내부 쌍은 관절로 바로 이웃한 경우만 제외 (11-28: AABB 기준만 쓰니 link_4·link_5 ↔ 그리퍼 몸체까지 빠져 관통 감지 못 함)
+            # 차체 쪽 쌍(바퀴↔차체, 팔 받침↔차체 등)은 원본 에셋이 겹쳐 만들어져 있어 기존 AABB 기준 유지
+            if a.startswith(arm_prefix) and b.startswith(arm_prefix):
+                close = b in nbr[a]
+            if close:
                 UsdPhysics.FilteredPairsAPI.Apply(stage.GetPrimAtPath(a)).CreateFilteredPairsRel().AddTarget(Sdf.Path(b))
                 filtered.append([a.replace(ROOT, ""), b.replace(ROOT, "")])
     base_prim.GetAttribute("physxArticulation:enabledSelfCollisions").Set(True)
@@ -763,12 +869,12 @@ coll_groups = {
     "arm_link_1": f"{ARM_ROOT}/link_1/collisions",
 }
 boxes = {k: world_aabb(stage, v) for k, v in coll_groups.items() if stage.GetPrimAtPath(v).IsValid()}
-for pillar in range(4):
+for pillar in range(len(pillar_xy)):
     boxes[f"pillar_{pillar}"] = world_aabb(stage, f"{geo}/pillar_{pillar}")
 boxes["lidar_housing"] = world_aabb(stage, str(housing.GetPath()), ("default",))
 overlaps = {}
 pairs = [("base_collision", "stand"), ("stand", "arm_base_link"), ("lidar_housing", "base_collision")] + \
-        [("lidar_housing", f"pillar_{i}") for i in range(4)]
+        [("lidar_housing", f"pillar_{i}") for i in range(len(pillar_xy))] + [("lidar_housing", "stand")]
 for a, b in pairs:
     if a in boxes and b in boxes:
         hit, d = aabb_overlap(boxes[a], boxes[b])
