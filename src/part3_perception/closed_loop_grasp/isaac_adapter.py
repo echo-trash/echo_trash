@@ -651,6 +651,23 @@ class IsaacArmActuator(ArmActuator):
             time.sleep(0.10)
         return True
 
+    def step_toward_joints(
+        self,
+        q_target: np.ndarray,
+        speed_scale: float = 1.0,
+        dt_s: float = 0.25,
+    ) -> Tuple[bool, bool]:
+        """비블로킹 서보 스텝: q_target만 즉시 갱신하고 dt_s 동안 이동 후 도달 여부 반환."""
+        q_list = [float(x) for x in q_target]
+        vmax = max(0.15, 0.90 * float(speed_scale))
+        self.session.run_code(
+            f"import builtins, numpy as np; c=builtins._clg; c['arm_vmax']={vmax}; c['q_target']=np.array({q_list}, dtype=float)"
+        )
+        time.sleep(max(0.05, float(dt_s)))
+        q_cur = self.get_joint_positions()
+        reached = float(np.max(np.abs(q_cur - q_target))) < 0.04
+        return True, reached
+
     def move_joint_path(self, q_path: List[np.ndarray], speed_scale: float = 1.0) -> bool:
         for q in q_path:
             if not self.move_joints(q, speed_scale=speed_scale):

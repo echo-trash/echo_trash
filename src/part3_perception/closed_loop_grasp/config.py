@@ -173,7 +173,7 @@ class KinematicsConfig:
 class ExecutorConfig:
     """M6 폐루프 실행기 및 실패 복구 파라미터."""
 
-    replan_interval_s: float = 0.5  # TODO(param): 저주파 재계획 주기
+    replan_interval_s: float = 0.35  # TODO(param): 이동 중 실시간 재계획 주기 (~3Hz)
     hysteresis_margin: float = 0.25  # TODO(param): 새 1등 후보 교체 최소 점수차
     commit_distance_m: float = 0.30  # TODO(param): 카메라 최소거리 근접 COMMIT 시점
     verify_lift_m: float = 0.08  # TODO(param): VERIFY 소량 리프트 높이

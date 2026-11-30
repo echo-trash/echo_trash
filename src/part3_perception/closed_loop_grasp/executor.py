@@ -287,43 +287,84 @@ class ClosedLoopGraspExecutor:
                 )
                 self.stage = ExecStage.PREGRASP_MOVE
 
-            # 3) PREGRASP_MOVE (상단 안전 경유 Hover -> Pre-grasp -> 저주파 재계획 + 히스테리시스)
+            # 3) PREGRASP_MOVE (Hover -> Pre-grasp 전체 구간 비블로킹 연속 서보 + 3D 거리 기준 실시간 추적)
             assert self._current_target is not None
             if self.stage == ExecStage.PREGRASP_MOVE:
-                # 사전 개구 설정
                 self.arm.set_gripper_width(self._current_target.grasp.pre_open_width_m, compliant=False)
                 assert self._current_target.q_pre is not None
-                # 차체/장애물 충돌 방지를 위해 T_pre 위쪽(+0.22m) 안전 고도(Hover)를 먼저 경유
-                T_hover = self._current_target.grasp.T_pre_base.copy()
-                T_hover[2, 3] += 0.22
-                q_hover, ok_h, _ = self.verifier.backend.ik(T_hover, self._current_target.q_pre, iters=50)
-                if ok_h:
-                    self.arm.move_joints(q_hover, speed_scale=0.6 if dry_run else 0.8)
-                moved = self.arm.move_joints(self._current_target.q_pre, speed_scale=0.6 if dry_run else 1.0)
-                if not moved:
-                    retries += 1
-                    self.stage = self._recover(FailureType.UNEXPECTED_CONTACT, now_s)
-                    continue
 
-                # 저주파 재계획 (관측이 남아있고 COMMIT 거리 바깥이면 1회 갱신)
-                tcp_now = self.verifier.backend.fk(self.arm.get_joint_positions())[-1][:3, 3]
-                dist_to_obj = float(np.linalg.norm(tcp_now[:2] - hyp.center_xy))
-                if dist_to_obj > ecfg.commit_distance_m:
+                def _compute_hover_q(tgt: ScoredGrasp) -> Optional[np.ndarray]:
+                    T_h = tgt.grasp.T_pre_base.copy()
+                    T_h[2, 3] += 0.22
+                    assert tgt.q_pre is not None
+                    q_h, ok_h, _ = self.verifier.backend.ik(T_h, tgt.q_pre, iters=50)
+                    return q_h if ok_h else None
+
+                q_hover = _compute_hover_q(self._current_target)
+                servo_phase = "hover" if q_hover is not None else "pregrasp"
+                servo_failed = False
+
+                for _step in range(32):
+                    assert self._current_target.q_pre is not None
+                    q_goal = q_hover if (servo_phase == "hover" and q_hover is not None) else self._current_target.q_pre
+                    ok_s, reached = self.arm.step_toward_joints(
+                        q_goal,
+                        speed_scale=0.6 if dry_run else 0.85,
+                        dt_s=0.25,
+                    )
+                    if not ok_s:
+                        retries += 1
+                        self.stage = self._recover(FailureType.UNEXPECTED_CONTACT, now_s)
+                        servo_failed = True
+                        break
+
+                    # 3D 직선 거리(TCP <-> 물체 중심) 확인 -> COMMIT 거리 이내 진입 시 관측 종료 후 직선 진입
+                    tcp_now = self.verifier.backend.fk(self.arm.get_joint_positions())[-1][:3, 3]
+                    obj_ref_3d = np.array([hyp.center_xy[0], hyp.center_xy[1], hyp.floor_z_m + 0.5 * hyp.height_m])
+                    dist_3d = float(np.linalg.norm(tcp_now - obj_ref_3d))
+                    if servo_phase == "pregrasp" and dist_3d <= ecfg.commit_distance_m:
+                        self._log_event(ExecStage.PREGRASP_MOVE, "commit_distance_reached", {"dist_3d_m": round(dist_3d, 3)})
+                        break
+
+                    # 이동 중 실시간 관측 및 저주파 재계획 (쓰레기 위치/형태 지속 추적)
                     prev_center = hyp.center_xy.copy()
                     wm_new, hyp_new = self._observe_once()
                     if wm_new is not None and hyp_new is not None:
-                        # 물체가 크게 이동했으면 OBJECT_MOVED
+                        hyp = hyp_new
                         if float(np.linalg.norm(hyp_new.center_xy - prev_center)) > 0.12:
                             retries += 1
                             self.stage = self._recover(FailureType.OBJECT_MOVED, float(wm_new.timestamp_s))
-                            continue
+                            servo_failed = True
+                            break
                         if (wm_new.timestamp_s - self._last_replan_s) >= ecfg.replan_interval_s:
-                            _, feas_new = self._plan_candidates(wm_new, hyp_new, self.arm.get_joint_positions(), float(wm_new.timestamp_s))
+                            _, feas_new = self._plan_candidates(
+                                wm_new, hyp_new, self.arm.get_joint_positions(), float(wm_new.timestamp_s)
+                            )
+                            self._log_event(
+                                ExecStage.PREGRASP_MOVE,
+                                "live_replan_tick",
+                                {
+                                    "phase": servo_phase,
+                                    "dist_3d_m": round(dist_3d, 3),
+                                    "center_xy": np.round(hyp_new.center_xy, 3).tolist(),
+                                    "mean_unc_m": round(float(np.mean(hyp_new.dir_uncertainty)), 4),
+                                    "ik_pass": len(feas_new),
+                                },
+                            )
                             if feas_new and self._should_replace_target(feas_new[0]):
                                 self._current_target = feas_new[0]
+                                q_hover = _compute_hover_q(self._current_target)
                                 self._log_event(ExecStage.PREGRASP_MOVE, "replan_switched", {"new_id": feas_new[0].grasp.grasp_id})
                             self._last_replan_s = float(wm_new.timestamp_s)
 
+                    if reached:
+                        if servo_phase == "hover":
+                            servo_phase = "pregrasp"
+                        else:
+                            break
+
+                if servo_failed:
+                    continue
                 self.stage = ExecStage.COMMIT
 
             # 4) COMMIT (마지막 가설로 관측 없이 직선 진입)

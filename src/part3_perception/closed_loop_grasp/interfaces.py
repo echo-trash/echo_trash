@@ -75,7 +75,21 @@ class ArmActuator(ABC):
 
     @abstractmethod
     def move_joints(self, q_target: np.ndarray, speed_scale: float = 1.0) -> bool:
-        """관절 목표 이동. 예기치 않은 접촉 등으로 중단되면 False."""
+        """관절 목표 이동 (도달까지 대기). 예기치 않은 접촉 등으로 중단되면 False."""
+
+    def step_toward_joints(
+        self,
+        q_target: np.ndarray,
+        speed_scale: float = 1.0,
+        dt_s: float = 0.25,
+    ) -> Tuple[bool, bool]:
+        """비블로킹 1스텝 서보 이동: (ok, reached) 반환.
+
+        - 이동 중 실시간 재계획(PREGRASP_MOVE)에서 호출.
+        - 기본 구현은 `move_joints`로 폴백해 기존 Mock 구현체와 100% 호환.
+        """
+        ok = self.move_joints(q_target, speed_scale=speed_scale)
+        return ok, ok
 
     @abstractmethod
     def move_joint_path(self, q_path: List[np.ndarray], speed_scale: float = 1.0) -> bool:
