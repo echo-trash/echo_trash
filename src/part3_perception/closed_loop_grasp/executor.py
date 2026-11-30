@@ -367,14 +367,27 @@ class ClosedLoopGraspExecutor:
                     continue
                 self.stage = ExecStage.COMMIT
 
-            # 4) COMMIT (마지막 가설로 관측 없이 직선 진입)
+            # 4) COMMIT (직선 진입 + 접촉력 감시 + 진입 중 물체 급이동 감지 시 즉시 재추적)
             if self.stage == ExecStage.COMMIT:
                 self._log_event(ExecStage.COMMIT, "commit_enter", {"grasp_id": self._current_target.grasp.grasp_id})
                 assert self._current_target.q_path is not None
-                ok_path = self.arm.move_joint_path(self._current_target.q_path, speed_scale=0.4 if dry_run else 0.7)
-                if not ok_path:
-                    retries += 1
-                    self.stage = self._recover(FailureType.UNEXPECTED_CONTACT, now_s)
+                commit_aborted = False
+                for q_wp in self._current_target.q_path:
+                    ok_wp = self.arm.move_joints(q_wp, speed_scale=0.4 if dry_run else 0.7)
+                    if not ok_wp:
+                        retries += 1
+                        self.stage = self._recover(FailureType.UNEXPECTED_CONTACT, now_s)
+                        commit_aborted = True
+                        break
+                    # 진입 도중 아직 카메라에 물체가 보이면 위치가 크게 밀렸는지 확인
+                    prev_c = hyp.center_xy.copy()
+                    wm_c, hyp_c = self._observe_once()
+                    if wm_c is not None and hyp_c is not None:
+                        if float(np.linalg.norm(hyp_c.center_xy - prev_c)) > 0.10:
+                            self.stage = self._recover(FailureType.OBJECT_MOVED, float(wm_c.timestamp_s))
+                            commit_aborted = True
+                            break
+                if commit_aborted:
                     continue
                 if dry_run:
                     self.stage = ExecStage.DONE

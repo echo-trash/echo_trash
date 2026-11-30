@@ -82,10 +82,13 @@ class GraspCandidateGenerator:
             tilt_rad=float(np.radians(ccfg.tol_tilt_deg)),
             pos_m=ccfg.tol_pos_m,
         )
-        # 2FGP20 슬라이드 오프셋: raw_max_open에서 필요한 개구만큼 남기고 안쪽으로 닫음
-        pre_slide_m = float(
-            np.clip(0.5 * (gcfg.raw_max_open_m - pre_open_w), 0.0, gcfg.max_finger_slide_m * 0.5)
-        )
+        # 감싸기는 완전 최대 개구(pre_slide_m=0.0)로 진입해 몸통을 쪼지 않고 양옆으로 감싸도록 보장
+        if grasp_type == GraspType.ENVELOPE:
+            pre_slide_m = 0.0
+        else:
+            pre_slide_m = float(
+                np.clip(0.5 * (gcfg.raw_max_open_m - pre_open_w), 0.0, gcfg.max_finger_slide_m * 0.5)
+            )
 
         flips = (False, True) if gcfg.is_symmetric_180 else (False,)
         out: List[Grasp] = []
@@ -205,7 +208,8 @@ class GraspCandidateGenerator:
             # 진입 깊이: 바닥 기준 df * height (너무 낮으면 패드 반높이/바닥 여유 보장)
             z_tgt = max(hyp.floor_z_m + df * hyp.height_m, hyp.floor_z_m + ccfg.floor_clearance_grasp_m + 0.05)
             tcp_g = np.array([hyp.center_xy[0], hyp.center_xy[1], z_tgt], dtype=float) + ax * ccfg.grasp_penetration_m
-            pre_open = min(gcfg.max_open_width_m, w_hi + ccfg.width_hard_margin_m + 0.03)
+            # 설계서 M6: 개구를 최대로 벌려 진입해 위치/방향 오차로 손가락이 봉투를 미는 현상 방지
+            pre_open = gcfg.max_open_width_m
 
             pair = self._make_pair(
                 next_id=gid,

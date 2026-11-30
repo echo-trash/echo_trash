@@ -213,14 +213,20 @@ class GraspEvaluator:
             dist_c = float(np.linalg.norm(grasp.tcp_grasp_base[:2] - c_samples[k]))
             c_align = float(np.exp(-((dist_c / 0.12) ** 2)))
             center_align_vals[k] = c_align
-            # 샘플 폭이 사전 개구보다 크면 강한 감점
+            # 샘플 폭이 사전 개구보다 크면 강한 감점, 반대로 좁은 축(폭 여유가 큰 방향)일수록 강한 가점
             w_pen = 0.0 if (grasp.grasp_type == GraspType.PINCH or w_samples[k] <= grasp.pre_open_width_m) else -2.0
+            w_margin_bonus = (
+                2.5 * max(0.0, gcfg.max_open_width_m - w_samples[k])
+                if grasp.grasp_type == GraspType.ENVELOPE
+                else 0.0
+            )
             sample_scores[k] = (
                 ecfg.w_wrap_ratio * wrap_ratio
                 + ecfg.w_center_align * c_align
                 + ecfg.w_obs_confidence * obs_conf
                 + ecfg.w_approach_ease * approach_ease
                 + ecfg.w_manipulability * manip
+                + w_margin_bonus
                 - ecfg.w_unknown_approach_pen * unk_app
                 - ecfg.w_unknown_close_pen * unk_cls
                 - type_pen

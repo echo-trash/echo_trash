@@ -299,9 +299,15 @@ class WorldModelBuilder:
         prev_occ_total = int(np.sum(self.obj_state == VoxelState.OCCUPIED_OBJ))
         _, inconsistent_cnt = self._carve_free_rays(t_bc, all_rays)
 
-        # 관측 불일치가 크고 실제로 겹침이 깨진 경우(물체 이동)에만 물체 레이어 리셋
+        # 관측 불일치가 크거나, 새 프레임 점군 중심이 직전 프레임 중심에서 8cm 이상 이동하면 즉시 물체 레이어 리셋
         ov_err_now = self._compute_overlap_error(obj_pts_base) if (self._frame_clouds and len(obj_pts_base) > 0) else 0.0
-        if (
+        center_shifted = False
+        if self._frame_clouds and len(obj_pts_base) >= 5:
+            prev_c = np.mean(self._frame_clouds[-1][:, :2], axis=0)
+            new_c = np.mean(obj_pts_base[:, :2], axis=0)
+            if float(np.linalg.norm(new_c - prev_c)) > 0.08:
+                center_shifted = True
+        if center_shifted or (
             prev_occ_total > 10
             and (inconsistent_cnt / max(1, prev_occ_total)) > wcfg.inconsistency_reset_ratio
             and ov_err_now > 3.0 * self.voxel_size

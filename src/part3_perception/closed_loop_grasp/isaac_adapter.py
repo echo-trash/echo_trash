@@ -181,18 +181,28 @@ if BAG_PRIM and st.GetPrimAtPath(BAG_PRIM).IsValid():
             sem.CreateSemanticTypeAttr().Set("class")
             sem.CreateSemanticDataAttr().Set("trash_bag")
 
-# 손목 카메라 클리핑 및 Replicator 어노테이터 부착
+# 손목 카메라 클리핑 및 Replicator 어노테이터 부착 (중복 생성 방지: 동일 카메라면 재사용)
 cam_p = st.GetPrimAtPath(WRIST_CAM)
 assert cam_p.IsValid(), f"Wrist camera not found: {WRIST_CAM}"
 UsdGeom.Camera(cam_p).CreateClippingRangeAttr(Gf.Vec2f(0.05, 50.0))
 
-rp_w = rep.create.render_product(WRIST_CAM, (CAM_W, CAM_H))
-rgb_w = rep.AnnotatorRegistry.get_annotator("rgb")
-dep_w = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
-sem_w = rep.AnnotatorRegistry.get_annotator("semantic_segmentation", init_params={"colorize": False})
-rgb_w.attach([rp_w.path])
-dep_w.attach([rp_w.path])
-sem_w.attach([rp_w.path])
+_prev_clg = getattr(builtins, "_clg", None)
+if (
+    isinstance(_prev_clg, dict)
+    and _prev_clg.get("wrist_cam") == WRIST_CAM
+    and _prev_clg.get("rp_w") is not None
+    and _prev_clg.get("rgb_w") is not None
+    and _prev_clg.get("dep_w") is not None
+):
+    rp_w = _prev_clg["rp_w"]
+    rgb_w = _prev_clg["rgb_w"]
+    dep_w = _prev_clg["dep_w"]
+else:
+    rp_w = rep.create.render_product(WRIST_CAM, (CAM_W, CAM_H))
+    rgb_w = rep.AnnotatorRegistry.get_annotator("rgb")
+    dep_w = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+    rgb_w.attach([rp_w.path])
+    dep_w.attach([rp_w.path])
 
 # USD 기구학 체인 추출 (호스트 UsdChainKinematicsBackend로 직렬화 전송)
 def _gf2np(M):
@@ -246,7 +256,6 @@ CLG = {
     "rp_w": rp_w,
     "rgb_w": rgb_w,
     "dep_w": dep_w,
-    "sem_w": sem_w,
     "q_target": None,
     "q_cmd": None,
     "grip_slide_target": 0.0,
@@ -257,6 +266,7 @@ CLG = {
     "links": None,
     "contact_views": None,
     "contact_N": 0.0,
+    "housing_N": 0.0,
     "T_base_arm0": None,
 }
 builtins._clg = CLG
@@ -279,10 +289,11 @@ def _on_step(dt):
             # 전방 +X(0.75m) 바닥 봉투를 손목 D455가 정면으로 내려다보는 관측 자세
             CLG["q_target"] = np.radians([0.0, -20.0, 105.0, 0.0, 60.0, -180.0])
             CLG["q_cmd"] = q0.copy()
-            # Filter-free 접촉력 뷰 (Rigid + Deformable 모두 호환)
+            # Filter-free 접촉력 뷰 (손가락 + Housing 모두 감시해 바닥/쓰레기 박치기 방지)
             cv_neg = sv.create_rigid_contact_view(f"{ARM_PATH}/Tool_2FGP20/FingerNegative", [])
             cv_pos = sv.create_rigid_contact_view(f"{ARM_PATH}/Tool_2FGP20/FingerPositive", [])
-            CLG["contact_views"] = (cv_neg, cv_pos)
+            cv_hsg = sv.create_rigid_contact_view(f"{ARM_PATH}/Tool_2FGP20/Housing", [])
+            CLG["contact_views"] = (cv_neg, cv_pos, cv_hsg)
             # T_base_arm0 계산
             xc = UsdGeom.XformCache()
             Twb = _gf2np(xc.GetLocalToWorldTransform(st.GetPrimAtPath(f"{ARM_ROOT}/base_link")))
@@ -309,18 +320,20 @@ def _on_step(dt):
     v.set_dof_position_targets(pos_tgt.reshape(1, -1), idx_arr)
     v.set_dof_velocity_targets(vel_tgt.reshape(1, -1), idx_arr)
 
-    # 접촉력 갱신
+    # 접촉력 갱신 (손가락 평균 + Housing)
     if CLG["contact_views"] is not None and dt > 1e-6:
         try:
             f0 = np.linalg.norm(CLG["contact_views"][0].get_net_contact_forces(dt))
             f1 = np.linalg.norm(CLG["contact_views"][1].get_net_contact_forces(dt))
+            fh = np.linalg.norm(CLG["contact_views"][2].get_net_contact_forces(dt))
             CLG["contact_N"] = float(0.5 * (f0 + f1))
+            CLG["housing_N"] = float(fh)
         except Exception:
             pass
 
 builtins._clg_phys_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(_on_step)
 
-# Timeline STOP 시 PhysX 뷰 핸들을 즉시 해제해 Isaac Sim 크래시(세그폴트) 원천 차단
+# Timeline STOP 시 PhysX 뷰 핸들만 안전 해제 (RenderProduct.destroy는 Vulkan 렌더러 크래시 유발하므로 호출 금지!)
 _prev_tl_sub = getattr(builtins, "_clg_tl_sub", None)
 if _prev_tl_sub is not None:
     try:
@@ -340,21 +353,6 @@ def _on_timeline_event(e):
             except Exception:
                 pass
             builtins._clg_phys_sub = None
-        # Replicator 어노테이터/렌더프로덕트 정리 (Stop 시 크래시 방지)
-        for k in ("rgb_w", "dep_w", "sem_w"):
-            ann = CLG.get(k)
-            rp = CLG.get("rp_w")
-            if ann is not None and rp is not None:
-                try:
-                    ann.detach([rp.path])
-                except Exception:
-                    pass
-        if CLG.get("rp_w") is not None:
-            try:
-                CLG["rp_w"].destroy()
-            except Exception:
-                pass
-            CLG["rp_w"] = None
 
 builtins._clg_tl_sub = tl.get_timeline_event_stream().create_subscription_to_pop(_on_timeline_event)
 print(json.dumps({"attached": True, "chain_meta": chain_meta}))
@@ -576,7 +574,6 @@ c = builtins._clg
 st = omni.usd.get_context().get_stage()
 rgb = c["rgb_w"].get_data()
 dep = c["dep_w"].get_data()
-sem = c["sem_w"].get_data()
 
 if rgb is None or dep is None or rgb.size == 0 or dep.size == 0:
     print(json.dumps({"ok": False}))
@@ -585,20 +582,10 @@ else:
     dep_f32 = np.asarray(dep).astype(np.float32)
     h, w = dep_f32.shape[:2]
 
-    # Replicator semantic mask 추출 ("trash_bag" 라벨)
-    sem_mask = np.zeros((h, w), dtype=bool)
-    if isinstance(sem, dict) and "data" in sem and "info" in sem:
-        sdata = np.asarray(sem["data"])
-        id_to_lbl = sem["info"].get("idToLabels", {})
-        for sid, ldict in id_to_lbl.items():
-            if "trash_bag" in str(ldict.values()):
-                sem_mask |= (sdata == int(sid))
-
     # 카메라 내부 파라미터 & 동기화 TF (USD -> camera_optical_frame: +X right, +Y down, +Z forward)
     xc = UsdGeom.XformCache()
     Twb = np.array(xc.GetLocalToWorldTransform(st.GetPrimAtPath(f"{c['arm_root']}/base_link")), dtype=float).T
     Twc_usd = np.array(xc.GetLocalToWorldTransform(st.GetPrimAtPath(c["wrist_cam"])), dtype=float).T
-    # USD 카메라는 -Z 전방, +Y 위쪽 -> optical frame(+Z 전방, +Y 아래쪽) 변환: diag(1, -1, -1)
     R_usd_to_opt = np.diag([1.0, -1.0, -1.0, 1.0])
     T_base_cam = np.linalg.inv(Twb) @ Twc_usd @ R_usd_to_opt
 
@@ -609,6 +596,21 @@ else:
     fx = w * fl / hap
     fy = h * fl / vap
     cx, cy = w * 0.5, h * 0.5
+
+    # semantic_segmentation 어노테이터 없이 Depth 기반 Mock 마스크 생성 (바닥 위 & 차체 밖 물체)
+    us, vs = np.meshgrid(np.arange(w, dtype=float), np.arange(h, dtype=float))
+    valid_d = np.isfinite(dep_f32) & (dep_f32 > 0.15) & (dep_f32 < 3.0)
+    z_c = np.where(valid_d, dep_f32, 0.0)
+    x_c = (us - cx) * z_c / fx
+    y_c = (vs - cy) * z_c / fy
+    pts_c = np.stack([x_c, y_c, z_c], axis=-1)
+    pts_b = pts_c @ T_base_cam[:3, :3].T + T_base_cam[:3, 3]
+    in_chassis = (
+        (pts_b[..., 0] >= -0.45) & (pts_b[..., 0] <= 0.44)
+        & (pts_b[..., 1] >= -0.32) & (pts_b[..., 1] <= 0.32)
+        & (pts_b[..., 2] <= 0.70)
+    )
+    sem_mask = valid_d & (pts_b[..., 2] > 0.03) & (pts_b[..., 2] < 0.65) & (~in_chassis) & (pts_b[..., 0] > 0.35) & (pts_b[..., 0] < 1.8) & (np.abs(pts_b[..., 1]) < 0.9)
 
     q_now = c["v"].get_dof_positions().reshape(-1)[c["ai"]].astype(float)
     buf = io.BytesIO()
@@ -678,14 +680,33 @@ class IsaacArmActuator(ArmActuator):
         )
         return np.array(json.loads(raw.splitlines()[-1]), dtype=float)
 
+    def _check_unexpected_contact(self, housing_limit_n: float = 15.0, finger_limit_n: float = 25.0) -> bool:
+        """이동 중 바닥/차체/쓰레기 강충돌 감지 시 즉시 정지(q_target=q_now) 후 True 반환."""
+        raw = self.session.run_code(
+            "import builtins, json; c=builtins._clg; "
+            "print(json.dumps({'f': float(c.get('contact_N', 0.0)), 'h': float(c.get('housing_N', 0.0))}))"
+        )
+        d = json.loads(raw.splitlines()[-1])
+        if d["h"] > housing_limit_n or d["f"] > finger_limit_n:
+            # 즉시 현재 위치로 목표를 고정해 차체 들림/바닥 박치기 차단
+            self.session.run_code(
+                "import builtins; c=builtins._clg; "
+                "q=c['v'].get_dof_positions().reshape(-1)[c['ai']].astype(float); "
+                "c['q_target']=q.copy(); c['q_cmd']=q.copy()"
+            )
+            return True
+        return False
+
     def move_joints(self, q_target: np.ndarray, speed_scale: float = 1.0) -> bool:
         q_list = [float(x) for x in q_target]
         vmax = max(0.15, 0.90 * float(speed_scale))
         self.session.run_code(
             f"import builtins, numpy as np; c=builtins._clg; c['arm_vmax']={vmax}; c['q_target']=np.array({q_list}, dtype=float)"
         )
-        # 목표 도달 대기 (최대 5초)
+        # 목표 도달 대기 + 매 0.1s 접촉력 감시
         for _ in range(50):
+            if self._check_unexpected_contact():
+                return False
             q_cur = self.get_joint_positions()
             if float(np.max(np.abs(q_cur - q_target))) < 0.03:
                 return True
@@ -698,13 +719,15 @@ class IsaacArmActuator(ArmActuator):
         speed_scale: float = 1.0,
         dt_s: float = 0.25,
     ) -> Tuple[bool, bool]:
-        """비블로킹 서보 스텝: q_target만 즉시 갱신하고 dt_s 동안 이동 후 도달 여부 반환."""
+        """비블로킹 서보 스텝: q_target만 즉시 갱신하고 dt_s 동안 이동 + 접촉력 감시 후 도달 여부 반환."""
         q_list = [float(x) for x in q_target]
         vmax = max(0.15, 0.90 * float(speed_scale))
         self.session.run_code(
             f"import builtins, numpy as np; c=builtins._clg; c['arm_vmax']={vmax}; c['q_target']=np.array({q_list}, dtype=float)"
         )
         time.sleep(max(0.05, float(dt_s)))
+        if self._check_unexpected_contact():
+            return False, False
         q_cur = self.get_joint_positions()
         reached = float(np.max(np.abs(q_cur - q_target))) < 0.04
         return True, reached
