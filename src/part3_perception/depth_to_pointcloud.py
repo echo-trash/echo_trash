@@ -323,6 +323,15 @@ def extract_bag_pointcloud_in_base_link(
     return voxel_downsample(pts_base, voxel_size_m=voxel_size_m, max_points=max_points)
 
 
+def _is_upright_pca(pts: np.ndarray, thresh: float = UPRIGHT_PCA_Z_THRESH) -> bool:
+    """3D PCA 주축의 수직 성분(|vz|)으로 서 있는 봉투인지 판별."""
+    if len(pts) < 10:
+        return False
+    centered = pts - np.mean(pts, axis=0)
+    _, _, vt = np.linalg.svd(centered, full_matrices=False)
+    return float(abs(vt[0, 2])) >= thresh
+
+
 def fuse_multiview_pointclouds(
     clouds_base: Sequence[np.ndarray],
     *,
@@ -355,11 +364,27 @@ def fuse_multiview_pointclouds(
             norm = float(np.linalg.norm(v_xy))
             if norm > 1e-4:
                 u_view = v_xy / norm
+                u_lat = np.array([-u_view[1], u_view[0]], dtype=np.float64)
                 s_mid = float((c_top_xy - cam0_xy) @ u_view)
+
+                # 서 있는 봉투(3D PCA 주축 |vz| >= 0.65)는 단면이 원형에 가까우므로,
+                # 고각 카메라가 완전히 수직(85°)이 아니어도 좌우 폭(w_lat)의 절반으로 진짜 원 중심(s_geom)을 기하학적으로 보완
+                # (5L/10L/20L 크기에 자동 비례하는 스케일 불변 보정)
+                if _is_upright_pca(merged):
+                    rel_all = merged[:, :2] - cam0_xy
+                    s_all = rel_all @ u_view
+                    lat_all = rel_all @ u_lat
+                    mid_band = (merged[:, 2] >= z_min + 0.20 * height) & (merged[:, 2] <= z_min + 0.65 * height)
+                    if np.sum(mid_band) >= 12:
+                        s_near_m = float(np.percentile(s_all[mid_band], 5))
+                        w_lat_m = float(np.percentile(lat_all[mid_band], 95) - np.percentile(lat_all[mid_band], 5))
+                        s_geom = s_near_m + 0.5 * w_lat_m
+                        s_mid = max(s_mid, s_geom)
+
                 low_pts = merged[~top_mask]
                 if len(low_pts) >= 6:
                     s_low = (low_pts[:, :2] - cam0_xy) @ u_view
-                    # 앞면(s < s_mid)에 있는 하단 점들만 상단 중심(s_mid) 기준으로 뒤쪽 대칭 보완
+                    # 앞면(s < s_mid)에 있는 점들을 중심(s_mid) 기준으로 뒤쪽 대칭 보완
                     front_low = low_pts[s_low < s_mid]
                     if len(front_low) >= 6:
                         s_fl = (front_low[:, :2] - cam0_xy) @ u_view
