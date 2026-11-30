@@ -58,13 +58,86 @@ _tg_mod = _load_fresh("target_geometry")
 _gp_mod = _load_fresh("grasp_planner")
 
 # ---------------------------------------------------------------------------
+# 주변 장애물 → 파지 계획에 전달 (11-30 사용자 승인: 그리퍼가 문에 걸려 차체가 끌려간 문제)
+#   문 AABB 를 문 면 방향으로 DOOR_WALL_EXTEND_M 만큼 넓혀 문틀·주변 벽까지 덮음 (복도 벽은 메시 하나라 AABB 로 못 씀)
+#   + 이번 문에서 그리퍼가 '봉투 말고' 닿았던 곳 (builtins._env_contact_pts, nav_pick_bag 가 문 바뀔 때 비움)
+# ---------------------------------------------------------------------------
+DOOR_WALL_EXTEND_M = 0.8          # 문 양옆으로 벽 취급할 길이
+CONTACT_BOX_HALF_M = 0.05         # 닿았던 점 둘레 상자 반폭
+BASE_DRAG_LIMIT_M = 0.05          # 파지 중 차체가 이만큼 밀리면 즉시 중단 (끌려감)
+BASE_DRAG_LIMIT_DEG = 5.0
+DRAG_DIAG_M, DRAG_DIAG_DEG = 0.01, 0.5   # [진단] 이만큼 밀리기 시작하면 원인 기록 (동작은 안 바꿈)
+DRAG_DIAG_R = 0.08                        # [진단] 팔 링크 주변 이 반경 안의 다른 물체 = 닿은 것으로 봄
+
+
+def _drag_diag(v, lnk):
+    """[진단 11-30] 차체가 밀릴 때 원인 후보: ① 브레이크 풀림(주행 명령) ② 팔 몸통이 문·벽에 닿음"""
+    out = {}
+    try:
+        import omni.graph.core as _og
+        _c = "/World/arm_amr/steering_wheel_controller"
+        out["brake"] = bool(_og.Controller.attribute(f"{_c}/wheel_brake.outputs:brakeEngaged").get())
+        out["cmd"] = [round(float(_og.Controller.attribute(f"{_c}/cmd_watchdog.outputs:{k}").get()), 4)
+                      for k in ("Linear_X", "Linear_Y", "Angular_Z")]
+        _dn = list(v.shared_metatype.dof_names)
+        out["wheel_k"] = float(np.min(v.get_dof_stiffnesses().reshape(-1)[[_dn.index(w) for w in ("fl_wheel", "rl_wheel", "rr_wheel", "fr_wheel")]]))
+    except Exception as e:  # noqa: BLE001
+        out["brake_err"] = str(e)[:80]
+    try:
+        from omni.physx import get_physx_scene_query_interface
+        _sq = get_physx_scene_query_interface()
+        _lt = v.get_link_transforms().reshape(len(lnk), 7)
+        hits = {}
+        for i, ln in enumerate(lnk):
+            if not (ln.startswith("link_") or ln in ("tool0", "Housing") or "Finger" in ln):
+                continue
+            _found = []
+
+            def _rep(h, _f=_found):
+                pth = str(h.rigid_body)
+                if "/World/arm_amr" not in pth:
+                    _f.append(pth.replace("/World/", ""))
+                return True
+            _sq.overlap_sphere(DRAG_DIAG_R, tuple(float(x) for x in _lt[i, :3]), _rep, False)
+            if _found:
+                hits[ln] = sorted(set(_found))[:3]
+        out["arm_touch"] = hits or "없음"
+    except Exception as e:  # noqa: BLE001
+        out["touch_err"] = str(e)[:80]
+    return out
+FREE_HOLD_S = 0.6                 # 닿음 감지 후 팔을 멈추고 그리퍼를 여는 시간 (걸린 것부터 풀기)
+
+
+def _env_boxes_world():
+    _st = omni.usd.get_context().get_stage()
+    _bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"])
+    out = []
+    _doors = _st.GetPrimAtPath("/World/Corridor_All/Doors")
+    if _doors.IsValid():
+        for _d in _doors.GetChildren():
+            _r = _bc.ComputeWorldBound(_d).ComputeAlignedRange()
+            lo, hi = np.array(_r.GetMin(), dtype=float), np.array(_r.GetMax(), dtype=float)
+            ax_ = 0 if (hi[0] - lo[0]) > (hi[1] - lo[1]) else 1        # 문 면이 뻗은 축
+            lo[ax_] -= DOOR_WALL_EXTEND_M; hi[ax_] += DOOR_WALL_EXTEND_M
+            out.append((lo, hi))
+    for _p in getattr(builtins, "_env_contact_pts", None) or []:
+        _p = np.asarray(_p, dtype=float)
+        out.append((_p - CONTACT_BOX_HALF_M, _p + CONTACT_BOX_HALF_M))
+    return out
+
+
+_gp_mod.ENV_BOXES_WORLD = _env_boxes_world()
+print(f"[pick] 주변 장애물 {len(_gp_mod.ENV_BOXES_WORLD)}개 반영 (문+벽, 닿았던 곳 {len(getattr(builtins, '_env_contact_pts', None) or [])})", flush=True)
+
+# ---------------------------------------------------------------------------
 # 실행 및 제어 상수 (단위: m, rad, s, N)
 # ---------------------------------------------------------------------------
 ARM = getattr(builtins, "_arm_prim", "/World/arm_amr/m1013_2fgp20")
 VARIANT = getattr(builtins, "_arm_variant", "m0609c")
 M0609C = VARIANT == "m0609c"
 
-LITE_DEMO = True                     # 파지 단독 데모 중 불필요한 2대분 HD 카메라/PointCloud/라이다 세션 비활성화
+LITE_DEMO = bool(getattr(builtins, "_lite_demo", True))   # 파지 단독 데모 중 불필요한 2대분 HD 카메라/PointCloud/라이다 세션 비활성화
+                                     # (Nav2 와 같이 쓸 땐 builtins._lite_demo = False → 라이다 유지, nav_pick_bag.py)
 PICK_ONLY = False                    # True = 집어 들고 HOLD_S 버티기까지만 수행
 HOLD_S = 5.0
 
@@ -103,7 +176,7 @@ OPEN = (0.0, 0.0)
 SLIDE_TRANSIT = (0.060, -0.060)      # 이동 중(ready/hover) 차체 간섭 최소화용 반닫힘 폭
 SLIDE_CLOSE = (0.12, -0.12)
 
-for _k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub"):
+for _k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub", "_look_sub"):   # _look_sub = 주행 내려다보기 자세 유지
     _sub = getattr(builtins, _k, None)
     if _sub is not None:
         _sub.unsubscribe()
@@ -279,7 +352,7 @@ print("FK 대조 (mm):", fk_err)
 fwd = T_world_base[:3, 0] * np.array([1.0, 1.0, 0.0])
 fwd /= np.linalg.norm(fwd)
 side = builtins._tray_dir
-if REPOSITION_MODE:
+if REPOSITION_MODE and builtins._bags:
     # 차가 옮겨지면 처음 스폰 때의 '오른쪽' 방향이 더는 맞지 않음 → 팔 바닥에서 투입 위치(바구니) 방향으로 다시 계산
     _to_drop = builtins._bags[0]["drop"][:2] - T_world_arm0[:2, 3]
     side = np.array([_to_drop[0], _to_drop[1], 0.0]) / max(1e-6, float(np.linalg.norm(_to_drop)))
@@ -468,6 +541,54 @@ def _make_ready_lookat_in_base(centroid_base: np.ndarray, q_ref: np.ndarray, ite
     return q_r, ready_tcp, R_r[:, 0]
 
 
+# ---------------------------------------------------------------------------
+# 손목 카메라 스캔 자세 (11-30, 사용자: '쓰레기는 손목 카메라가 봐야 함')
+#   builtins._scan_target_world = (x, y, z) 가 있으면 파지 대신: 그 점을 손목 D455 가 대각선 아래로 내려다보는
+#   ready 자세(_make_ready_lookat_in_base, 파지 때와 같은 차체 외곽 안전 자세)로 팔만 옮기고 멈춤 → YOLO 가 그 영상으로 인식
+#   끝나면 builtins._m13_state = {"phase": "scan_look", "done": True}. 호출한 쪽(wrist_scan.py)이 builtins._ScanOnly 예외로 여기서 멈춤
+# ---------------------------------------------------------------------------
+SCAN_MOVE_S = 3.0
+if getattr(builtins, "_scan_target_world", None) is not None:
+    _tw = np.array(list(builtins._scan_target_world) + [1.0], dtype=float)
+    _cb = (np.linalg.inv(T_world_base) @ _tw)[:3]
+    # IK 시작값 = 팔꿈치 위 자세 (파지 성공 때 ready 자세 [-85, -12, 114, -182, -37, 3]° 와 같은 갈래), 몸통만 목표 쪽으로.
+    #   11-30 1차: 홈(0°, 특이 자세)에서 시작 → 팔꿈치가 아래로 꺾인 반대 갈래 해 [-84, 92, -114, -3, -200, -181]° 가 나와
+    #   팔이 자기 차체를 눌러 멈춤 (관절 오차 62°). 파지는 hover 해를 시작값으로 써서 이 문제가 없었음
+    _yaw_t = float(np.arctan2(_cb[1] - T_base_arm0[1, 3], _cb[0] - T_base_arm0[0, 3]))
+    _seed = np.array([_yaw_t, np.radians(-12.0), np.radians(114.0), np.radians(-180.0), np.radians(-37.0), 0.0])
+    _q_scan, _, _ = _make_ready_lookat_in_base(_cb, _seed, iters=80)
+    # 갈래 확인: 어깨(j2)가 앞으로 60° 넘게 눕거나 팔꿈치(j3)가 음수면 반대 갈래 → 시작값(검증된 모양) 그대로 사용
+    if _q_scan[1] > np.radians(60.0) or _q_scan[2] < 0.0:
+        print(f"[scan] IK 가 반대 갈래 {np.round(np.degrees(_q_scan), 1).tolist()} → 기본 내려다보기 자세 사용", flush=True)
+        _q_scan = _seed
+    # 지금 자세가 홈(0°)에서 멀면(앞 동작이 꼬인 채 끝남) 먼저 홈을 거쳐서 감 → 꼬인 자세에서 바로 가다 몸통에 걸리지 않게
+    _home = np.zeros(6)
+    _wps = ([q_now.copy(), _home] if float(np.max(np.abs(q_now))) > np.radians(10.0) else [q_now.copy()]) + [np.asarray(_q_scan, dtype=float)]
+    _SS = {"phase": "scan_look", "done": False, "t": 0.0, "wps": _wps, "seg": 0, "q1": _wps[-1]}
+    builtins._m13_state = _SS
+    print(f"[scan] 손목 카메라 스캔 자세로: 목표점 {np.round(_tw[:3], 3).tolist()} (차체 기준 {np.round(_cb, 3).tolist()}), "
+          f"관절 {np.round(np.degrees(_SS['q1']), 1).tolist()}{' (홈 경유)' if len(_wps) > 2 else ''}", flush=True)
+
+    def _scan_step(dt):
+        _SS["t"] += dt
+        s_ = min(1.0, _SS["t"] / SCAN_MOVE_S); s_ = s_ * s_ * (3.0 - 2.0 * s_)
+        _a, _b = _SS["wps"][_SS["seg"]], _SS["wps"][_SS["seg"] + 1]
+        tg_ = v.get_dof_position_targets().reshape(1, -1).copy()
+        tg_[0, ai] = _a + (_b - _a) * s_
+        tg_[0, si] = np.array(SLIDE_TRANSIT) * s_
+        if s_ >= 1.0 and _SS["seg"] + 2 < len(_SS["wps"]):
+            _SS["seg"] += 1; _SS["t"] = 0.0
+            v.set_dof_position_targets(tg_, np.array([0], dtype=np.int32)); return
+        v.set_dof_position_targets(tg_, np.array([0], dtype=np.int32))
+        err_ = float(np.degrees(np.max(np.abs(v.get_dof_positions().reshape(-1)[ai] - _SS["q1"]))))
+        if not _SS["done"] and s_ >= 1.0 and (err_ < 1.5 or _SS["t"] > SCAN_MOVE_S + 5.0):
+            _SS["done"] = True
+            print(f"[scan] 스캔 자세 도착 (관절 오차 {err_:.1f}°)", flush=True)
+
+    builtins._pick_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(_scan_step)
+    raise builtins._ScanOnly("scan pose started")
+
+
 def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optional[np.ndarray] = None, fast: bool = False):
     """Step 1~5 통합 호출: 표면 점군 추출 -> 다중 후보 생성 -> Pre-IK 필터 -> 전신 IK 스코어링."""
     Tl_now = v.get_link_transforms().reshape(len(lnk), 7)
@@ -477,7 +598,7 @@ def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optiona
         return None, {"error": "insufficient_points", "num_pts": len(pts_base)}, None
 
     cands, morph_info = _gp_mod.generate_grasp_candidates(pts_base)
-    passed, rej = _gp_mod.pre_ik_safety_filter(cands)
+    passed, rej = _gp_mod.pre_ik_safety_filter(cands, Tw_base)
 
     sol = None
     if passed:
@@ -572,6 +693,7 @@ def request_reposition(bname: str, q_cur: np.ndarray, reason: str, prefer_closer
         T_world_base=Tw_b, bag_world_xy=bag_xy, T_base_arm=T_base_arm0, fk_fn=fk, ik_fn=ik,
         q_current=q_cur, reason=reason, keepout_xy=[(tray_xy, TRAY_KEEPOUT_M)], extra_check_fn=_drop_reachable_from,
         visited_poses=list(getattr(builtins, "_repos_visited", [])), prefer_closer=prefer_closer,
+        keep_yaw=bool(getattr(builtins, "_repos_inline", False)),   # 옆 파지 일렬: 차 방향 유지, 복도 따라 앞뒤만
     )
     res["success"] = False
     res["message"] = res.get("message", f"{reason}: AMR 재배치 필요")
@@ -598,19 +720,31 @@ for bg in builtins._bags:
     P = {}
     if M0609C:
         sol0, stats0, backoff0 = plan_bag_from_pointcloud(n, q_now, q_seed_hint=None, fast=False)
-        carry_pt = T_world_base[:3, 3] + fwd * 0.55 + np.array([0.0, 0.0, CARRY_Z])
+        # 운반 자세 방향: 기본은 차 정면. builtins._carry_toward_bag = True 면 봉투 쪽 (옆 파지용, 11-30)
+        #   옆 파지에서 정면 운반이면 팔이 옆(봉투) → 정면 → 뒤(바구니) 약 270° 를 5 kg 들고 돌다 놓침 → 봉투 쪽 운반이면 옆 → 뒤 90°
+        c_dir, R_carry, yaw_turn_c, j1_off = fwd, R_front, yaw_turn, 0.0
+        if getattr(builtins, "_carry_toward_bag", False):
+            _bv = np.array([bg["center"][0] - T_world_base[0, 3], bg["center"][1] - T_world_base[1, 3], 0.0])
+            if np.linalg.norm(_bv) > 0.2:
+                c_dir = _bv / np.linalg.norm(_bv)
+                R_carry = np.column_stack([c_dir, np.cross([0, 0, 1], c_dir), [0, 0, 1]])
+                j1_off = (np.arctan2(c_dir[1], c_dir[0]) - np.arctan2(fwd[1], fwd[0]) + np.pi) % (2 * np.pi) - np.pi
+                yaw_turn_c = (np.arctan2(side[1], side[0]) - np.arctan2(c_dir[1], c_dir[0]) + np.pi) % (2 * np.pi) - np.pi
+                print(f"[pick] 봉투 쪽 운반: 운반 방향 {np.degrees(j1_off):+.0f}° (차 기준), 바구니까지 회전 {np.degrees(yaw_turn_c):+.0f}°")
+        carry_pt = T_world_base[:3, 3] + c_dir * 0.55 + np.array([0.0, 0.0, CARRY_Z])
         Dg = D_ + side * GRASP_DEPTH_DROP + np.array([0.0, 0.0, GRASP_DZ_DROP + DROP_EXTRA])
         carry_ref = np.radians([0.0, -16.0, 113.0, 0.0, -7.0, -180.0])
-        P["carry"] = solve_world(carry_pt, R_front, carry_ref, True, ref=carry_ref)
+        carry_ref[0] += j1_off
+        P["carry"] = solve_world(carry_pt, R_carry, carry_ref, True, ref=carry_ref)
         if P["carry"] is not None:
             sd = P["carry"].copy()
-            sd[0] += yaw_turn
+            sd[0] += yaw_turn_c
             P["above"] = solve_world(Dg + [0, 0, 0.15], R_side, sd, True)
             P["drop"] = solve_world(Dg, R_side, P["above"], True) if P["above"] is not None else None
             P["retreat"] = solve_world(Dg - side * 0.25 + [0, 0, 0.15], R_side, P["drop"], True) if P["drop"] is not None else None
 
         if not PICK_ONLY and P.get("carry") is not None:
-            _set_marker(f"{n}_carry", carry_pt, fwd, _RAINBOW["carry"], P.get("carry") is not None)
+            _set_marker(f"{n}_carry", carry_pt, c_dir, _RAINBOW["carry"], P.get("carry") is not None)
             _set_marker(f"{n}_above", Dg + [0, 0, 0.15], side, _RAINBOW["above"], P.get("above") is not None)
             _set_marker(f"{n}_drop", Dg, side, _RAINBOW["drop"], P.get("drop") is not None)
             _set_marker(f"{n}_retreat", Dg - side * 0.25 + [0, 0, 0.15], side, _RAINBOW["retreat"], P.get("retreat") is not None)
@@ -785,6 +919,7 @@ if plan_ok:
         wait_unreachable=(INITIAL_BACKOFF is not None),
         rescan_mode=False, rescan_hold_t=0.0,
         stall_t=0.0, drop_cnt=0, retries=0, step_cnt=0,
+        base0=(float(T_world_base[0, 3]), float(T_world_base[1, 3]), float(np.arctan2(T_world_base[1, 0], T_world_base[0, 0]))),
     )
 
     def _sync_bag_seq(bname: str, sol: Dict):
@@ -825,6 +960,13 @@ if plan_ok:
         else:
             print(f"[pick] {S['phase']} {reason} -> 팔 접고 AMR 재배치 요청", flush=True)
         S["result"] = res
+        # 지금 선 자리는 '서 봤던 자리'로 기록 (다음 재배치 후보에서 제외)
+        _Tb = link_T(v.get_link_transforms().reshape(len(lnk), 7), "base_link")
+        builtins._repos_visited = list(getattr(builtins, "_repos_visited", None) or []) + [
+            (float(_Tb[0, 3]), float(_Tb[1, 3]), float(np.degrees(np.arctan2(_Tb[1, 0], _Tb[0, 0]))))]
+        # 닿음·끌림이면: 먼저 팔 멈춤 + 그리퍼 열기 (걸린 채로 빼면 차체를 끌고 감) → 그다음 hover 로 빼서 접기
+        if reason in ("contact_obstacle", "base_dragged"):
+            S["free_hold"] = FREE_HOLD_S
         if FC is not None:
             FC["active"] = False
             FC["cmd"] = np.zeros(2)
@@ -847,11 +989,54 @@ if plan_ok:
         SEQ[S["i"]] = (SEQ[S["i"]][0], SEQ[S["i"]][1], OPEN)
         return True
 
+    def _contact_point_world():
+        """지금 TCP(손가락 끝) 월드 위치 = 닿은 곳 근사."""
+        _T = fk(T_world_arm0_now(), v.get_dof_positions().reshape(-1)[ai].astype(float))[-1]
+        return (_T[:3, 3] + _T[:3, :3] @ GRIP_OFF).round(3).tolist()
+
+    def T_world_arm0_now():
+        return link_T(v.get_link_transforms().reshape(len(lnk), 7), "base_link_0")
+
     def on_step(dt):
         if S["done"]:
             return
+        # 닿음 반응 ①② : 팔을 지금 자세에 고정 + 그리퍼 열기 (FREE_HOLD_S 동안) → 그다음 단계(hover 로 빼기)
+        if S.get("free_hold", 0.0) > 0.0:
+            S["free_hold"] -= dt
+            _qq = v.get_dof_positions().reshape(-1)
+            _tg = v.get_dof_position_targets().reshape(1, -1).copy()
+            _tg[0, ai] = S["q_cmd"]
+            _tg[0, si] = 0.0
+            v.set_dof_position_targets(_tg, np.array([0], dtype=np.int32))
+            if S["free_hold"] <= 0.0:
+                S["q_from"] = _qq[ai].copy(); S["q_cmd"] = _qq[ai].copy(); S["s_from"] = _qq[si].copy(); S["st"] = 0.0
+                print("[pick] 그리퍼 열고 멈춤 완료 -> 들어온 쪽(hover)으로 빼서 접기", flush=True)
+            return
         S["t"] += dt
         S["st"] += dt
+        # 차체 끌림 감시: 파지 중 차체가 밀리거나 돌면 = 팔이 어딘가 걸려 차를 끌고 있음 → 즉시 중단
+        if (S["step_cnt"] % 6 == 0) and not S.get("stowing") and "result" not in S:
+            _Tb = link_T(v.get_link_transforms().reshape(len(lnk), 7), "base_link")
+            _d = float(np.hypot(_Tb[0, 3] - S["base0"][0], _Tb[1, 3] - S["base0"][1]))
+            _y = abs(float(np.degrees((np.arctan2(_Tb[1, 0], _Tb[0, 0]) - S["base0"][2] + np.pi) % (2 * np.pi) - np.pi)))
+            # [진단 11-30] 밀리기 시작(1 cm / 0.5°)한 순간 1번 + 중단 순간: 브레이크·주행 명령·팔 닿은 곳 기록
+            if (_d > DRAG_DIAG_M or _y > DRAG_DIAG_DEG) and not S.get("drag_diag_done"):
+                S["drag_diag_done"] = True
+                print(f"[drag_diag] 밀림 시작 ({_d * 100:.1f} cm, {_y:.1f}°) at {S.get('phase')}: {_drag_diag(v, lnk)}", flush=True)
+            if _d > BASE_DRAG_LIMIT_M or _y > BASE_DRAG_LIMIT_DEG:
+                print(f"[drag_diag] 중단 순간 ({_d * 100:.1f} cm, {_y:.1f}°) at {S.get('phase')}: {_drag_diag(v, lnk)}", flush=True)
+                _cp = _contact_point_world()
+                builtins._env_contact_pts = list(getattr(builtins, "_env_contact_pts", None) or []) + [_cp]
+                print(f"[pick] 차체 끌림 감지 ({_d * 100:.1f} cm, {_y:.1f}°) at {S.get('phase')} -> 팔 정지·그리퍼 열기, 닿은 곳 {_cp} 기록", flush=True)
+                _qq0 = v.get_dof_positions().reshape(-1)
+                _bn = SEQ[S["i"]][0].split(":")[0]
+                if not _try_reposition(_bn, _qq0, "base_dragged"):
+                    # 재배치 모드가 아니면 그 자리에 멈추고 실패로 끝냄 (차를 더 끌지 않게)
+                    _tg = v.get_dof_position_targets().reshape(1, -1).copy(); _tg[0, ai] = _qq0[ai]; _tg[0, si] = 0.0
+                    v.set_dof_position_targets(_tg, np.array([0], dtype=np.int32))
+                    S["result"] = {"success": False, "need_reposition": False, "message": "base_dragged", "arm_not_stowed": True}
+                    S["done"] = True
+                return
         S["step_cnt"] += 1
         slow_tick = (S["step_cnt"] % 3 == 1)     # 60Hz 기준 20Hz 주기로 타겟 이동·차체 기울기 감시
 
@@ -1101,8 +1286,15 @@ if plan_ok:
 
         done_step = early_hit or track_reached or (not (is_track or is_approach) and S["st"] >= Tdur + 0.3)
         if done_step:
-            if FC is not None and kind == "close" and float(np.min(FC["filt"])) < 35.0 and _try_reposition(bname, qq, "grip_force_low"):
-                return
+            if FC is not None and kind == "close" and float(np.min(FC["filt"])) < 35.0:
+                # 한쪽 손가락만 힘이 걸림 = 봉투가 아니라 다른 것(문·벽)에 닿았을 가능성 → 닿은 곳 기록, 반응 ①~③ 후 재배치
+                _one_side = float(np.max(FC["filt"])) >= 35.0
+                if _one_side:
+                    _cp = _contact_point_world()
+                    builtins._env_contact_pts = list(getattr(builtins, "_env_contact_pts", None) or []) + [_cp]
+                    print(f"[pick] 한쪽 손가락만 접촉 ({np.round(FC['filt'], 1).tolist()} N) -> 봉투 아닌 곳 닿음으로 판단, {_cp} 기록", flush=True)
+                if _try_reposition(bname, qq, "contact_obstacle" if _one_side else "grip_force_low"):
+                    return
             if FC is not None and kind == "close" and float(np.min(FC["filt"])) < 35.0 and S["retries"] < 3:
                 print(f"[pick] {name} 파지 압력 부족({np.round(FC['filt'], 1).tolist()} N) -> 점군 재스캔 후 to_pre 재시도", flush=True)
                 FC["active"] = False

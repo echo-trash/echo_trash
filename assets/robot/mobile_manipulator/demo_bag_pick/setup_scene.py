@@ -25,6 +25,21 @@ for k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub", "_m1013_sub"):
     s = getattr(builtins, k, None)
     if s is not None: s.unsubscribe(); setattr(builtins, k, None)
 for k in ("_depth_rp", "_depth_annot"): setattr(builtins, k, None)
+# 재배치 데모(pick_with_reposition.py)가 남긴 Play 구독 해제 (11-30): 안 지우면 씬을 새로 열어도 Play 때 파지 데모가 다시 돌면서
+# LITE_DEMO 로 라이다 그래프를 꺼 버림 → /arm_robot/scan 이 안 나와 Nav2 AMCL 초기 위치가 안 잡힘
+for k in ("_repos_tl_sub", "_repos_upd_sub", "_repos_drive_sub", "_ap_tl_sub", "_ap_upd_sub", "_nav_reset_sub", "_nav_reset_upd", "_look_sub"):   # _ap_* = autoplay(run_all) 구독
+    s = getattr(builtins, k, None)
+    if s is not None: s.unsubscribe(); setattr(builtins, k, None)
+if getattr(builtins, "_repos_node", None) is not None:
+    try: builtins._repos_node.destroy_node()
+    except Exception: pass
+    builtins._repos_node = None
+builtins._reposition_mode = False   # _keep_arm_drive 는 pick_with_reposition 이 run_all 전에 켜므로 여기서 건드리지 않음
+builtins._repos_visited = []
+builtins._arm_home_q = None   # nav_pick_bag 초기화 자세 캐시 (새 씬마다 다시 읽음)
+# Nav2 봉투 시나리오(nav_pick_bag.py) 옵션 초기화 → 다른 데모에 안 넘어가게
+builtins._carry_toward_bag = False
+if hasattr(builtins, "_lite_demo"): del builtins._lite_demo
 # 맵 선택: builtins._scene_map (GUI 에서 지정) > 환경변수 ECHO_SCENE > 기본 changro (11-30 변경)
 #   changro  = changro_pjt 의 changro_world 에서 맵만 추출 (복도 + 흰 바닥 + 현관문 3개, 좌표는 corridor_env 와 동일)
 #   corridor = 예전 복도 맵 (문 없음, 기존 Nav2 지도 corridor.pgm 을 만든 맵)

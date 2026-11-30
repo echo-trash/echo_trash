@@ -8,6 +8,7 @@ SLAM(slam_toolbox)으로 지도를 만들면서 Nav2 로 목표점까지 주행�
 실행 (Isaac 과 같은 ROS_DOMAIN_ID, 저장소 루트에서):
   ros2 launch isaac_sim/nav2_test/nav2_test.launch.py                    # Arm AMR (기본)
   ros2 launch isaac_sim/nav2_test/nav2_test.launch.py robot:=tray_robot  # Tray AMR
+  ... nav2_params:=nav2_params_omni.yaml                                  # 옆 이동·후진 허용
 
 설정 파일은 arm_robot 기준으로 적혀 있고, robot 인자를 주면 이름(프레임 접두어·토픽 네임스페이스)만 바꿔
 임시 폴더에 복사해 쓴다. 두 로봇은 차체(Ranger Mini)와 발자국(0.80 × 0.54 m)이 같아 나머지 값은 공용.
@@ -59,7 +60,7 @@ def _setup(context):
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(nav2_dir / "navigation_launch.py")),
             launch_arguments={"use_sim_time": "true",
-                              "params_file": _renamed(HERE / "nav2_params.yaml", robot, out_dir)}.items()),
+                              "params_file": _renamed(HERE / LaunchConfiguration("nav2_params").perform(context), robot, out_dir)}.items()),
         Node(package="rviz2", executable="rviz2", arguments=["-d", _renamed(HERE / "nav2_test.rviz", robot, out_dir)],
              parameters=[{"use_sim_time": True}], output="screen"),
     ]
@@ -71,6 +72,8 @@ def generate_launch_description():
         # 지도 저장용: slam_params:=slam_mapping_params.yaml (스캔 매칭 끔 → 시뮬 오돔 그대로, 가짜 벽 방지)
         # 저장된 지도로 주행: map:=maps/corridor.yaml (이 폴더 기준 상대경로 또는 절대경로) → SLAM 대신 map_server + AMCL
         DeclareLaunchArgument("map", default_value="", description="저장된 지도 yaml. 비우면 SLAM"),
+        # 옆 이동·후진 시험: nav2_params:=nav2_params_omni.yaml (11-30)
+        DeclareLaunchArgument("nav2_params", default_value="nav2_params.yaml", description="이 폴더의 Nav2 설정 파일 이름"),
         DeclareLaunchArgument("slam_params", default_value="slam_params.yaml", description="이 폴더의 slam_toolbox 설정 파일 이름"),
         OpaqueFunction(function=_setup),
     ])

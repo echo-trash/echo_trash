@@ -365,10 +365,30 @@ def generate_grasp_candidates(pts_base: np.ndarray) -> Tuple[List[Dict], Dict]:
 # ---------------------------------------------------------------------------
 # Step 3: 거리 연동 접근 원뿔 & 실행 전 고속 기하 충돌 필터 (Pre-IK Safety Filter)
 # ---------------------------------------------------------------------------
-def pre_ik_safety_filter(cands: List[Dict]) -> Tuple[List[Dict], Dict]:
-    """IK 호출 전 거리 연동 접근 원뿔과 전체 공구 OBB 스윕 볼륨으로 차체·바닥 충돌 후보를 고속 제거."""
+# 주변 환경 장애물 (11-30): 문·벽·지난번 닿았던 곳. 원래 필터는 차체·바닥·스탠드만 봐서 문 쪽 접근도 통과 → 그리퍼가 문에 걸림
+#   pick_place_bags 가 월드 AABB 목록 [(min xyz, max xyz)] 로 채움. 비어 있으면 예전과 동일
+ENV_BOXES_WORLD: List[Tuple[np.ndarray, np.ndarray]] = []
+ENV_CLEARANCE_M = 0.08          # 공구 중심선 → 장애물 최소 거리 (손가락 반폭 ~0.05 m + 여유 0.03 m)
+ENV_TOOL_BACK_M = (0.0, 0.12, 0.24)   # TCP 에서 손목 쪽(-ax)으로 검사할 점 (손가락 끝 → 하우징)
+
+
+def _env_clearance(c: Dict, T_world_base: np.ndarray) -> float:
+    """후보의 접근 경로(T_pre → T_grasp)와 공구 몸통 점들이 환경 장애물과 떨어진 최소 거리 (월드)."""
+    pts = []
+    for s_ in (0.0, 0.5, 1.0):
+        p0 = c["T_pre"][:3, 3] + (c["T_grasp"][:3, 3] - c["T_pre"][:3, 3]) * s_
+        for b in ENV_TOOL_BACK_M:
+            pts.append(p0 - c["ax"] * b)
+    P = np.asarray(pts)
+    Pw = (T_world_base[:3, :3] @ P.T).T + T_world_base[:3, 3]
+    return min(float(np.min(_aabb_signed_clearance(Pw, np.asarray(lo), np.asarray(hi)))) for lo, hi in ENV_BOXES_WORLD)
+
+
+def pre_ik_safety_filter(cands: List[Dict], T_world_base: Optional[np.ndarray] = None) -> Tuple[List[Dict], Dict]:
+    """IK 호출 전 거리 연동 접근 원뿔과 전체 공구 OBB 스윕 볼륨으로 차체·바닥 충돌 후보를 고속 제거.
+    T_world_base 를 주면 ENV_BOXES_WORLD(문·벽·닿았던 곳)와 가까운 접근도 제거."""
     passed: List[Dict] = []
-    reject_counts = {"cone": 0, "swept_obb": 0}
+    reject_counts = {"cone": 0, "swept_obb": 0, "env": 0}
 
     for c in cands:
         p_tgt = c["tcp_grasp"]
@@ -411,6 +431,11 @@ def pre_ik_safety_filter(cands: List[Dict]) -> Tuple[List[Dict], Dict]:
 
         if not swept_ok:
             reject_counts["swept_obb"] += 1
+            continue
+
+        # 3. 환경 장애물 (문·벽·닿았던 곳)
+        if ENV_BOXES_WORLD and T_world_base is not None and _env_clearance(c, T_world_base) < ENV_CLEARANCE_M:
+            reject_counts["env"] += 1
             continue
 
         c["pre_ik_clearance"] = min_clr
@@ -606,6 +631,7 @@ BASE_SEARCH_TRAVEL_PEN = 0.30                     # 이동 거리 1 m 당 점수
 BASE_SEARCH_FRONTAL_BONUS = 0.004                 # 정면 접근(yaw_off 0°)일수록 가점 (deg 당, 비스듬히 쥐면 미끄러짐)
 BASE_SEARCH_VISITED_M = 0.08                      # 이미 서 봤던 자리(위치 8 cm·방향 10° 안)는 다시 고르지 않음
 BASE_SEARCH_VISITED_DEG = 10.0
+INLINE_SEARCH_ALONG_M = (0.0, -0.08, 0.08, -0.15, 0.15)   # keep_yaw 때 복도 방향 앞뒤 이동 후보 (m)
 
 
 def search_reposition_base_pose(
@@ -621,6 +647,7 @@ def search_reposition_base_pose(
     extra_check_fn: Optional[Callable[[np.ndarray], bool]] = None,
     visited_poses: Optional[List[Tuple[float, float, float]]] = None,
     prefer_closer: bool = False,
+    keep_yaw: bool = False,
 ) -> Dict:
     """봉투 둘레 후보 정차 위치에서 파지 가능성을 미리 계산해 가장 좋은 AMR 위치(월드 x, y, yaw) 반환.
 
@@ -638,11 +665,30 @@ def search_reposition_base_pose(
     cur_d = float(np.linalg.norm(v0))
     dists = [d for d in BASE_SEARCH_DIST_M if d < cur_d - 0.02] if prefer_closer else []
     dists = dists or list(BASE_SEARCH_DIST_M)
-    for d in dists:
-        for b_deg in BASE_SEARCH_BEARING_DEG:
-            b = bearing0 + np.radians(b_deg)
-            xy = bag_world_xy + d * np.array([np.cos(b), np.sin(b)])
-            yaw = float(np.arctan2(bag_world_xy[1] - xy[1], bag_world_xy[0] - xy[0]))   # 봉투를 정면(+X)으로 봄
+    # 후보 정차 위치 목록 (xy, yaw, 기록용 거리, 기록용 각)
+    poses = []
+    if keep_yaw:
+        # 옆 파지 일렬 (11-30): 차 방향은 그대로(복도 방향), 복도를 따라 앞뒤 + 봉투 쪽 거리만 바꿈
+        #   → 차체를 돌리지 않아 Tray 가 같은 줄에서 앞뒤로만 따라와 다시 붙음
+        #   정면 파지 ②안(11-30): Arm 은 봉투를 보고 있고 복도 방향 = Arm 옆 → '복도 방향' 축을 Arm 옆으로
+        #   (봉투가 Arm 앞뒤 쪽(|cos| > 0.7)에 있으면 정면 파지로 봄). 차 방향은 그대로 → Tray 도 회전 없이 다시 붙음
+        u = np.array([np.cos(cur_yaw), np.sin(cur_yaw)])
+        if abs(float(np.dot(v0, u))) > 0.7 * max(1e-6, float(np.linalg.norm(v0))):
+            u = np.array([-u[1], u[0]])
+        n_ = v0 - u * float(np.dot(v0, u))
+        n_ = n_ / max(1e-6, float(np.linalg.norm(n_)))
+        a0 = float(np.dot(v0, u))
+        for d in dists:
+            for da in INLINE_SEARCH_ALONG_M:
+                poses.append((bag_world_xy + n_ * d + u * (a0 + da), cur_yaw, d, da))
+    else:
+        for d in dists:
+            for b_deg in BASE_SEARCH_BEARING_DEG:
+                b = bearing0 + np.radians(b_deg)
+                xy = bag_world_xy + d * np.array([np.cos(b), np.sin(b)])
+                poses.append((xy, float(np.arctan2(bag_world_xy[1] - xy[1], bag_world_xy[0] - xy[0])), d, b_deg))   # 봉투를 정면(+X)으로 봄
+    for xy, yaw, d, b_deg in poses:
+        if True:
             move = float(np.linalg.norm(xy - cur_xy))
             turn = abs(float(np.degrees((yaw - cur_yaw + np.pi) % (2 * np.pi) - np.pi)))
             rec = {"xy": np.round(xy, 3).tolist(), "yaw_deg": round(float(np.degrees(yaw)), 1), "dist_m": d, "bearing_deg": b_deg}
@@ -666,7 +712,7 @@ def search_reposition_base_pose(
             if len(pts) < 8:
                 rec["skip"] = "no_points"; tried.append(rec); continue
             cands, info = generate_grasp_candidates(pts)
-            passed, _ = pre_ik_safety_filter(cands)
+            passed, _ = pre_ik_safety_filter(cands, T_hyp)
             sol = select_best_grasp_with_ik(passed, T_base_arm, fk_fn, ik_fn, q_current, iters=55) if passed else None
             if sol is None:
                 rec["skip"] = "no_grasp"; tried.append(rec); continue

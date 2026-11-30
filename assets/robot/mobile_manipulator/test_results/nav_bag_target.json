@@ -1,0 +1,102 @@
+{
+  "door": "Door_1_North",
+  "door_num": 1,
+  "bag": {
+    "name": "bag_d1",
+    "path": "/World/test_bags/bag_d1/TiedBagModel",
+    "center": [
+      -2.874,
+      -0.497,
+      0.235
+    ],
+    "size": [
+      0.27,
+      0.27,
+      0.45
+    ]
+  },
+  "arm_goal_world": {
+    "x": -2.874,
+    "y": -1.262,
+    "yaw_deg": 90.0
+  },
+  "approach_dist_m": 0.765,
+  "side_pick": false,
+  "doors": {
+    "Door_1_North": {
+      "door": "Door_1_North",
+      "door_num": 1,
+      "bag": {
+        "name": "bag_d1",
+        "path": "/World/test_bags/bag_d1/TiedBagModel",
+        "center": [
+          -2.874,
+          -0.497,
+          0.235
+        ],
+        "size": [
+          0.27,
+          0.27,
+          0.45
+        ]
+      },
+      "arm_goal_world": {
+        "x": -2.874,
+        "y": -1.262,
+        "yaw_deg": 90.0
+      },
+      "approach_dist_m": 0.765,
+      "side_pick": false
+    },
+    "Door_2_South": {
+      "door": "Door_2_South",
+      "door_num": 2,
+      "bag": {
+        "name": "bag_d2",
+        "path": "/World/test_bags/bag_d2/TiedBagModel",
+        "center": [
+          -3.057,
+          -2.87,
+          0.235
+        ],
+        "size": [
+          0.27,
+          0.27,
+          0.45
+        ]
+      },
+      "arm_goal_world": {
+        "x": -3.057,
+        "y": -2.105,
+        "yaw_deg": -90.0
+      },
+      "approach_dist_m": 0.765,
+      "side_pick": false
+    },
+    "Door_3_West": {
+      "door": "Door_3_West",
+      "door_num": 3,
+      "bag": {
+        "name": "bag_d3",
+        "path": "/World/test_bags/bag_d3/TiedBagModel",
+        "center": [
+          -8.181,
+          -2.353,
+          0.235
+        ],
+        "size": [
+          0.27,
+          0.27,
+          0.45
+        ]
+      },
+      "arm_goal_world": {
+        "x": -7.416,
+        "y": -2.353,
+        "yaw_deg": -180.0
+      },
+      "approach_dist_m": 0.765,
+      "side_pick": false
+    }
+  }
+}
