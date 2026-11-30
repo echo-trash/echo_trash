@@ -120,11 +120,12 @@ sem.CreateSemanticDataAttr().Set("trash_bag")
 bc = UsdGeom.BBoxCache(0, ["default"])
 r0 = bc.ComputeWorldBound(bag_body).ComputeAlignedRange()
 s0 = [max(1e-4, r0.GetMax()[i] - r0.GetMin()[i]) for i in range(3)]
-target_sz = (0.24, 0.24, 0.36)
+# PhysX Stop 시 비균일 스케일 RigidBody 리셋 크래시 방지를 위해 균일 스케일(uniform) 적용
+u_scale = min(0.24 / s0[0], 0.24 / s0[1], 0.36 / s0[2])
 bxf = UsdGeom.Xformable(bag_root)
 bxf.ClearXformOpOrder()
 b_t = bxf.AddTranslateOp()
-bxf.AddScaleOp().Set(Gf.Vec3f(target_sz[0] / s0[0], target_sz[1] / s0[1], target_sz[2] / s0[2]))
+bxf.AddScaleOp().Set(Gf.Vec3f(u_scale, u_scale, u_scale))
 bc.Clear()
 r1 = bc.ComputeWorldBound(bag_body).ComputeAlignedRange()
 c1 = [0.5 * (r1.GetMin()[i] + r1.GetMax()[i]) for i in range(3)]
@@ -339,6 +340,21 @@ def _on_timeline_event(e):
             except Exception:
                 pass
             builtins._clg_phys_sub = None
+        # Replicator 어노테이터/렌더프로덕트 정리 (Stop 시 크래시 방지)
+        for k in ("rgb_w", "dep_w", "sem_w"):
+            ann = CLG.get(k)
+            rp = CLG.get("rp_w")
+            if ann is not None and rp is not None:
+                try:
+                    ann.detach([rp.path])
+                except Exception:
+                    pass
+        if CLG.get("rp_w") is not None:
+            try:
+                CLG["rp_w"].destroy()
+            except Exception:
+                pass
+            CLG["rp_w"] = None
 
 builtins._clg_tl_sub = tl.get_timeline_event_stream().create_subscription_to_pop(_on_timeline_event)
 print(json.dumps({"attached": True, "chain_meta": chain_meta}))
