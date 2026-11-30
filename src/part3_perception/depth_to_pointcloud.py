@@ -351,6 +351,8 @@ def fuse_multiview_pointclouds(
         return np.zeros((0, 3), dtype=np.float64)
     merged = np.vstack(valid)
     merged = merged[merged[:, 2] >= floor_margin_m]
+    # 다중 시점에서도 바닥 근처가 가려져 z_min이 떠 있으면 바닥(floor_margin_m)까지 접지 높이 복원
+    merged = extrude_ground_contact(merged, floor_margin_m=floor_margin_m)
 
     if cam_positions_base is not None and len(cam_positions_base) >= 2 and len(merged) >= 20:
         z_min, z_max = float(np.min(merged[:, 2])), float(np.max(merged[:, 2]))

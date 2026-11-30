@@ -56,7 +56,7 @@ AMR_START_X_M = 4.20              # 시작 위치 (봉투 8.0m까지 3.8m -> Dep
 BAG_WORLD_X_M = 8.00
 BAG_WORLD_Y_M = 0.00
 INITIAL_GOAL_OFFSET_M = 2.50      # 인식 전 목표: 봉투 앞 2.5m (x=5.5m)
-PICK_STANDOFF_M = 0.72            # 인식 후 목표: 봉투 앞 0.72m (M0609 최적 파지 거리 ~0.76m)
+PICK_STANDOFF_M = 0.68            # 인식 후 목표: 봉투 앞 0.68m (바닥 z=0.14m 기준 M0609 IK 스윗스팟 0.65~0.72m)
 DRIVE_SPEED_FAST_MPS = 0.48       # 탐색 주행 속도 (m/s)
 DRIVE_SPEED_SLOW_MPS = 0.28       # 근접 접근 속도 (m/s)
 SAMPLE_INTERVAL_S = 0.8           # 점군 추출·기록 주기 (s)
@@ -451,6 +451,9 @@ E2E = {
     "rp_w": rp_w, "rgb_w": rgb_w, "dep_w": dep_w, "WRIST_CAM": WRIST_CAM,
     "update_viz": update_viz_markers,
     "sim_t": 0.0,
+    "contact_views": None,
+    "contact_N": {"housing": 0.0, "f_neg": 0.0, "f_pos": 0.0},
+    "contact_peak_N": {"housing": 0.0, "f_neg": 0.0, "f_pos": 0.0},
 }
 builtins._e2e = E2E
 
@@ -479,6 +482,16 @@ def _on_phys_step(dt):
             E2E["q_arm_cmd"] = Q_WATCH.copy()
             tf0 = np.array(v.get_root_transforms(), dtype=np.float32)
             E2E["z_init"] = float(tf0[0, 2])
+            # 그리퍼 본체 패드(Housing) + 양쪽 핑거 접촉력 센서 초기화
+            _bag_p = "/World/test_bags/bag20L/TiedBagModel"
+            try:
+                E2E["contact_views"] = {
+                    "housing": sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/Housing", [_bag_p]),
+                    "f_neg": sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/FingerNegative", [_bag_p]),
+                    "f_pos": sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/FingerPositive", [_bag_p]),
+                }
+            except Exception:
+                E2E["contact_views"] = None
             E2E["ready"] = True
         except Exception:
             return
@@ -522,6 +535,18 @@ def _on_phys_step(dt):
     v.set_root_transforms(tf, idx_arr)
     vx_root = float(E2E["vx_cur"]) if E2E["driving"] else 0.0
     v.set_root_velocities(np.array([[vx_root, 0.0, 0.0, 0.0, 0.0, 0.0]], dtype=np.float32), idx_arr)
+
+    # 접촉력 센서 실시간 갱신 (본체 패드 Housing + 양쪽 핑거)
+    cvw = E2E.get("contact_views")
+    if cvw is not None:
+        for k, sens in cvw.items():
+            try:
+                val = float(np.linalg.norm(sens.get_contact_force_matrix(dt)[0, 0]))
+                if np.isfinite(val):
+                    E2E["contact_N"][k] = 0.6 * E2E["contact_N"][k] + 0.4 * val
+                    E2E["contact_peak_N"][k] = max(E2E["contact_peak_N"][k], val)
+            except Exception:
+                pass
 
 builtins._e2e_phys_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(_on_phys_step)
 print("SETUP_OK")
@@ -959,25 +984,33 @@ print(json.dumps(out))
     pts_arr = prov.get_points_in_base_link("bag20L", T_wb_arr)
     est_bag_b = np.mean(pts_arr, axis=0) if len(pts_arr) >= 15 else (np.linalg.inv(T_wb_arr) @ np.append(fr_arr["bag_w_center"], 1.0))[:3]
 
-    # 4-포즈 손목 카메라 위치(base_link 기준): 수평(상판) / 상단(고각) / 좌측 / 우측 (대칭 프레임 확보)
+    # 3-포즈 손목 카메라 위치(base_link 기준): 수평 정면(상판) / 좌측 상단 / 우측 상단
     scan_poses = [
         ("LOW_FRONT",  [0.28,  0.00, 0.72]),
-        ("HIGH_TOP",   [0.32,  0.00, 1.18]),
         ("SIDE_LEFT",  [0.34,  0.25, 0.96]),
         ("SIDE_RIGHT", [0.34, -0.25, 0.96]),
     ]
     scan_log = []
     scan_views = 0
+    q_left_sol = None
     for s_name, h_pos in scan_poses:
+        # SIDE_RIGHT는 SIDE_LEFT 해의 좌우 대칭(q1, q4 부호 반전)을 시드로 써서 IK가 100% 대칭 수렴해 봉투 정중앙을 주시
+        if s_name == "SIDE_RIGHT" and q_left_sol is not None:
+            seed_expr = f"np.array([{-q_left_sol[0]:.5f}, {q_left_sol[1]:.5f}, {q_left_sol[2]:.5f}, {-q_left_sol[3]:.5f}, {q_left_sol[4]:.5f}, {q_left_sol[5]:.5f}])"
+        else:
+            seed_expr = "E['Q_WATCH']"
         q_s_raw = exec_remote(
             f"import builtins, json, numpy as np; E=builtins._e2e; "
-            f"q, ok = E['make_scan_pose_q'](np.array({h_pos}), np.array({np.round(est_bag_b, 3).tolist()}), E['Q_WATCH']); "
-            f"E['q_arm_target'] = q; print(json.dumps([float(v) for v in q]))",
+            f"q, ok = E['make_scan_pose_q'](np.array({h_pos}), np.array({np.round(est_bag_b, 3).tolist()}), {seed_expr}); "
+            f"E['q_arm_target'] = q; print(json.dumps({{'q': [float(v) for v in q], 'ok': bool(ok)}}))",
             host=args.host, port=args.port, timeout=15.0,
-        ).get("output", "[]").strip()
-        q_s = np.array(json.loads(q_s_raw), dtype=float)
-        _wait_arm_reached(q_s, timeout_s=4.5, tol_rad=0.05)
-        time.sleep(0.35)
+        ).get("output", "{}").strip()
+        q_info = json.loads(q_s_raw)
+        q_s = np.array(q_info["q"], dtype=float)
+        if s_name == "SIDE_LEFT":
+            q_left_sol = q_s.copy()
+        _wait_arm_reached(q_s, timeout_s=5.5, tol_rad=0.03)
+        time.sleep(0.40)
         fr_s = pull_frame(args.host, args.port)
         conf_ws = float(fr_s["conf_w"][0])
         mask_ws = fr_s["mask_w"].astype(bool) if conf_ws >= YOLO_CONF_THRESH else None
@@ -1060,8 +1093,9 @@ if safe:
         T_base_arm=E['T_base_arm0'],
         fk_fn=E['fk'],
         ik_fn=_ik_adapter,
-        q_current=E['q_arm_cmd'].copy(),
-        iters=80,
+        q_current=E['Q_WATCH'].copy(),
+        q_seed_hint=np.radians([0.0, 30.0, 75.0, 0.0, 75.0, -180.0]),
+        iters=90,
     )
 
 out = {{'raw_cands': len(cands), 'safe_cands': len(safe), 'rej': rej, 'ik_ok': False}}
@@ -1084,6 +1118,11 @@ if sol is not None:
         'q_lift': np.round(sol['q_lift'], 4).tolist(),
         'ik_err_m': [0.0, 0.0, 0.0, 0.0],
     }})
+    # 본체 패드(Housing) 접촉 감지용 심층 접근 목표 (접근축 방향으로 +5cm 더 진입)
+    T_deep = sol['T_grasp_base'].copy()
+    T_deep[:3, 3] = T_deep[:3, 3] + 0.05 * np.asarray(sol['ax_base'], dtype=float)
+    q_deep, ok_d, _ = _ik_adapter(E['T_base_arm0'], T_deep, sol['q_grasp'], iters=80)
+    out['q_grasp_deep'] = np.round(q_deep if ok_d else sol['q_grasp'], 4).tolist()
 else:
     backoff = compute_amr_backoff_pose(pts, T_wb)
     out['backoff'] = {{k: (v.tolist() if hasattr(v, 'tolist') else v) for k, v in backoff.items()}}
@@ -1107,8 +1146,8 @@ print(json.dumps(out))
         exec_remote("import builtins; builtins._e2e['vx'] = 0.0; builtins._e2e['vx_cur'] = 0.0; builtins._e2e['driving'] = False", host=args.host, port=args.port)
         time.sleep(0.5)
 
-    # 최대 3회 자동 재배치 시도 (최적 파지 거리 0.76m -> 0.72m -> 0.80m 순으로 보정)
-    repos_standoffs = [0.76, 0.72, 0.80]
+    # 최대 3회 자동 재배치 시도 (바닥 z=0.14m 기준 M0609 IK 스윗스팟 0.68m -> 0.65m -> 0.71m 순으로 보정)
+    repos_standoffs = [0.68, 0.65, 0.71]
     repos_history = []
     fr_final = pull_frame(args.host, args.port)
     T_wb_f = fr_final["T_wb"]
@@ -1120,11 +1159,7 @@ print(json.dumps(out))
         if pick_plan.get("ik_ok"):
             break
         cur_x = float(T_wb_f[0, 3])
-        # 공식 grasp_planner.compute_amr_backoff_pose 제안 좌표가 있으면 우선 사용
-        bo = pick_plan.get("backoff") or {}
-        if r_idx == 0 and isinstance(bo.get("target_base_xy"), list) and len(bo["target_base_xy"]) >= 2:
-            suggested_x = float(bo["target_base_xy"][0])
-        elif len(pts_final) >= 20:
+        if len(pts_final) >= 20:
             bag_w_x = float((T_wb_f @ np.append(np.mean(pts_final, axis=0), 1.0))[0])
             suggested_x = bag_w_x - standoff_m
         else:
@@ -1152,20 +1187,70 @@ print(json.dumps(out))
         ik_w = [(T_wb_f @ np.append(pick_plan[k], 1.0))[:3].tolist() for k in ("hover_base", "pre_base", "grasp_base", "lift_base")]
         set_remote_cmd(args.host, args.port, ik_pts_w=ik_w)
 
-        # 물리 실행 시퀀스: 실제 관절각이 목표(q_target)에 도달(< 0.035 rad)할 때까지 대기 후 다음 단계 전환!
-        for phase, q_key, grip_cmd, post_hold_s in [
-            ("HOVER", "q_hover", (0.0, 0.0), 0.3),
-            ("PRE_GRASP", "q_pre", (0.0, 0.0), 0.3),
-            ("GRASP_DESCEND", "q_grasp", (0.0, 0.0), 0.4),
-            ("GRIPPER_CLOSE", "q_grasp", (0.12, -0.12), 1.8),
-            ("LIFT", "q_lift", (0.12, -0.12), 1.0),
-        ]:
+        # 1) HOVER -> PRE_GRASP (그리퍼 완전 열림)
+        for phase, q_key in [("HOVER", "q_hover"), ("PRE_GRASP", "q_pre")]:
             q_tgt = np.array(pick_plan[q_key], dtype=float)
             print(f"  -> Executing {phase} ...")
-            set_remote_cmd(args.host, args.port, vx=0.0, q_arm=q_tgt, grip=grip_cmd)
+            set_remote_cmd(args.host, args.port, vx=0.0, q_arm=q_tgt, grip=(0.0, 0.0))
             rem_err = _wait_arm_reached(q_tgt, timeout_s=6.0)
             print(f"     {phase} reached (max_joint_err={rem_err:.3f} rad)")
-            time.sleep(post_hold_s)
+            time.sleep(0.25)
+
+        # 2) 접촉력 기반 하강 (GRASP_DESCEND_CONTACT):
+        #    본체 패드(Housing >= 2.5N) 또는 핑거(>= 8N) 접촉이 감지되면 그 자리에서 즉시 정지!
+        exec_remote("import builtins; builtins._e2e['contact_peak_N']={'housing':0.0,'f_neg':0.0,'f_pos':0.0}", host=args.host, port=args.port)
+        q_deep = np.array(pick_plan.get("q_grasp_deep", pick_plan["q_grasp"]), dtype=float)
+        print("  -> Executing GRASP_DESCEND (Housing palm contact-guided, +5cm deep) ...")
+        set_remote_cmd(args.host, args.port, vx=0.0, q_arm=q_deep, grip=(0.0, 0.0))
+        t0_d = time.monotonic()
+        contact_stopped = False
+        q_hold = q_deep.copy()
+        while time.monotonic() - t0_d < 5.0:
+            st_c = json.loads(exec_remote(
+                "import builtins, json; E=builtins._e2e; q=E['v'].get_dof_positions()[0]; "
+                "print(json.dumps({'q':[float(q[i]) for i in E['ai']], 'c':E['contact_N'], 'p':E['contact_peak_N']}))",
+                host=args.host, port=args.port, timeout=10.0,
+            ).get("output", "{}").strip() or "{}")
+            c_now = st_c.get("c", {})
+            q_now = np.array(st_c.get("q", q_deep), dtype=float)
+            if c_now.get("housing", 0.0) >= 2.5 or max(c_now.get("f_neg", 0.0), c_now.get("f_pos", 0.0)) >= 8.0:
+                q_hold = q_now
+                set_remote_cmd(args.host, args.port, vx=0.0, q_arm=q_hold, grip=(0.0, 0.0))
+                contact_stopped = True
+                print(f"     [PALM/FINGER CONTACT DETECTED] housing={c_now.get('housing',0):.1f}N, f_neg={c_now.get('f_neg',0):.1f}N, f_pos={c_now.get('f_pos',0):.1f}N -> Stopping descent!")
+                break
+            if float(np.max(np.abs(q_now - q_deep))) <= 0.035:
+                q_hold = q_now
+                print(f"     Reached deep grasp pose (housing={c_now.get('housing',0):.1f}N)")
+                break
+            time.sleep(0.10)
+
+        # 3) 접촉력 피드백 그리퍼 닫기 (양쪽 핑거 >= 45N 또는 최대 닫힘 0.12m)
+        print("  -> Executing FORCE_GRIP_CLOSE ...")
+        slide = 0.0
+        grip_forces = {}
+        while slide < 0.12:
+            slide = min(0.12, slide + 0.015)
+            set_remote_cmd(args.host, args.port, vx=0.0, q_arm=q_hold, grip=(slide, -slide))
+            time.sleep(0.18)
+            grip_forces = json.loads(exec_remote(
+                "import builtins, json; print(json.dumps(builtins._e2e['contact_N']))",
+                host=args.host, port=args.port, timeout=10.0,
+            ).get("output", "{}").strip() or "{}")
+            if grip_forces.get("f_neg", 0.0) >= 110.0 and grip_forces.get("f_pos", 0.0) >= 110.0:
+                print(f"     [GRIP FORCE REACHED] slide={slide:.3f}m, f_neg={grip_forces['f_neg']:.1f}N, f_pos={grip_forces['f_pos']:.1f}N")
+                break
+        time.sleep(0.5)
+
+        # 4) LIFT
+        q_lift = np.array(pick_plan["q_lift"], dtype=float)
+        print("  -> Executing LIFT ...")
+        set_remote_cmd(args.host, args.port, vx=0.0, q_arm=q_lift, grip=(slide, -slide))
+        _wait_arm_reached(q_lift, timeout_s=6.0)
+        time.sleep(1.0)
+        pick_plan["contact_stopped_descent"] = contact_stopped
+        pick_plan["final_grip_slide_m"] = round(slide, 4)
+        pick_plan["final_grip_forces_N"] = {k: round(float(v), 1) for k, v in grip_forces.items()}
 
         fr_after = pull_frame(args.host, args.port)
         bag_z_after = float(fr_after["bag_w_center"][2])
