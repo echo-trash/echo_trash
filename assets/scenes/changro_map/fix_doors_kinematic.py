@@ -19,6 +19,7 @@
 사용 (Isaac 없이, 맵 파일 직접 수정):
   d=~/isaacsim/extscache/omni.usd.libs-1.0.1+69cbf6ad.lx64.r.cp311
   PYTHONPATH=$d LD_LIBRARY_PATH=$d/bin ~/isaacsim/python.sh assets/scenes/changro_map/fix_doors_kinematic.py
+5) 엘리베이터 + B1 쓰레기실 붙이기 (12-01) — add_elevator.py
 extract_changro_map.py 도 저장 전에 fix_doors() 를 부름 (다시 뽑아도 유지).
 """
 import sys
@@ -73,6 +74,9 @@ def fix_doors(layer: Sdf.Layer) -> list:
             done.append(f)
             print("흰 바닥 상자 충돌 끔:", f)
     done += add_obstacles(layer) + move_door3(st)
+    # 5) 엘리베이터 + B1 쓰레기실 (12-01, 팀원 second_floor 에서) + 평면 ↔ 평면 아래 강체 충돌 예외 → add_elevator.py
+    from add_elevator import add_elevator   # noqa: E402 (같은 폴더)
+    done += add_elevator(layer)
     return done
 
 

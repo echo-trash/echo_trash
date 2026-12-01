@@ -61,8 +61,10 @@ ZONE_RGB = (0.85, 0.05, 0.05)
 #     (tray_follower 가 Arm 의 앞·뒤·옆 중 Tray 가 있는 쪽에 회전 없이 도킹)
 #   ⇒ 그런데 밀림의 큰 원인은 changro 맵의 움직이는 문짝이었음 (WORKLOG 39번, 문 고정 후 0.0~0.3 mm)
 #     → 사용자: 문 고정한 뒤 옆 파지부터 다시 시험 → 기본 = 옆 파지
+#   ⇒ 12-01 사용자: Arm 은 봉투를 정면으로 봐야 함 (옆으로 들면 힘이 부족, 미션에서 문2 차체 5.7° 끌림 → 실패)
+#     → 기본 = 정면 파지. 옆 파지 시험은 ECHO_SIDE_PICK=1 또는 builtins._side_pick = True
 _sp = getattr(builtins, "_side_pick", None)
-SIDE_PICK = bool(_sp) if _sp is not None else os.environ.get("ECHO_SIDE_PICK", "1") == "1"
+SIDE_PICK = bool(_sp) if _sp is not None else os.environ.get("ECHO_SIDE_PICK", "0") == "1"
 BAG = ("bag20L", (0.27, 0.27, 0.45), 5.0)   # 이름, 크기(폭,폭,높이), 질량 kg
 
 

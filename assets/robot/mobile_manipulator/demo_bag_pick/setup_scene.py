@@ -27,7 +27,8 @@ for k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub", "_m1013_sub"):
 for k in ("_depth_rp", "_depth_annot"): setattr(builtins, k, None)
 # 재배치 데모(pick_with_reposition.py)가 남긴 Play 구독 해제 (11-30): 안 지우면 씬을 새로 열어도 Play 때 파지 데모가 다시 돌면서
 # LITE_DEMO 로 라이다 그래프를 꺼 버림 → /arm_robot/scan 이 안 나와 Nav2 AMCL 초기 위치가 안 잡힘
-for k in ("_repos_tl_sub", "_repos_upd_sub", "_repos_drive_sub", "_ap_tl_sub", "_ap_upd_sub", "_nav_reset_sub", "_nav_reset_upd", "_look_sub"):   # _ap_* = autoplay(run_all) 구독
+# _elev_robot_sub = elevator_robot.py (12-01): 예전 장면 stage 를 잡고 매 프레임 에러 → 새 장면 열기 전에 해제
+for k in ("_repos_tl_sub", "_repos_upd_sub", "_repos_drive_sub", "_ap_tl_sub", "_ap_upd_sub", "_nav_reset_sub", "_nav_reset_upd", "_look_sub", "_elev_robot_sub"):   # _ap_* = autoplay(run_all) 구독
     s = getattr(builtins, k, None)
     if s is not None: s.unsubscribe(); setattr(builtins, k, None)
 if getattr(builtins, "_repos_node", None) is not None:
