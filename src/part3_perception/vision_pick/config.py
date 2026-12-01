@@ -66,7 +66,7 @@ class EstimatorConfig:
     floor_z_m: float = 0.0                     # 바닥 높이 (world/base_link 기준)
     floor_point_margin_m: float = 0.025        # 바닥 노이즈 점 제거 하한
     z_surface_percentile: float = 75.0         # 물체 윗면 높이 추정 백분위수 (70~80%)
-    d_insert_m: float = 0.10                   # 물체 상단(z_surface)에서 파지 삽입 깊이 (m)
+    d_insert_m: float = 0.13                   # 물체 상단(z_surface)에서 파지 삽입 깊이 (m, 2FGP20 곡면 패드 허리 정렬)
     finger_floor_clearance_m: float = 0.015    # z_g 하한 클램핑 여유 (m)
     min_valid_points: int = 30                 # 3D 복원 최소 유효 점 개수
     max_gripper_open_m: float = 0.330          # 2FGP20 안전 최대 개방폭 (실측 0.350m - 2cm)
@@ -142,7 +142,7 @@ class MotionConfig:
     descend_vmax_rad_s: float = 0.40
     ee_pos_tol_m: float = 0.015
     ee_rot_tol_rad: float = 0.05236            # 3.0 deg
-    early_contact_force_n: float = 5.0
+    early_contact_force_n: float = 25.0        # 하강 중 봉투 스침 오탐 방지용 조기 접촉 임계치 (N)
     grasp_success_force_n: float = 20.0
     gripper_slide_closed_m: float = 0.128      # 완전 닫힘 한계 (허공 파지 판별 기준)
     gripper_width_eps_m: float = 0.008

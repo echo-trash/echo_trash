@@ -86,3 +86,12 @@ def show_grasp_debug_markers(
     for idx, sgn in enumerate((-1.0, 1.0)):
         pad_c = p + sgn * y_dir * half_w
         _add_cyl(f"jaw_pad_{idx}", pad_c - z_dir * 0.045, z_dir, 0.09, 0.007, (0.0, 0.90, 1.0))
+
+    # 5) PRE_GRASP -> DESCEND 수직 하강 경로 가이드 점선 (라임)
+    for k in range(1, 6):
+        alpha = float(k) / 6.0
+        pw = p + np.array([0.0, 0.0, float(pre_grasp_offset_z_m) * alpha])
+        wp = UsdGeom.Sphere.Define(st, f"{root_path}/desc_wp_{k}")
+        wp.CreateRadiusAttr(0.007)
+        wp.CreateDisplayColorAttr([Gf.Vec3f(0.4, 1.0, 0.4)])
+        UsdGeom.XformCommonAPI(wp.GetPrim()).SetTranslate(Gf.Vec3d(*pw.tolist()))

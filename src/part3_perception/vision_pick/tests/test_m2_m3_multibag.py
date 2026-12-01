@@ -125,6 +125,11 @@ for _hn in ("FrontCamRenderProduct", "FrontCamRGB", "FrontCamDepth", "FrontCamPo
     _hp = st.GetPrimAtPath(f"/World/arm_amr/ROS_Sensors/{_hn}")
     if _hp.IsValid():
         _hp.SetActive(False)
+# 단독 cmd_vel 제어 시 OmniGraph 기본 0-속도 브레이크 덮어쓰기 방지
+for _gn in ("steering_wheel_controller", "ROS_Odometry"):
+    _gp = st.GetPrimAtPath(f"/World/arm_amr/{_gn}")
+    if _gp.IsValid():
+        _gp.SetActive(False)
 
 set_camera_view(eye=[1.6, -1.6, 1.2], target=[0.4, 0.0, 0.3])
 print("BASE_SCENE_OK")
