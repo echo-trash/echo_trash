@@ -1,0 +1,3891 @@
+{
+  "YOLOv8n": {
+    "weights": "selected.pt",
+    "thresholds": [
+      0.2,
+      0.35,
+      0.25,
+      0.55
+    ],
+    "validation": {
+      "trash_bag": {
+        "tp": 47,
+        "fp": 1,
+        "fn": 29,
+        "precision": 0.9791666666666666,
+        "recall": 0.618421052631579,
+        "f1": 0.7580645161290323
+      },
+      "parcel_box": {
+        "tp": 128,
+        "fp": 3,
+        "fn": 16,
+        "precision": 0.9770992366412213,
+        "recall": 0.8888888888888888,
+        "f1": 0.9309090909090909
+      },
+      "fire_extinguisher": {
+        "tp": 52,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "bicycle": {
+        "tp": 54,
+        "fp": 1,
+        "fn": 6,
+        "precision": 0.9818181818181818,
+        "recall": 0.9,
+        "f1": 0.9391304347826087
+      }
+    },
+    "test": {
+      "trash_bag": {
+        "tp": 90,
+        "fp": 11,
+        "fn": 42,
+        "precision": 0.8910891089108911,
+        "recall": 0.6818181818181818,
+        "f1": 0.7725321888412017
+      },
+      "parcel_box": {
+        "tp": 188,
+        "fp": 6,
+        "fn": 66,
+        "precision": 0.9690721649484536,
+        "recall": 0.7401574803149606,
+        "f1": 0.8392857142857143
+      },
+      "fire_extinguisher": {
+        "tp": 96,
+        "fp": 0,
+        "fn": 18,
+        "precision": 1.0,
+        "recall": 0.8421052631578947,
+        "f1": 0.9142857142857143
+      },
+      "bicycle": {
+        "tp": 81,
+        "fp": 12,
+        "fn": 49,
+        "precision": 0.8709677419354839,
+        "recall": 0.6230769230769231,
+        "f1": 0.726457399103139
+      }
+    },
+    "bag_groups": {
+      "bike": {
+        "tp": 12,
+        "fp": 1,
+        "fn": 24,
+        "precision": 0.9230769230769231,
+        "recall": 0.3333333333333333,
+        "f1": 0.4897959183673469
+      },
+      "boxes": {
+        "tp": 12,
+        "fp": 3,
+        "fn": 12,
+        "precision": 0.8,
+        "recall": 0.5,
+        "f1": 0.6153846153846154
+      },
+      "extinguisher": {
+        "tp": 30,
+        "fp": 6,
+        "fn": 6,
+        "precision": 0.8333333333333334,
+        "recall": 0.8333333333333334,
+        "f1": 0.8333333333333334
+      },
+      "wall": {
+        "tp": 24,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.96,
+        "recall": 1.0,
+        "f1": 0.9795918367346939
+      },
+      "open": {
+        "tp": 12,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "empty": {
+        "tp": 0,
+        "fp": 4,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      }
+    },
+    "milliseconds": {
+      "median": 23.18899300371413,
+      "p95": 35.75609799954691
+    },
+    "errors": [
+      {
+        "image": "holdout_000_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_000_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_000_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_000_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0,
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_002_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_002_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1,
+          3
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_002_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1,
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_002_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2,
+          3
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_004_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0,
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_004_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2,
+          0,
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_004_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0,
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_004_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1,
+          0,
+          2
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdout_005_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_005_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_005_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_005_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_006_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_007_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1,
+          3,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_007_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1,
+          4,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_007_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1,
+          3,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_007_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2,
+          4,
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_008_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_008_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_008_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_008_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1,
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_012_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_012_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_014_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_014_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0,
+          2
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_014_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_015_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_015_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_015_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          1,
+          0
+        ]
+      },
+      {
+        "image": "holdout_015_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_016_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_016_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_016_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_016_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1,
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2,
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_018_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_018_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_018_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_018_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_020_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_020_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2,
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_020_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_020_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1,
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_022_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_022_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_023_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_023_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_023_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_023_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_024_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_024_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0,
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_024_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_024_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2,
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_026_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_026_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_026_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_026_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_028_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_028_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_030_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_030_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_030_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_030_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_032_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_032_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_033_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_033_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_035_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_035_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_000_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_000_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_002_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_004_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2,
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          3,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_008_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_008_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_009_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_009_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_014_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_014_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_016_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0,
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_016_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_016_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0,
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_018_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_018_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          3,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_018_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_018_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          3,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_019_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_019_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_019_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_021_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_021_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1,
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_021_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_021_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2,
+          1
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_022_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_024_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_024_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_028_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_028_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          1,
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_028_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_029_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0,
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_029_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_029_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0,
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_029_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_030_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_030_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_032_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_032_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_033_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_033_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      }
+    ]
+  },
+  "YOLO26s": {
+    "weights": "selected.pt",
+    "thresholds": [
+      0.3,
+      0.7,
+      0.25,
+      0.35
+    ],
+    "validation": {
+      "trash_bag": {
+        "tp": 55,
+        "fp": 10,
+        "fn": 21,
+        "precision": 0.8461538461538461,
+        "recall": 0.7236842105263158,
+        "f1": 0.7801418439716312
+      },
+      "parcel_box": {
+        "tp": 123,
+        "fp": 3,
+        "fn": 21,
+        "precision": 0.9761904761904762,
+        "recall": 0.8541666666666666,
+        "f1": 0.9111111111111111
+      },
+      "fire_extinguisher": {
+        "tp": 48,
+        "fp": 0,
+        "fn": 4,
+        "precision": 1.0,
+        "recall": 0.9230769230769231,
+        "f1": 0.96
+      },
+      "bicycle": {
+        "tp": 60,
+        "fp": 8,
+        "fn": 0,
+        "precision": 0.8823529411764706,
+        "recall": 1.0,
+        "f1": 0.9375
+      }
+    },
+    "test": {
+      "trash_bag": {
+        "tp": 99,
+        "fp": 31,
+        "fn": 33,
+        "precision": 0.7615384615384615,
+        "recall": 0.75,
+        "f1": 0.7557251908396947
+      },
+      "parcel_box": {
+        "tp": 181,
+        "fp": 25,
+        "fn": 73,
+        "precision": 0.8786407766990292,
+        "recall": 0.7125984251968503,
+        "f1": 0.7869565217391304
+      },
+      "fire_extinguisher": {
+        "tp": 100,
+        "fp": 0,
+        "fn": 14,
+        "precision": 1.0,
+        "recall": 0.8771929824561403,
+        "f1": 0.9345794392523364
+      },
+      "bicycle": {
+        "tp": 118,
+        "fp": 48,
+        "fn": 12,
+        "precision": 0.7108433734939759,
+        "recall": 0.9076923076923077,
+        "f1": 0.7972972972972973
+      }
+    },
+    "bag_groups": {
+      "bike": {
+        "tp": 17,
+        "fp": 19,
+        "fn": 19,
+        "precision": 0.4722222222222222,
+        "recall": 0.4722222222222222,
+        "f1": 0.4722222222222222
+      },
+      "boxes": {
+        "tp": 12,
+        "fp": 2,
+        "fn": 12,
+        "precision": 0.8571428571428571,
+        "recall": 0.5,
+        "f1": 0.631578947368421
+      },
+      "extinguisher": {
+        "tp": 34,
+        "fp": 9,
+        "fn": 2,
+        "precision": 0.7906976744186046,
+        "recall": 0.9444444444444444,
+        "f1": 0.8607594936708861
+      },
+      "wall": {
+        "tp": 24,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.96,
+        "recall": 1.0,
+        "f1": 0.9795918367346939
+      },
+      "open": {
+        "tp": 12,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "empty": {
+        "tp": 0,
+        "fp": 11,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      }
+    },
+    "milliseconds": {
+      "median": 27.624729998933617,
+      "p95": 42.70292059663916
+    },
+    "errors": [
+      {
+        "image": "holdout_000_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_000_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_000_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_002_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_002_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_002_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_002_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_004_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_004_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_004_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_004_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_005_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_005_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_005_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_005_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_006_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_007_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_007_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1,
+          2
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_007_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_007_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2,
+          3
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_008_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_009_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_010_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_010_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_012_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_012_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_013_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_013_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_013_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_013_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_014_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_014_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_015_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_016_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_016_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_016_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_017_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_017_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_018_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          2,
+          4
+        ]
+      },
+      {
+        "image": "holdout_018_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_020_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_020_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2,
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_020_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_020_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1,
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_021_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_021_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_022_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_022_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_023_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_023_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_023_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_023_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_024_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_024_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_025_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_026_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_026_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": [
+          1,
+          2
+        ]
+      },
+      {
+        "image": "holdout_026_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2,
+          3
+        ]
+      },
+      {
+        "image": "holdout_028_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_028_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_028_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdout_029_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_029_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_030_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_030_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2,
+          3
+        ]
+      },
+      {
+        "image": "holdout_030_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_030_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdout_032_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_032_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdout_033_0_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_033_0_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_033_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdout_033_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          4,
+          3
+        ]
+      },
+      {
+        "image": "holdout_035_1_empty.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1,
+          2
+        ]
+      },
+      {
+        "image": "holdout_035_1_bag.jpg",
+        "hall": "Holdout",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2,
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_000_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_000_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_000_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_002_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_002_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_003_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_003_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_004_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_005_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_005_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_005_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_005_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2,
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_006_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          3,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_008_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_008_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_008_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_009_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_009_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_009_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_009_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_012_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_012_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_013_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_013_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_013_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_013_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_014_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_014_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_015_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_015_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_015_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_016_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_016_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_016_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_018_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_018_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          3,
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_018_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_018_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          3,
+          2
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_019_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_019_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_019_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_019_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_020_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_020_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_020_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_021_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_021_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1,
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_021_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          1
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_021_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          2,
+          1
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_022_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2,
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_022_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_023_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_023_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_023_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_023_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_024_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_024_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_024_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          1,
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_027_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_027_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_027_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_027_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_028_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_029_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_029_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_029_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          0
+        ],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_029_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "open",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_030_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_030_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          2,
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_030_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [
+          2
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_030_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          0,
+          3
+        ],
+        "false": []
+      },
+      {
+        "image": "holdoutj_032_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          0
+        ]
+      },
+      {
+        "image": "holdoutj_032_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "bike",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          1
+        ]
+      },
+      {
+        "image": "holdoutj_033_0_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_033_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [
+          0
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_033_1_empty.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": false,
+        "misses": [],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_033_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "boxes",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [
+          1
+        ],
+        "false": [
+          3
+        ]
+      },
+      {
+        "image": "holdoutj_034_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_034_1_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "extinguisher",
+        "gripper": true,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          2
+        ]
+      },
+      {
+        "image": "holdoutj_035_0_bag.jpg",
+        "hall": "HoldoutJ",
+        "condition": "wall",
+        "gripper": false,
+        "has_bag": true,
+        "misses": [],
+        "false": [
+          3
+        ]
+      }
+    ]
+  }
+}

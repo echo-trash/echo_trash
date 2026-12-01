@@ -1,0 +1,38 @@
+{
+  "pairs": 236,
+  "counts": {
+    "train": {
+      "images": 432,
+      "visible_bag": 208,
+      "negative": 216,
+      "class_3": 148,
+      "class_0": 208,
+      "body_only": 46,
+      "handle_only": 18,
+      "class_1": 428,
+      "class_2": 136
+    },
+    "val": {
+      "images": 160,
+      "visible_bag": 76,
+      "negative": 80,
+      "class_3": 60,
+      "class_0": 76,
+      "body_only": 16,
+      "handle_only": 4,
+      "class_1": 144,
+      "class_2": 52
+    },
+    "test": {
+      "images": 352,
+      "visible_bag": 160,
+      "negative": 176,
+      "class_2": 132,
+      "class_3": 136,
+      "class_0": 160,
+      "body_only": 38,
+      "handle_only": 12,
+      "class_1": 350
+    }
+  }
+}

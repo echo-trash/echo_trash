@@ -1,0 +1,41 @@
+{
+  "v8": {
+    "gripper_pairs": {
+      "both_missed": 29,
+      "both_found": 50,
+      "without_gripper_missed": 1
+    },
+    "by_volume": {
+      "10": {
+        "both_missed": 18,
+        "both_found": 20,
+        "without_gripper_missed": 1
+      },
+      "20": {
+        "both_found": 30,
+        "both_missed": 11
+      }
+    }
+  },
+  "v9": {
+    "gripper_pairs": {
+      "both_found": 55,
+      "both_missed": 18,
+      "without_gripper_missed": 4,
+      "with_gripper_missed": 3
+    },
+    "by_volume": {
+      "10": {
+        "both_found": 21,
+        "both_missed": 12,
+        "with_gripper_missed": 3,
+        "without_gripper_missed": 3
+      },
+      "20": {
+        "both_found": 34,
+        "both_missed": 6,
+        "without_gripper_missed": 1
+      }
+    }
+  }
+}
