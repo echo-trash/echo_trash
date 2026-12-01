@@ -90,7 +90,10 @@ UsdGeom.SetStageMetersPerUnit(st, 1.0)
 ps = UsdPhysics.Scene.Define(st, "/physicsScene")
 ps.CreateGravityDirectionAttr(Gf.Vec3f(0.0, 0.0, -1.0))
 ps.CreateGravityMagnitudeAttr(9.81)
-PhysxSchema.PhysxSceneAPI.Apply(ps.GetPrim()).CreateTimeStepsPerSecondAttr(60)
+pxs = PhysxSchema.PhysxSceneAPI.Apply(ps.GetPrim())
+pxs.CreateTimeStepsPerSecondAttr(60)
+pxs.CreateEnableGPUDynamicsAttr(True)
+pxs.CreateBroadphaseTypeAttr("GPU")
 
 st.DefinePrim("/World", "Xform")
 UsdLux.DomeLight.Define(st, "/World/DomeLight").CreateIntensityAttr(560.0)
@@ -140,9 +143,104 @@ print("BASE_SCENE_OK")
         raise RuntimeError("\n".join(res["traceback"]))
 
 
-def spawn_bag_and_observe(host: str, port: int, bag_name: str, bag_x: float, bag_yaw_deg: float) -> None:
+def spawn_bag_and_observe(
+    host: str,
+    port: int,
+    bag_name: str,
+    bag_x: float,
+    bag_yaw_deg: float,
+    physics_mode: str = "rigid",
+) -> None:
     rel_usd, mesh_kw, norm_h = BAGS[bag_name]
-    if rel_usd == "LEGACY":
+    if physics_mode == "soft":
+        # Tier 3 FEM 연체 (tier3_half_full_tuned 프리셋: Young's=240kPa, Poisson=0.30, Damping=0.15)
+        body_code = f"""
+from pxr import Vt, UsdShade, Sdf
+from omni.physx.scripts import deformableUtils
+
+_src_path = f"{{REPO}}/{rel_usd}" if "{rel_usd}" != "LEGACY" else f"{{REPO}}/isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd"
+_tmp_ref = st.DefinePrim("/World/_tmp_soft_src", "Xform")
+if "{rel_usd}" == "LEGACY":
+    _tmp_ref.GetReferences().AddReference(_src_path, "/World/CurvedGripper_TestBags/M1013_Row2/TiedBagModel")
+else:
+    _tmp_ref.GetReferences().AddReference(_src_path)
+_kw = "{mesh_kw}"
+_src_mesh = None
+for _ch in Usd.PrimRange(_tmp_ref):
+    if _ch.IsA(UsdGeom.Mesh):
+        if (not _kw) or (_kw in _ch.GetName()) or (_kw in str(_ch.GetPath())):
+            _src_mesh = UsdGeom.Mesh(_ch)
+            break
+if _src_mesh is None:
+    raise RuntimeError("FEM 연체 대상 메쉬를 찾지 못했습니다")
+
+_raw_pts = np.array(_src_mesh.GetPointsAttr().Get(), dtype=float)
+_M_src = np.array(UsdGeom.Xformable(_src_mesh.GetPrim()).ComputeLocalToWorldTransform(0), dtype=float).T
+_pw0 = (_M_src @ np.hstack([_raw_pts, np.ones((len(_raw_pts), 1))]).T).T[:, :3]
+_fcounts = list(_src_mesh.GetFaceVertexCountsAttr().Get())
+_findices = list(_src_mesh.GetFaceVertexIndicesAttr().Get())
+st.RemovePrim("/World/_tmp_soft_src")
+
+_h0 = float((_pw0.max(0) - _pw0.min(0))[2])
+_norm_h = {repr(norm_h)}
+_sc = 1.0 if (_norm_h is None) else (float(_norm_h) / max(_h0, 1e-4))
+_c0 = 0.5 * (_pw0.min(0) + _pw0.max(0))
+_p_norm = np.column_stack([
+    (_pw0[:, 0] - _c0[0]) * _sc,
+    (_pw0[:, 1] - _c0[1]) * _sc,
+    (_pw0[:, 2] - _pw0[:, 2].min()) * _sc,
+])
+# Z 회전 적용
+_ry = np.radians({float(bag_yaw_deg):.2f})
+_cr, _sr = float(np.cos(_ry)), float(np.sin(_ry))
+_p_rot = np.column_stack([
+    _p_norm[:, 0] * _cr - _p_norm[:, 1] * _sr + {float(bag_x):.3f},
+    _p_norm[:, 0] * _sr + _p_norm[:, 1] * _cr,
+    _p_norm[:, 2] + 0.005,
+])
+
+_dm = UsdGeom.Mesh.Define(st, "/World/test_bags/active_bag/body")
+_dm.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*map(float, p)) for p in _p_rot]))
+_dm.CreateFaceVertexCountsAttr(Vt.IntArray(_fcounts))
+_dm.CreateFaceVertexIndicesAttr(Vt.IntArray(_findices))
+_dm.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+
+_vmat = UsdShade.Material.Define(st, "/World/test_bags/SoftVisMat")
+_vpbr = UsdShade.Shader.Define(st, "/World/test_bags/SoftVisMat/PBR")
+_vpbr.CreateIdAttr("UsdPreviewSurface")
+_vpbr.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.10, 0.11, 0.13))
+_vpbr.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.38)
+_vmat.CreateSurfaceOutput().ConnectToSource(_vpbr.ConnectableAPI(), "surface")
+UsdShade.MaterialBindingAPI.Apply(_dm.GetPrim()).Bind(_vmat)
+
+_dmat_path = "/World/test_bags/TrashbagDeformableMat"
+deformableUtils.add_deformable_body_material(
+    st, _dmat_path,
+    youngs_modulus=280000.0,
+    poissons_ratio=0.30,
+    elasticity_damping=0.15,
+    damping_scale=0.85,
+    density=120.0,
+    dynamic_friction=2.0,
+)
+deformableUtils.add_physx_deformable_body(
+    st, _dm.GetPath(),
+    collision_simplification=True,
+    simulation_hexahedral_resolution=10,
+    solver_position_iteration_count=24,
+    vertex_velocity_damping=0.008,
+    self_collision=False,
+)
+_pc = PhysxSchema.PhysxCollisionAPI.Apply(_dm.GetPrim())
+_pc.CreateContactOffsetAttr(0.003)
+_pc.CreateRestOffsetAttr(0.0)
+UsdShade.MaterialBindingAPI.Apply(_dm.GetPrim()).Bind(
+    UsdShade.Material(st.GetPrimAtPath(_dmat_path)),
+    UsdShade.Tokens.weakerThanDescendants, "physics",
+)
+_skip_rigid_xform = True
+"""
+    elif rel_usd == "LEGACY":
         body_code = """
 bag_body.GetReferences().AddReference(
     f"{REPO}/isaac_sim/2fgp20_m1013/m1013_20l_lift_snapshot.usd",
@@ -151,9 +249,11 @@ bag_body.GetReferences().AddReference(
 UsdPhysics.RigidBodyAPI.Apply(bag_body)
 UsdPhysics.MassAPI.Apply(bag_body).CreateMassAttr(3.0)
 _tmeshes = [p for p in Usd.PrimRange(bag_body) if p.IsA(UsdGeom.Mesh) and p.IsActive()]
+_skip_rigid_xform = False
 """
     else:
         body_code = f"""
+from pxr import UsdShade
 bag_body.GetReferences().AddReference(f"{{REPO}}/{rel_usd}")
 _kw = "{mesh_kw}"
 _tmeshes = []
@@ -164,15 +264,29 @@ for _ch in list(Usd.PrimRange(bag_body)):
             _tmeshes.append(_ch)
         else:
             _ch.SetActive(False)
+_pmat = UsdShade.Material.Define(st, "/World/test_bags/RigidPhysMat")
+_pm = UsdPhysics.MaterialAPI.Apply(_pmat.GetPrim())
+_pm.CreateStaticFrictionAttr(1.2)
+_pm.CreateDynamicFrictionAttr(1.0)
+_pm.CreateRestitutionAttr(0.0)
+_pxm = PhysxSchema.PhysxMaterialAPI.Apply(_pmat.GetPrim())
+_pxm.CreateFrictionCombineModeAttr("max")
 for _ch in _tmeshes:
     UsdPhysics.CollisionAPI.Apply(_ch)
     UsdPhysics.MeshCollisionAPI.Apply(_ch).CreateApproximationAttr("convexHull")
+    UsdShade.MaterialBindingAPI.Apply(_ch).Bind(_pmat, UsdShade.Tokens.strongerThanDescendants, "physics")
 UsdPhysics.RigidBodyAPI.Apply(bag_body)
 UsdPhysics.MassAPI.Apply(bag_body).CreateMassAttr(3.0)
+_prb = PhysxSchema.PhysxRigidBodyAPI.Apply(bag_body)
+_prb.CreateSolverPositionIterationCountAttr(24)
+_prb.CreateSolverVelocityIterationCountAttr(8)
+_prb.CreateLinearDampingAttr(0.8)
+_prb.CreateAngularDampingAttr(2.5)
+_skip_rigid_xform = False
 """
     code = f"""
 import builtins, sys, numpy as np, omni.timeline, omni.usd
-from pxr import Gf, Usd, UsdGeom, UsdPhysics
+from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdPhysics
 
 if "/tmp/vision_pick_pkg" not in sys.path:
     sys.path.insert(0, "/tmp/vision_pick_pkg")
@@ -198,31 +312,33 @@ if st.GetPrimAtPath("/World/test_bags"):
 REPO = "/home/rokey/echo_trash"
 st.DefinePrim("/World/test_bags", "Xform")
 bag_root = st.DefinePrim("/World/test_bags/active_bag", "Xform")
-bag_body = st.DefinePrim("/World/test_bags/active_bag/body", "Xform")
+if "{physics_mode}" != "soft":
+    bag_body = st.DefinePrim("/World/test_bags/active_bag/body", "Xform")
 {body_code}
 
-def _wpts():
-    arr = []
-    for _m in _tmeshes:
-        if not _m.IsActive(): continue
-        _raw = UsdGeom.Mesh(_m).GetPointsAttr().Get()
-        if not _raw: continue
-        _pts = np.array(_raw, dtype=float)
-        _M = np.array(UsdGeom.Xformable(_m).ComputeLocalToWorldTransform(0), dtype=float).T
-        arr.append((_M @ np.hstack([_pts, np.ones((len(_pts), 1))]).T).T[:, :3])
-    return np.vstack(arr)
+if not _skip_rigid_xform:
+    def _wpts():
+        arr = []
+        for _m in _tmeshes:
+            if not _m.IsActive(): continue
+            _raw = UsdGeom.Mesh(_m).GetPointsAttr().Get()
+            if not _raw: continue
+            _pts = np.array(_raw, dtype=float)
+            _M = np.array(UsdGeom.Xformable(_m).ComputeLocalToWorldTransform(0), dtype=float).T
+            arr.append((_M @ np.hstack([_pts, np.ones((len(_pts), 1))]).T).T[:, :3])
+        return np.vstack(arr)
 
-_pw0 = _wpts()
-_h0 = float((_pw0.max(0) - _pw0.min(0))[2])
-_norm_h = {repr(norm_h)}
-_scale = 1.0 if (_norm_h is None) else (float(_norm_h) / max(_h0, 1e-4))
-bxf = UsdGeom.Xformable(bag_root)
-b_t = bxf.AddTranslateOp()
-bxf.AddRotateZOp().Set({float(bag_yaw_deg):.2f})
-bxf.AddScaleOp().Set(Gf.Vec3f(_scale, _scale, _scale))
-_pw1 = _wpts()
-_c1 = (_pw1.min(0) + _pw1.max(0)) / 2.0
-b_t.Set(Gf.Vec3d({float(bag_x):.3f} - float(_c1[0]), 0.0 - float(_c1[1]), 0.005 - float(_pw1[:, 2].min())))
+    _pw0 = _wpts()
+    _h0 = float((_pw0.max(0) - _pw0.min(0))[2])
+    _norm_h = {repr(norm_h)}
+    _scale = 1.0 if (_norm_h is None) else (float(_norm_h) / max(_h0, 1e-4))
+    bxf = UsdGeom.Xformable(bag_root)
+    b_t = bxf.AddTranslateOp()
+    bxf.AddRotateZOp().Set({float(bag_yaw_deg):.2f})
+    bxf.AddScaleOp().Set(Gf.Vec3f(_scale, _scale, _scale))
+    _pw1 = _wpts()
+    _c1 = (_pw1.min(0) + _pw1.max(0)) / 2.0
+    b_t.Set(Gf.Vec3d({float(bag_x):.3f} - float(_c1[0]), 0.0 - float(_c1[1]), 0.005 - float(_pw1[:, 2].min())))
 print("SPAWN_OK")
 """
     res = exec_remote(code, host=host, port=port, timeout=30.0)

@@ -91,8 +91,16 @@ ai = [dofs.index(j) for j in cfg.robot.arm_joints]
 Tl = np.asarray(v.get_link_transforms(), dtype=np.float64).reshape(len(lnks), 7)
 T_world_arm = physx_pose7_xyzw_to_mat(Tl[lnks.index(cfg.robot.arm_base_link_name)])
 q_now = np.asarray(v.get_dof_positions(), dtype=np.float64).reshape(-1)[ai]
-bv = sv.create_rigid_body_view("/World/test_bags/active_bag/body")
-bag_pos = bv.get_transforms().reshape(-1)[:3].astype(float)
+try:
+    bv = sv.create_rigid_body_view("/World/test_bags/active_bag/body")
+    bag_pos = bv.get_transforms().reshape(-1)[:3].astype(float)
+except Exception:
+    import omni.usd
+    from pxr import UsdGeom
+    _st = omni.usd.get_context().get_stage()
+    _bc = UsdGeom.BBoxCache(0, ["default", "render"])
+    _r = _bc.ComputeWorldBound(_st.GetPrimAtPath("/World/test_bags/active_bag/body")).ComputeAlignedRange()
+    bag_pos = 0.5 * (np.array(_r.GetMin()) + np.array(_r.GetMax()))
 
 frame = builtins._vp_sensor.capture(v)
 payload = {
@@ -251,10 +259,12 @@ def _execute_arm_pick_in_isaac(
     plan_dict: dict,
     dry_run: bool,
     cfg: VisionPickConfig,
+    physics_mode: str = "rigid",
 ) -> dict:
     """M5 실행: PRE_GRASP -> [DRY_RUN 종료] / DESCEND(조기접촉 5N) -> GRASP(85N 피드백) -> LIFT."""
     code = f"""
-import builtins, sys, numpy as np, omni.physx
+import builtins, sys, numpy as np, omni.physx, omni.usd
+from pxr import UsdGeom
 from isaacsim.core.simulation_manager import SimulationManager
 
 if "/tmp/vision_pick_pkg" not in sys.path:
@@ -268,11 +278,34 @@ v = sv.create_articulation_view(cfg.robot.base_link_path)
 dofs = list(v.shared_metatype.dof_names)
 ai = [dofs.index(j) for j in cfg.robot.arm_joints]
 si = [dofs.index(j) for j in cfg.robot.gripper_joints]
-bv = sv.create_rigid_body_view("/World/test_bags/active_bag/body")
-bag_z0 = float(bv.get_transforms().reshape(-1)[2])
+_st = omni.usd.get_context().get_stage()
+_bag_prim = _st.GetPrimAtPath("/World/test_bags/active_bag/body")
+try:
+    _bv = sv.create_rigid_body_view("/World/test_bags/active_bag/body")
+except Exception:
+    _bv = None
 
+def _get_bag_z():
+    if _bv is not None:
+        try:
+            return float(_bv.get_transforms().reshape(-1)[2])
+        except Exception:
+            pass
+    if _bag_prim.IsA(UsdGeom.Mesh):
+        pts = np.array(UsdGeom.Mesh(_bag_prim).GetPointsAttr().Get(), dtype=float)
+        if len(pts) > 0:
+            M = np.array(UsdGeom.Xformable(_bag_prim).ComputeLocalToWorldTransform(0), dtype=float).T
+            pw = (M @ np.hstack([pts, np.ones((len(pts), 1))]).T).T[:, :3]
+            return float(np.mean(pw[:, 2]))
+    _bc = UsdGeom.BBoxCache(0, ["default", "render"])
+    _r = _bc.ComputeWorldBound(_bag_prim).ComputeAlignedRange()
+    return float(0.5 * (_r.GetMin()[2] + _r.GetMax()[2]))
+
+bag_z0 = _get_bag_z()
+
+# 강체·연체 공통 필터 없는 순접촉력 센서 (get_net_contact_forces)
 _sens = [
-    sv.create_rigid_contact_view(f"{{cfg.robot.arm_prim_path}}/Tool_2FGP20/{{f}}", ["/World/test_bags/active_bag/body"])
+    sv.create_rigid_contact_view(f"{{cfg.robot.arm_prim_path}}/Tool_2FGP20/{{f}}")
     for f in ("FingerNegative", "FingerPositive")
 ]
 
@@ -281,10 +314,12 @@ q_desc = [np.array(q, dtype=np.float64) for q in {plan_dict["q_descend_path"]}]
 q_lift = [np.array(q, dtype=np.float64) for q in {plan_dict["q_lift_path"]}]
 q_home = np.radians(cfg.motion.home_joints_deg)
 DRY_RUN = {bool(dry_run)}
+IS_SOFT = ("{physics_mode}" == "soft")
+SLIDE_MAX_CMD = 0.098 if IS_SOFT else 0.130
 
 q_now = np.asarray(v.get_dof_positions(), dtype=np.float64).reshape(-1)[ai]
 SIGN = np.array([1.0, -1.0], dtype=np.float64)
-FC = {{"target": cfg.robot.target_pad_force_n, "cmd": np.zeros(2), "filt": np.zeros(2), "stable": 0}}
+FC = {{"target": cfg.robot.target_pad_force_n, "cmd": np.zeros(2), "filt": np.zeros(2), "stable": 0, "stall_cnt": 0, "hold_cmd": None}}
 
 S = {{
     "done": False, "phase": "PRE_GRASP", "wp_i": 0, "st": 0.0,
@@ -295,7 +330,7 @@ S = {{
 builtins._vp_exec_state = S
 
 def _read_forces(dt):
-    meas = np.array([float(np.linalg.norm(x.get_contact_force_matrix(dt)[0, 0])) for x in _sens])
+    meas = np.array([float(np.linalg.norm(x.get_net_contact_forces(dt)[0])) for x in _sens])
     if not np.all(np.isfinite(meas)):
         meas = np.zeros(2)
     return meas
@@ -356,9 +391,18 @@ def _on_exec(dt):
         meas = _read_forces(dt)
         FC["filt"] = 0.8 * FC["filt"] + 0.2 * meas
         dt_scale = float(np.clip(dt * 120.0, 0.5, 2.5))
-        step_lim = 0.00065 * dt_scale * (3.0 if float(np.max(FC["filt"])) < 2.0 else 1.0)
+        step_lim = (0.00050 if IS_SOFT else 0.00065) * dt_scale * (2.0 if (not IS_SOFT and float(np.max(FC["filt"])) < 2.0) else 1.0)
         lo_cmd = FC.get("min_cmd", np.zeros(2))
-        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.5e-5 * dt_scale, -step_lim, step_lim), lo_cmd, 0.13)
+        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.5e-5 * dt_scale, -step_lim, step_lim), lo_cmd, SLIDE_MAX_CMD)
+
+        # 강체: 힘 수렴 / 연체(IS_SOFT): 위치 막힘(pos_stall >= 14mm) 수렴 시 과압착 전 즉시 Hold 전환
+        cur_slides = np.abs(qq[si])
+        stall_m = float(np.mean(FC["cmd"] - cur_slides))
+        if IS_SOFT and float(np.mean(cur_slides)) > 0.015 and stall_m >= 0.014:
+            FC["stall_cnt"] += 1
+        else:
+            FC["stall_cnt"] = 0
+
         if np.all(FC["filt"] >= 65.0) and np.all(FC["cmd"] >= lo_cmd - 1e-4):
             FC["stable"] += 1
         else:
@@ -368,23 +412,29 @@ def _on_exec(dt):
         tg[0, si] = S["s_cmd"]
         v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
 
-        if FC["stable"] >= 10 or S["st"] >= cfg.motion.close_timeout_s:
-            ok_g, r_g = evaluate_grasp_success(qq[si], FC["filt"], cfg.motion)
+        if FC["stable"] >= 10 or (IS_SOFT and FC["stall_cnt"] >= 12) or S["st"] >= cfg.motion.close_timeout_s:
+            ok_g, r_g = evaluate_grasp_success(qq[si], FC["filt"], cfg.motion, slide_cmd_m=FC["cmd"])
             S["grasp_ok"] = bool(ok_g)
             S["grasp_reason"] = r_g
             S["pad_forces_n"] = np.round(FC["filt"], 1).tolist()
             S["slides_m"] = np.round(qq[si], 4).tolist()
+            # 연체는 LIFT 중 과압착/튀어나감 방지를 위해 현재 슬라이드 명령을 Hold 고정
+            if IS_SOFT:
+                FC["hold_cmd"] = np.clip(cur_slides + 0.014, 0.015, SLIDE_MAX_CMD)
             S["phase"] = "LIFT" if ok_g else "SAFE_RETREAT"
             S["wp_i"] = 0
             S["st"] = 0.0
 
     elif ph == "LIFT":
-        # 파지력 유지하며 수직 선형 인양 (최소 조임 하한 유지)
+        # 강체: 파지력 유지 / 연체: Hold 고정으로 쥐어짜며 튀어나감 방지
         meas = _read_forces(dt)
         FC["filt"] = 0.8 * FC["filt"] + 0.2 * meas
-        dt_scale = float(np.clip(dt * 120.0, 0.5, 2.5))
-        lo_cmd = FC.get("min_cmd", np.zeros(2))
-        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.5e-5 * dt_scale, -0.00055 * dt_scale, 0.00055 * dt_scale), lo_cmd, 0.13)
+        if IS_SOFT and FC["hold_cmd"] is not None:
+            FC["cmd"] = FC["hold_cmd"]
+        else:
+            dt_scale = float(np.clip(dt * 120.0, 0.5, 2.5))
+            lo_cmd = FC.get("min_cmd", np.zeros(2))
+            FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.5e-5 * dt_scale, -0.00055 * dt_scale, 0.00055 * dt_scale), lo_cmd, SLIDE_MAX_CMD)
         S["s_cmd"] = FC["cmd"] * SIGN
 
         qg = q_lift[S["wp_i"]]
@@ -398,7 +448,7 @@ def _on_exec(dt):
             S["wp_i"] += 1
             S["st"] = 0.0
             if S["wp_i"] >= len(q_lift):
-                bag_z1 = float(bv.get_transforms().reshape(-1)[2])
+                bag_z1 = _get_bag_z()
                 S["bag_dz_cm"] = round((bag_z1 - bag_z0) * 100.0, 2)
                 S["pad_forces_n"] = np.round(FC["filt"], 1).tolist()
                 S["done"] = True
@@ -425,7 +475,7 @@ print("EXEC_STARTED")
     if r.get("traceback"):
         raise RuntimeError("\n".join(r["traceback"]))
 
-    for _ in range(140):
+    for _ in range(240):
         time.sleep(0.4)
         p = exec_remote(
             "import builtins, json; s = getattr(builtins, '_vp_exec_state', {}); print('EX:' + json.dumps({k: v for k, v in s.items() if k not in ('q_cmd', 's_cmd')}))",
@@ -447,6 +497,7 @@ def main() -> None:
     ap.add_argument("--bag-x", type=float, default=0.73, help="초기 봉투 X 거리 (m)")
     ap.add_argument("--bag-yaw-deg", type=float, default=25.0)
     ap.add_argument("--model", default="v6", help="YOLO 모델 (v6, v2 또는 .pt 경로)")
+    ap.add_argument("--physics", default="rigid", choices=["rigid", "soft"], help="봉투 물리 모델 (rigid=Tier1 강체, soft=Tier3 FEM 연체)")
     ap.add_argument("--dry-run", action="store_true", help="PRE_GRASP 정렬까지만 수행 (하강/파지 생략)")
     args = ap.parse_args()
 
@@ -465,16 +516,16 @@ def main() -> None:
     )
 
     mode_tag = "dryrun" if args.dry_run else "pick"
-    logger = ExperimentLogger(tag=f"e2e_{mode_tag}_{model_tag}_{args.bag}")
+    logger = ExperimentLogger(tag=f"e2e_{mode_tag}_{args.physics}_{model_tag}_{args.bag}")
     res = PickSessionResult(
         success=False, final_state=PickState.INIT.value, dry_run=args.dry_run,
         bag_name=args.bag, model_tag=model_tag,
     )
 
-    print(f"[E2E] Run={logger.run_id} | bag={args.bag} (x={args.bag_x:.2f}m) | YOLO={model_tag} | DRY_RUN={args.dry_run}")
+    print(f"[E2E] Run={logger.run_id} | bag={args.bag} (x={args.bag_x:.2f}m, physics={args.physics}) | YOLO={model_tag} | DRY_RUN={args.dry_run}")
     _sync_all_pkg(args.host, args.port)
     setup_base_scene(args.host, args.port)
-    spawn_bag_and_observe(args.host, args.port, args.bag, bag_x=args.bag_x, bag_yaw_deg=args.bag_yaw_deg)
+    spawn_bag_and_observe(args.host, args.port, args.bag, bag_x=args.bag_x, bag_yaw_deg=args.bag_yaw_deg, physics_mode=args.physics)
 
     perceptor = YoloSegPerceptor(cfg.perception)
     perceptor.load()
@@ -603,7 +654,7 @@ show_grasp_debug_markers(np.array({fused.pos_world_m.tolist()}), np.array({fused
         "q_descend_path": [q.tolist() for q in plan.q_descend_path],
         "q_lift_path": [q.tolist() for q in plan.q_lift_path],
     }
-    ex = _execute_arm_pick_in_isaac(args.host, args.port, plan_dict, dry_run=args.dry_run, cfg=cfg)
+    ex = _execute_arm_pick_in_isaac(args.host, args.port, plan_dict, dry_run=args.dry_run, cfg=cfg, physics_mode=args.physics)
 
     if args.dry_run:
         res.success = True

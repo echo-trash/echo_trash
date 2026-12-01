@@ -102,12 +102,15 @@ def evaluate_grasp_success(
     slide_positions_m: np.ndarray,
     pad_forces_n: np.ndarray,
     motion_cfg: MotionConfig,
+    slide_cmd_m: Optional[np.ndarray] = None,
 ) -> Tuple[bool, str]:
-    """Algo 4-3: 그리퍼 닫힘 완료 시 폭 + 접촉력 기반 파지 성공/허공 파지 판별.
+    """Algo 4-3: 그리퍼 닫힘 완료 시 폭 + 접촉력 + 위치 막힘(pos_stall, FEM 연체 대응) 기반 판별.
 
     2FGP20 슬라이드 규약:
     - 열림 = 0.0 m, 완전 닫힘 = +-0.13 m (`gripper_slide_closed_m = 0.128 m`)
     - 완전 닫힘(>= 0.128 - eps)이면서 접촉력이 낮으면 허공 파지 실패로 간주
+    - GPU FEM 연체는 RigidContactView 접촉력이 0으로 보고될 수 있으므로,
+      중간 폭에서 명령(slide_cmd_m)보다 실제 슬라이드가 막혀 멈춘 경우(pos_stall)도 파지 성공으로 인정
     """
     slides = np.abs(np.asarray(slide_positions_m, dtype=np.float64).reshape(2))
     forces = np.asarray(pad_forces_n, dtype=np.float64).reshape(2)
@@ -115,7 +118,7 @@ def evaluate_grasp_success(
     min_force = float(np.min(forces))
     max_force = float(np.max(forces))
 
-    # 1) 양쪽 패드 접촉력이 충분하면 확실한 파지 성공
+    # 1) 양쪽 패드 접촉력이 충분하면 확실한 파지 성공 (강체)
     if min_force >= motion_cfg.grasp_success_force_n:
         return True, f"force_ok (min={min_force:.1f}N, slide={avg_slide:.3f}m)"
 
@@ -126,6 +129,13 @@ def evaluate_grasp_success(
     # 3) 중간 폭에서 멈추고 일정 접촉력(>=5N)이 걸려 있으면 성공
     if avg_slide > motion_cfg.gripper_width_eps_m and max_force >= 5.0:
         return True, f"width_and_contact_ok (slide={avg_slide:.3f}m, max_f={max_force:.1f}N)"
+
+    # 4) FEM 연체 대응 (pos_stall): 중간 폭에서 명령보다 실제 슬라이드가 >=8mm 막혀 정지한 경우
+    if slide_cmd_m is not None and avg_slide > motion_cfg.gripper_width_eps_m:
+        cmds = np.abs(np.asarray(slide_cmd_m, dtype=np.float64).reshape(2))
+        stall_m = float(np.mean(cmds - slides))
+        if stall_m >= 0.008:
+            return True, f"pos_stall_soft_ok (slide={avg_slide:.3f}m, stall={stall_m*1000:.1f}mm)"
 
     return False, f"insufficient_grasp (slide={avg_slide:.3f}m, forces={forces.round(1).tolist()}N)"
 
