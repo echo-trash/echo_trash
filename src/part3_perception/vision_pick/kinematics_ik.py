@@ -189,16 +189,20 @@ class M0609Kinematics:
         best_q: Optional[np.ndarray] = None
         best_cost = 1e9
         best_clr = -1.0
+        best_rejected_clr = -1e9
+        ik_converged_any = False
 
         for sd in base_seeds:
             q_sol, ok, _, _ = self.solve_ik_housing(T_base_arm0, T_goal_h, sd, iters=iters)
             if not ok:
                 continue
+            ik_converged_any = True
             q_sol = unwrap_shortest_joints(q_sol, q_ref, self.lo, self.hi)
             if col_checker is not None:
                 Ts = self.fk_links(T_base_arm0, q_sol)
                 clr, ok_c = col_checker.check_full_arm_clearance(Ts, min_floor_z_m=min_floor_z_m)
                 if not ok_c:
+                    best_rejected_clr = max(best_rejected_clr, clr)
                     continue
             else:
                 clr = 0.10
@@ -209,6 +213,9 @@ class M0609Kinematics:
                 best_q = q_sol
                 best_clr = clr
 
+        if best_q is None:
+            # IK는 수렴했으나 충돌로 탈락한 경우 실제 최선 이격(음수 또는 <0.015m) 반환, IK 자체가 안 풀리면 -9.99m
+            return None, (best_rejected_clr if ik_converged_any else -9.99)
         return best_q, best_clr
 
 

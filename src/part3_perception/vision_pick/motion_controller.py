@@ -58,7 +58,8 @@ def plan_pick_trajectory(
         T_base_arm0, T_base_pre, q_current, col_checker=col_checker, min_floor_z_m=0.02, iters=80
     )
     if q_pre is None:
-        return PickPlan(ok=False, reason="pre_grasp_ik_or_collision_failed", min_clearance_m=clr_pre)
+        why = "pre_grasp_ik_unconverged" if clr_pre < -5.0 else f"pre_grasp_collision(clr={clr_pre*100:.2f}cm)"
+        return PickPlan(ok=False, reason=why, min_clearance_m=clr_pre)
 
     # 2) PRE_GRASP -> DESCEND 1~2cm 간격 수직 선형 보간 IK
     q_desc_path, clr_desc = plan_cartesian_linear_ik(
@@ -122,8 +123,8 @@ def evaluate_grasp_success(
     if avg_slide >= (motion_cfg.gripper_slide_closed_m - motion_cfg.gripper_width_eps_m):
         return False, f"empty_grasp_fully_closed (slide={avg_slide:.3f}m, max_f={max_force:.1f}N)"
 
-    # 3) 중간 폭에서 멈추고 일정 접촉력이 걸려 있으면 성공
-    if avg_slide > motion_cfg.gripper_width_eps_m and max_force >= motion_cfg.early_contact_force_n:
+    # 3) 중간 폭에서 멈추고 일정 접촉력(>=5N)이 걸려 있으면 성공
+    if avg_slide > motion_cfg.gripper_width_eps_m and max_force >= 5.0:
         return True, f"width_and_contact_ok (slide={avg_slide:.3f}m, max_f={max_force:.1f}N)"
 
     return False, f"insufficient_grasp (slide={avg_slide:.3f}m, forces={forces.round(1).tolist()}N)"

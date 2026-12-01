@@ -212,7 +212,9 @@ def _wpts():
     return np.vstack(arr)
 
 _pw0 = _wpts()
-_scale = 0.34 / max(float((_pw0.max(0) - _pw0.min(0))[2]), 1e-4)
+_h0 = float((_pw0.max(0) - _pw0.min(0))[2])
+# 이미 실물 m 단위(0.15~0.55m)로 정리된 에셋은 원본 크기(1.0) 그대로 사용, 비정규화 에셋만 0.34m 정규화
+_scale = 1.0 if (0.15 <= _h0 <= 0.55) else (0.34 / max(_h0, 1e-4))
 bxf = UsdGeom.Xformable(bag_root)
 b_t = bxf.AddTranslateOp()
 bxf.AddRotateZOp().Set({float(bag_yaw_deg):.2f})

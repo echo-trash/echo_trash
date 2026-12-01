@@ -191,34 +191,36 @@ class YoloSegPerceptor:
         res0 = results[0]
         masks_np = res0.masks.data.cpu().numpy()
         boxes = res0.boxes
-        best_idx = -1
-        best_score = -1.0
 
+        # 모든 후보를 score(conf * sqrt(area)) 내림차순으로 정렬한 뒤,
+        # D455 Min-Z(>0.52m) 유효 깊이가 실제로 존재하는 첫 번째 타겟 선택
+        # (카메라 바로 앞 2FGP20 손가락 오탐은 깊이 <0.52m라 자동 탈락됨)
+        candidates = []
         for i in range(len(masks_np)):
             cid = int(boxes.cls[i].item())
             conf = float(boxes.conf[i].item())
             if self.cfg.target_class_ids and cid not in self.cfg.target_class_ids:
                 continue
             area = float(np.sum(masks_np[i] > 0.5))
-            # 화면 중앙·신뢰도·면적을 함께 고려해 주 타겟 선택
             score = conf * np.sqrt(max(area, 1.0))
-            if score > best_score:
-                best_score = score
-                best_idx = i
+            candidates.append((score, i, conf, cid))
+        candidates.sort(key=lambda x: x[0], reverse=True)
 
-        if best_idx < 0:
-            return None
+        for _, idx, conf, cid in candidates:
+            m_raw = masks_np[idx]
+            if m_raw.shape != (H, W):
+                m_raw = cv2.resize(m_raw.astype(np.float32), (W, H), interpolation=cv2.INTER_NEAREST)
+            raw_mask = m_raw > 0.5
+            xyxy = tuple(int(v) for v in boxes.xyxy[idx].cpu().numpy().tolist())
+            seg = extract_segmentation_points(
+                frame=frame,
+                raw_mask=raw_mask,
+                cfg=self.cfg,
+                conf=conf,
+                class_id=cid,
+                bbox_xyxy=xyxy,
+            )
+            if seg is not None and len(seg.pts_opt) >= self.cfg.min_eroded_pixels:
+                return seg
 
-        m_raw = masks_np[best_idx]
-        if m_raw.shape != (H, W):
-            m_raw = cv2.resize(m_raw.astype(np.float32), (W, H), interpolation=cv2.INTER_NEAREST)
-        raw_mask = m_raw > 0.5
-        xyxy = tuple(int(v) for v in boxes.xyxy[best_idx].cpu().numpy().tolist())
-        return extract_segmentation_points(
-            frame=frame,
-            raw_mask=raw_mask,
-            cfg=self.cfg,
-            conf=float(boxes.conf[best_idx].item()),
-            class_id=int(boxes.cls[best_idx].item()),
-            bbox_xyxy=xyxy,
-        )
+        return None

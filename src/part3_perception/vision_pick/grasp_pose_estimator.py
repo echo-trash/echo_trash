@@ -160,14 +160,22 @@ def estimate_grasp_single_frame(
         pts_obj = pts_obj[keep]
 
     # Algo 2-2: 파지 위치 (x_g, y_g, z_g)
-    x_g = float(np.median(pts_obj[:, 0]))
-    y_g = float(np.median(pts_obj[:, 1]))
+    if cfg.use_min_area_rect_center and len(pts_obj) >= 10:
+        import cv2
+        xy32 = (pts_obj[:, :2] * 1000.0).astype(np.float32)  # mm 스케일로 minAreaRect 수치 안정화
+        rect = cv2.minAreaRect(xy32)
+        x_g = float(rect[0][0]) / 1000.0
+        y_g = float(rect[0][1]) / 1000.0
+    else:
+        x_g = float(np.median(pts_obj[:, 0]))
+        y_g = float(np.median(pts_obj[:, 1]))
     z_surface = float(np.percentile(pts_obj[:, 2], cfg.z_surface_percentile))
     z_g = max(z_surface - cfg.d_insert_m, cfg.floor_z_m + cfg.finger_floor_clearance_m)
     pos_world = np.array([x_g, y_g, z_g], dtype=np.float64)
 
     # Algo 2-3: 월드 XY 2D PCA -> 단축 Yaw 및 2FGP20 Top-Down 자세
     yaw_world, width_minor, length_major = compute_world_xy_pca(pts_obj)
+    width_minor = float(width_minor * cfg.width_occlusion_scale)
     R_world_housing = build_topdown_2fgp20_rotation(yaw_world)
 
     T_world_tcp = np.eye(4, dtype=np.float64)

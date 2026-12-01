@@ -66,10 +66,12 @@ class EstimatorConfig:
     floor_z_m: float = 0.0                     # 바닥 높이 (world/base_link 기준)
     floor_point_margin_m: float = 0.025        # 바닥 노이즈 점 제거 하한
     z_surface_percentile: float = 75.0         # 물체 윗면 높이 추정 백분위수 (70~80%)
-    d_insert_m: float = 0.13                   # 물체 상단(z_surface)에서 파지 삽입 깊이 (m, 2FGP20 곡면 패드 허리 정렬)
-    finger_floor_clearance_m: float = 0.015    # z_g 하한 클램핑 여유 (m)
+    d_insert_m: float = 0.18                   # 촉각 종료 심층 하강 목표 깊이 (바닥 안전 하한까지 깊게 진입)
+    finger_floor_clearance_m: float = 0.085    # TCP 하한 클램핑 (핑거 끝 = TCP - 0.060m -> 바닥 여유 2.5cm 보장)
     min_valid_points: int = 30                 # 3D 복원 최소 유효 점 개수
     max_gripper_open_m: float = 0.330          # 2FGP20 안전 최대 개방폭 (실측 0.350m - 2cm)
+    use_min_area_rect_center: bool = True      # True: 2D 외곽(minAreaRect) 중심으로 경사면 밀집 편향 감소
+    width_occlusion_scale: float = 1.12        # 단일 시점 가려짐 보정 폭 계수
 
 
 @dataclass(frozen=True)
@@ -115,13 +117,13 @@ class BasePositioningConfig:
     d_deck_margin_m: float = 0.205             # 링크/그리퍼 상판 간섭 여유 -> r_min ≈ 0.62m
     arm_eff_reach_m: float = 0.900             # M0609 유효 리치 R_eff
     alpha_margin: float = 0.92                 # 특이점 회피 축소 계수 (H=0.62, L_ee=0.295 기준)
-    target_reach_ratio: float = 0.55           # r_opt = r_min + ratio * (r_max - r_min)
+    target_reach_ratio: float = 0.72           # r_opt = r_min + ratio * (r_max - r_min) (~0.76m 여유 확보)
 
     # cmd_vel P-제어 파라미터 (ROS 2 /arm_robot/cmd_vel 규격 동일)
     cmd_vel_topic: str = "/arm_robot/cmd_vel"
     max_linear_vel_m_s: float = 0.25
     max_angular_vel_rad_s: float = 0.45
-    pos_tolerance_m: float = 0.03
+    pos_tolerance_m: float = 0.015             # 정밀 정차 오차 1.5cm (백오프 부족 방지)
     yaw_tolerance_rad: float = 0.05236         # 3.0 deg
     approach_timeout_s: float = 15.0
 
@@ -142,7 +144,7 @@ class MotionConfig:
     descend_vmax_rad_s: float = 0.40
     ee_pos_tol_m: float = 0.015
     ee_rot_tol_rad: float = 0.05236            # 3.0 deg
-    early_contact_force_n: float = 25.0        # 하강 중 봉투 스침 오탐 방지용 조기 접촉 임계치 (N)
+    early_contact_force_n: float = 12.0        # 심층 하강 중 봉투 접촉 감지 시 즉시 닫기 전환 임계치 (N)
     grasp_success_force_n: float = 20.0
     gripper_slide_closed_m: float = 0.128      # 완전 닫힘 한계 (허공 파지 판별 기준)
     gripper_width_eps_m: float = 0.008

@@ -332,14 +332,20 @@ def _on_exec(dt):
         v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
 
         meas = _read_forces(dt)
-        if S["wp_i"] >= int(len(q_desc) * 0.85) and float(np.max(meas)) >= cfg.motion.early_contact_force_n:
+        if S["wp_i"] >= 2 and float(np.max(meas)) >= cfg.motion.early_contact_force_n:
             S["early_hits"] += 1
         else:
             S["early_hits"] = 0
 
         reached_wp = float(np.max(np.abs(qg - S["q_cmd"]))) < 1e-3 and float(np.max(np.abs(qq[ai] - qg))) < 0.04
-        if S["early_hits"] >= 3 or (reached_wp and S["wp_i"] >= len(q_desc) - 1):
+        if S["early_hits"] >= 2 or (reached_wp and S["wp_i"] >= len(q_desc) - 1):
             S["q_cmd"] = qq[ai].copy()
+            # GRASP 진입 시 초기 슬라이드 및 초기 접촉력 반영 (끼임 시에도 최소 조임 보장)
+            init_slide = np.abs(qq[si])
+            FC["cmd"] = init_slide.copy()
+            FC["min_cmd"] = np.clip(init_slide + 0.012, 0.012, 0.125)
+            init_f = float(np.max(meas))
+            FC["target"] = max(cfg.robot.target_pad_force_n, min(145.0, init_f + 20.0))
             S["phase"] = "GRASP"
             S["st"] = 0.0
         elif reached_wp:
@@ -349,9 +355,10 @@ def _on_exec(dt):
         meas = _read_forces(dt)
         FC["filt"] = 0.8 * FC["filt"] + 0.2 * meas
         dt_scale = float(np.clip(dt * 120.0, 0.5, 2.5))
-        step_lim = 0.00055 * dt_scale * (3.0 if float(np.max(FC["filt"])) < 2.0 else 1.0)
-        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.2e-5 * dt_scale, -step_lim, step_lim), 0.0, 0.13)
-        if np.all((FC["filt"] >= 70.0) & (FC["filt"] <= 98.0)):
+        step_lim = 0.00065 * dt_scale * (3.0 if float(np.max(FC["filt"])) < 2.0 else 1.0)
+        lo_cmd = FC.get("min_cmd", np.zeros(2))
+        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.5e-5 * dt_scale, -step_lim, step_lim), lo_cmd, 0.13)
+        if np.all(FC["filt"] >= 65.0) and np.all(FC["cmd"] >= lo_cmd - 1e-4):
             FC["stable"] += 1
         else:
             FC["stable"] = 0
@@ -360,7 +367,7 @@ def _on_exec(dt):
         tg[0, si] = S["s_cmd"]
         v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
 
-        if FC["stable"] >= 8 or S["st"] >= cfg.motion.close_timeout_s:
+        if FC["stable"] >= 10 or S["st"] >= cfg.motion.close_timeout_s:
             ok_g, r_g = evaluate_grasp_success(qq[si], FC["filt"], cfg.motion)
             S["grasp_ok"] = bool(ok_g)
             S["grasp_reason"] = r_g
@@ -371,11 +378,12 @@ def _on_exec(dt):
             S["st"] = 0.0
 
     elif ph == "LIFT":
-        # 파지력 유지하며 수직 선형 인양
+        # 파지력 유지하며 수직 선형 인양 (최소 조임 하한 유지)
         meas = _read_forces(dt)
         FC["filt"] = 0.8 * FC["filt"] + 0.2 * meas
         dt_scale = float(np.clip(dt * 120.0, 0.5, 2.5))
-        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.2e-5 * dt_scale, -0.00055 * dt_scale, 0.00055 * dt_scale), 0.0, 0.13)
+        lo_cmd = FC.get("min_cmd", np.zeros(2))
+        FC["cmd"] = np.clip(FC["cmd"] + np.clip((FC["target"] - FC["filt"]) * 2.5e-5 * dt_scale, -0.00055 * dt_scale, 0.00055 * dt_scale), lo_cmd, 0.13)
         S["s_cmd"] = FC["cmd"] * SIGN
 
         qg = q_lift[S["wp_i"]]
@@ -415,7 +423,7 @@ print("EXEC_STARTED")
     if r.get("traceback"):
         raise RuntimeError("\n".join(r["traceback"]))
 
-    for _ in range(80):
+    for _ in range(140):
         time.sleep(0.4)
         p = exec_remote(
             "import builtins, json; s = getattr(builtins, '_vp_exec_state', {}); print('EX:' + json.dumps({k: v for k, v in s.items() if k not in ('q_cmd', 's_cmd')}))",
@@ -504,42 +512,67 @@ def main() -> None:
         res.amr_moved_m = round(moved, 3)
         print(f"  -> cmd_vel 주행 종료: reached={ok_drv}, moved={moved*100:.1f}cm")
 
-    # 3) OBSERVE_REFINE (N=5 다중 프레임 Lock)
-    res.state_history.append(PickState.OBSERVE_REFINE.value)
-    print(f"[3/5 OBSERVE_REFINE] 정지 상태 N={cfg.estimator.num_frames} 프레임 Lock 중...")
+    # 3) OBSERVE_REFINE (N=5 다중 프레임 Lock) + 4) M5 경로 계획 (실패 시 M4 1회 미세 재정렬 후 재-Lock)
     fused = None
     first_f, first_s = None, None
     T_wb_lock, T_wa_lock, q_lock = None, None, None
-    for attempt in range(cfg.max_retries + 1):
-        ests = []
-        for _ in range(cfg.estimator.num_frames):
-            fk, Twak, qk, _ = _capture_one_frame(args.host, args.port, cfg)
-            sk = perceptor.detect(fk)
-            if sk is None:
+    plan = None
+
+    for refine_round in range(2):
+        res.state_history.append(PickState.OBSERVE_REFINE.value)
+        print(f"[3/5 OBSERVE_REFINE] (round {refine_round+1}) 정지 상태 N={cfg.estimator.num_frames} 프레임 Lock 중...")
+        fused = None
+        first_f, first_s = None, None
+        for attempt in range(cfg.max_retries + 1):
+            ests = []
+            for _ in range(cfg.estimator.num_frames):
+                fk, Twak, qk, _ = _capture_one_frame(args.host, args.port, cfg)
+                sk = perceptor.detect(fk)
+                if sk is None:
+                    continue
+                ek = estimate_grasp_single_frame(fk, sk, Twak, cfg.estimator, robot_cfg=cfg.robot)
+                if ek is not None:
+                    ests.append(ek)
+                    if first_f is None:
+                        first_f, first_s = fk, sk
+                T_wb_lock, T_wa_lock, q_lock = fk.T_world_base, Twak, qk
+            if ests:
+                fused = fuse_multiframe_estimates(ests, T_wb_lock, T_wa_lock, cfg.estimator)
+                if fused is not None and fused.is_stable:
+                    break
+            res.retries_used = attempt + 1
+            time.sleep(0.4)
+
+        if fused is None:
+            res.final_state, res.reason = PickState.FAILED.value, "observe_refine_failed"
+            logger.save_summary([res.__dict__], cfg=cfg, extra_meta={"model": model_tag})
+            raise RuntimeError("OBSERVE_REFINE 추정 실패")
+
+        res.est_pos_world_m = np.round(fused.pos_world_m, 4).tolist()
+        res.est_yaw_deg = round(float(np.degrees(fused.yaw_world_rad)), 2)
+        res.est_width_cm = round(fused.width_minor_m * 100.0, 1)
+        res.est_std_cm = round(float(np.max(fused.std_pos_world_m) * 100.0), 3)
+        print(f"  -> LOCK 완료: pos={res.est_pos_world_m}m, yaw={res.est_yaw_deg}°, W={res.est_width_cm}cm, std={res.est_std_cm}cm")
+
+        res.state_history.append(PickState.PRE_GRASP.value)
+        T_ba_lock = invert_se3(T_wb_lock) @ T_wa_lock
+        plan = plan_pick_trajectory(fused.T_base_tcp, T_ba_lock, q_lock, kin, col, cfg.motion)
+        if plan.ok:
+            break
+
+        print(f"  [경고] M5 경로 계획 실패: {plan.reason} -> M4 미세 재정렬 시도 ({refine_round+1}/1)")
+        if refine_round == 0:
+            goal2 = plan_amr_base_goal(
+                fused.pos_world_m, fused.yaw_world_rad, T_wb_lock[:2, 3],
+                T_ba_lock, kin, col, cfg.robot, cfg.base_pos, cfg.motion,
+            )
+            if goal2.ik_reachable and goal2.move_dist_m > 0.01:
+                print(f"  -> cmd_vel 미세 보정 주행 (move={goal2.move_dist_m*100:.1f}cm, goal_xy={np.round(goal2.amr_world_xy,3).tolist()})")
+                ok_d2, mv2 = _drive_amr_cmd_vel(args.host, args.port, goal2.amr_world_xy, goal2.amr_world_yaw_rad, cfg)
+                res.amr_moved_m = round(res.amr_moved_m + mv2, 3)
+                print(f"  -> 미세 보정 완료: reached={ok_d2}, moved={mv2*100:.1f}cm")
                 continue
-            ek = estimate_grasp_single_frame(fk, sk, Twak, cfg.estimator, robot_cfg=cfg.robot)
-            if ek is not None:
-                ests.append(ek)
-                if first_f is None:
-                    first_f, first_s = fk, sk
-            T_wb_lock, T_wa_lock, q_lock = fk.T_world_base, Twak, qk
-        if ests:
-            fused = fuse_multiframe_estimates(ests, T_wb_lock, T_wa_lock, cfg.estimator)
-            if fused is not None and fused.is_stable:
-                break
-        res.retries_used = attempt + 1
-        time.sleep(0.4)
-
-    if fused is None:
-        res.final_state, res.reason = PickState.FAILED.value, "observe_refine_failed"
-        logger.save_summary([res.__dict__], cfg=cfg, extra_meta={"model": model_tag})
-        raise RuntimeError("OBSERVE_REFINE 추정 실패")
-
-    res.est_pos_world_m = np.round(fused.pos_world_m, 4).tolist()
-    res.est_yaw_deg = round(float(np.degrees(fused.yaw_world_rad)), 2)
-    res.est_width_cm = round(fused.width_minor_m * 100.0, 1)
-    res.est_std_cm = round(float(np.max(fused.std_pos_world_m) * 100.0), 3)
-    print(f"  -> LOCK 완료: pos={res.est_pos_world_m}m, yaw={res.est_yaw_deg}°, W={res.est_width_cm}cm, std={res.est_std_cm}cm")
+        break
 
     # Lock 직후 3D 디버그 마커 표시 + 4-패널 리포트 저장
     exec_remote(
@@ -554,14 +587,10 @@ show_grasp_debug_markers(np.array({fused.pos_world_m.tolist()}), np.array({fused
     )
     save_4panel_report(args.bag, cfg, first_f, first_s, fused, np.zeros((0, 3)), logger.run_dir / f"report_{args.bag}.png")
 
-    # 4) M5 충돌 회피 경로 계획
-    res.state_history.append(PickState.PRE_GRASP.value)
-    T_ba_lock = invert_se3(T_wb_lock) @ T_wa_lock
-    plan = plan_pick_trajectory(fused.T_base_tcp, T_ba_lock, q_lock, kin, col, cfg.motion)
-    if not plan.ok:
-        res.final_state, res.reason = PickState.SAFE_RETREAT.value, plan.reason
+    if plan is None or not plan.ok:
+        res.final_state, res.reason = PickState.SAFE_RETREAT.value, (plan.reason if plan else "plan_none")
         logger.save_summary([res.__dict__], cfg=cfg, extra_meta={"model": model_tag})
-        raise RuntimeError(f"M5 경로 계획 실패: {plan.reason} (clr={plan.min_clearance_m:.3f}m)")
+        raise RuntimeError(f"M5 경로 계획 실패: {res.reason}")
     res.min_clearance_cm = round(plan.min_clearance_m * 100.0, 2)
     print(f"[4/5 M5 PLAN] ok=True, min_clr={res.min_clearance_cm}cm, desc_wps={len(plan.q_descend_path)}, lat_dev={plan.max_lateral_dev_m*1000:.2f}mm")
 
