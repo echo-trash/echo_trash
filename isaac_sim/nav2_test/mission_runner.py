@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import sys
 from pathlib import Path
 
@@ -59,6 +60,12 @@ LOAD_OK_DELTA_KG = 2.0         # 파지 전보다 이만큼 늘면 적재 성공
 QUEUE_IDLE_S = 5.0             # 큐가 비면 이만큼 새 호출을 기다렸다가 복귀 (시뮬 시간)
 PICK_POLL_S = 2.0              # 파지 진행 확인 주기
 PICK_TIMEOUT_S = 240.0         # 파지 한 번 최대 시간 (시뮬)
+# changro 통합 (12-01): ECHO_PICK=pointcloud 면 파지·적재를 changro 점군 파지(pc_pick.py)로. 스캔·IK 가 길어 시간 한도 늘림
+import os as _os  # noqa: E402
+PC_PICK = _os.environ.get("ECHO_PICK", "") == "pointcloud"
+PC_PICK_SCRIPT = Path(__file__).resolve().parents[2] / "changro_integration/pc_pick.py"
+if PC_PICK:
+    PICK_TIMEOUT_S = 900.0
 DOCK_TIMEOUT_S = 120.0
 # Nav2 두 벌 (nav2_dual.launch.py, 로봇별 네임스페이스)
 NAV_ACTION = {"arm": "/arm_robot/navigate_to_pose", "tray": "/tray_robot/navigate_to_pose"}
@@ -659,6 +666,14 @@ class Mission(Node):
         self.w_before = self.weight
         door = DOOR_NAMES[self.cur]
         self.get_logger().info(f"문{self.cur} 싣기 시작 (Tray 간격 {gap:.3f} m, 투입 자리 {self.loaded})")
+        if PC_PICK:   # changro 점군 파지로 대체 (changro_integration/pc_pick.py, 로컬에서 실행 → 원격 Isaac 조작)
+            import subprocess
+            send_code("import builtins\nbuiltins._m13_state = {'phase': 'pc_start', 'done': False}\nprint('@@ok')\n", self.host, self.port, timeout=10)
+            self._pc_proc = subprocess.Popen([sys.executable, str(PC_PICK_SCRIPT), "--door", door])
+            self.get_logger().info(f"문{self.cur} 점군 파지 시작 (pc_pick.py, pid {self._pc_proc.pid})")
+            self._last_poll = self._now()
+            self._set("PICKING")
+            return
         fp = str(PICK_SCRIPT.resolve())
         code = (f"import builtins\nbuiltins._nav_pick_door = {door!r}\nbuiltins._nav_drop_slot = {self.loaded}\n"
                 f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n")
@@ -675,6 +690,9 @@ class Mission(Node):
         self._set("PICKING")
 
     def _stop_pick(self):
+        p = getattr(self, "_pc_proc", None)
+        if p is not None and p.poll() is None:
+            p.terminate()
         try:
             send_code("import builtins\nfor k in ('_pick_sub', '_nav_reset_sub', '_nav_reset_upd', '_look_sub'):\n"
                       "    s = getattr(builtins, k, None)\n    if s is not None: s.unsubscribe(); setattr(builtins, k, None)\n"
@@ -823,6 +841,25 @@ class Mission(Node):
             self._set("DONE"); return
         self._elev_announce()
 
+    def _press_fallback(self, which):
+        """(changro 통합 12-01) 팔은 눌렀는데 엘리베이터가 '눌림'으로 못 받은 경우 → 같은 명령을 직접 넣음.
+        원격 Isaac 에서 호출 버튼(물리 버튼)이 4 mm 안 들어가 phase 가 idle 그대로 남는 일이 있었음 (12-01).
+        호출 버튼: 로봇 전용 호출이 안 걸렸으면 call(층) / 카 버튼: 아직 'open' 이면 go(다른 층)."""
+        time.sleep(1.0)
+        try:
+            out = send_code("import builtins, json\nprint('@@' + json.dumps(getattr(builtins, '_elev_state', {})))\n", self.host, self.port, timeout=10)
+            es = json.loads(next(l for l in out.splitlines() if l.startswith("@@"))[2:])
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f"    엘리베이터 상태 확인 실패 ({e}) → 보완 생략"); return
+        cmd = None
+        if which in ("hall_upper", "hall_lower") and not es.get("reserved") and es.get("phase") == "idle":
+            cmd = f"builtins._elev_robot.call({which.split('_')[1]!r})"
+        elif which == "car" and es.get("phase") == "open":
+            cmd = f"builtins._elev_robot.go({'lower' if es.get('floor') == 'upper' else 'upper'!r})"
+        if cmd:
+            self.get_logger().warn(f"    버튼 {which}: 팔은 눌렀지만 엘리베이터가 눌림을 못 받음 ({es}) → 직접 명령 {cmd}")
+            send_code("import builtins\n" + cmd + "\nprint('@@ok')\n", self.host, self.port, timeout=10)
+
     def _elev_tick(self, now):
         step = self.eseq[self.ei]
         kind = step[0]
@@ -882,6 +919,7 @@ class Mission(Node):
                 self._log(f"버튼 상태 확인 실패 ({e})"); return
             if pr.get("phase") == "done":
                 self.get_logger().info(f"    버튼 {step[1]} 누르기 끝 ({now - self.e_t0:.1f} s)")
+                self._press_fallback(step[1])
                 self._elev_next()
             elif pr.get("phase") == "failed":
                 self.get_logger().error(f"[ADMIN_ALERT] 버튼 {step[1]} 누르기 실패: {pr.get('msg')} → 정지"); self._set("HALT")
