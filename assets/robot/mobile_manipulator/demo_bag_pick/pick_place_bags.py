@@ -62,7 +62,13 @@ _gp_mod = _load_fresh("grasp_planner")
 #   문 AABB 를 문 면 방향으로 DOOR_WALL_EXTEND_M 만큼 넓혀 문틀·주변 벽까지 덮음 (복도 벽은 메시 하나라 AABB 로 못 씀)
 #   + 이번 문에서 그리퍼가 '봉투 말고' 닿았던 곳 (builtins._env_contact_pts, nav_pick_bag 가 문 바뀔 때 비움)
 # ---------------------------------------------------------------------------
-DOOR_WALL_EXTEND_M = 0.8          # 문 양옆으로 벽 취급할 길이
+DOOR_WALL_EXTEND_M = 0.0          # 문 양옆으로 벽 취급할 길이 (11-30: 복도 벽면을 직접 넣으므로 0, 예전 0.8)
+# 벽을 아는 파지 (11-30 사용자 승인): 복도 벽면 + 장애물도 장애물 목록에
+WALL_MESH_ROOT = "/World/Corridor_All/Corridor"
+OBSTACLE_ROOT = "/World/Corridor_All/Obstacles"
+WALL_MIN_HEIGHT_M = 0.5           # 이보다 높은 수직면만 벽으로 (걸레받이·바닥 제외)
+WALL_BACK_THICK_M = 0.30          # 벽면 뒤(로봇 반대쪽)로 두께를 줌 → 벽을 뚫고 나간 점도 '안'으로 잡힘
+ENV_NEAR_M = 2.5                  # 차체에서 이 거리 안의 벽·장애물만 (계산량)
 CONTACT_BOX_HALF_M = 0.05         # 닿았던 점 둘레 상자 반폭
 BASE_DRAG_LIMIT_M = 0.05          # 파지 중 차체가 이만큼 밀리면 즉시 중단 (끌려감)
 BASE_DRAG_LIMIT_DEG = 5.0
@@ -108,7 +114,68 @@ def _drag_diag(v, lnk):
 FREE_HOLD_S = 0.6                 # 닿음 감지 후 팔을 멈추고 그리퍼를 여는 시간 (걸린 것부터 풀기)
 
 
-def _env_boxes_world():
+def _rect_dist_xy(lo, hi, xy) -> float:
+    d = np.maximum(np.maximum(lo[:2] - xy, xy - hi[:2]), 0.0)
+    return float(np.linalg.norm(d))
+
+
+def _wall_boxes_world(base_xy: np.ndarray) -> list:
+    """복도 메시의 수직 벽면(삼각형) → 얇은 상자. 로봇 반대쪽으로 WALL_BACK_THICK_M 두께 (축 정렬 벽만)"""
+    _st = omni.usd.get_context().get_stage()
+    root = _st.GetPrimAtPath(WALL_MESH_ROOT)
+    out, seen = [], set()
+    for p in (Usd.PrimRange(root) if root.IsValid() else []):
+        if not p.IsA(UsdGeom.Mesh):
+            continue
+        m = UsdGeom.Mesh(p)
+        P = np.array(m.GetPointsAttr().Get() or [], dtype=float)
+        if len(P) == 0:
+            continue
+        M = np.array(UsdGeom.Xformable(p).ComputeLocalToWorldTransform(Usd.TimeCode.Default()), dtype=float)
+        W = (np.c_[P, np.ones(len(P))] @ M)[:, :3]
+        idx = np.array(m.GetFaceVertexIndicesAttr().Get(), dtype=int)
+        k = 0
+        for c in m.GetFaceVertexCountsAttr().Get():
+            f = W[idx[k:k + c]]; k += c
+            lo, hi = f.min(0), f.max(0)
+            ext = hi - lo
+            if ext[2] < WALL_MIN_HEIGHT_M:
+                continue
+            ax_ = 0 if ext[0] <= 0.02 else (1 if ext[1] <= 0.02 else -1)   # 벽면에 수직인 축 (x=const 면이면 0)
+            if ax_ < 0 or _rect_dist_xy(lo, hi, base_xy) > ENV_NEAR_M:
+                continue
+            key = tuple(np.round(np.r_[lo, hi], 2))
+            if key in seen:
+                continue
+            seen.add(key)
+            lo, hi = lo.copy(), hi.copy()
+            if base_xy[ax_] < lo[ax_]:
+                hi[ax_] = lo[ax_] + WALL_BACK_THICK_M      # 로봇이 작은 쪽 → 벽 뒤는 큰 쪽
+            else:
+                lo[ax_] = hi[ax_] - WALL_BACK_THICK_M
+            out.append((lo, hi))
+    return out
+
+
+def _obstacle_boxes_world(base_xy: np.ndarray) -> list:
+    """장애물(자전거·소화기·상자) 메시별 AABB (소화기 3개가 한 prim 이라 메시 단위)"""
+    _st = omni.usd.get_context().get_stage()
+    _bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"])
+    root = _st.GetPrimAtPath(OBSTACLE_ROOT)
+    out = []
+    for p in (Usd.PrimRange(root) if root.IsValid() else []):
+        if not p.IsA(UsdGeom.Mesh):
+            continue
+        r = _bc.ComputeWorldBound(p).ComputeAlignedRange()
+        if r.IsEmpty():
+            continue
+        lo, hi = np.array(r.GetMin(), dtype=float), np.array(r.GetMax(), dtype=float)
+        if _rect_dist_xy(lo, hi, base_xy) <= ENV_NEAR_M:
+            out.append((lo, hi))
+    return out
+
+
+def _env_boxes_world(base_xy: Optional[np.ndarray] = None):
     _st = omni.usd.get_context().get_stage()
     _bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"])
     out = []
@@ -123,10 +190,16 @@ def _env_boxes_world():
     for _p in getattr(builtins, "_env_contact_pts", None) or []:
         _p = np.asarray(_p, dtype=float)
         out.append((_p - CONTACT_BOX_HALF_M, _p + CONTACT_BOX_HALF_M))
+    n_door_contact = len(out)
+    if base_xy is not None:
+        walls = _wall_boxes_world(np.asarray(base_xy, dtype=float)[:2])
+        obst = _obstacle_boxes_world(np.asarray(base_xy, dtype=float)[:2])
+        out += walls + obst
+        print(f"[pick] 주변 장애물: 문·닿은 곳 {n_door_contact} + 벽면 {len(walls)} + 장애물 {len(obst)} (차체 {ENV_NEAR_M} m 안)", flush=True)
     return out
 
 
-_gp_mod.ENV_BOXES_WORLD = _env_boxes_world()
+_gp_mod.ENV_BOXES_WORLD = _env_boxes_world()   # 차체 위치를 알면 아래에서 벽·장애물까지 다시 채움
 print(f"[pick] 주변 장애물 {len(_gp_mod.ENV_BOXES_WORLD)}개 반영 (문+벽, 닿았던 곳 {len(getattr(builtins, '_env_contact_pts', None) or [])})", flush=True)
 
 # ---------------------------------------------------------------------------
@@ -152,6 +225,8 @@ FORCE_STEP_MAX = 0.00035             # m, 접촉 후 스텝당 최대 슬라이�
 SLIDE_MAX = 0.085                    # m, 접촉력 제어 시 최대 닫힘 한계
 CLOSE_TIMEOUT_S = 2.5
 EARLY_CONTACT_FORCE_N = 5.0          # 직선 하강(approach) 중 조기 접촉 전환 임계값 (N)
+GRIP_FORCE_N = 100.0                 # 핑거당 파지 목표 접촉력 (N). 11-30 사용자: 85 → 100 (팔 USD echo:targetPadForceN 85 대신 이 값 사용)
+TILT_LIMIT_DEG = 10.0                # 차체 기울기 안전 인터락 (deg). 11-30 사용자: 5 → 10
 EARLY_CONTACT_MIN_S = 0.45           # 직선 하강 45% 이후 조기 접촉 감시 시작
 
 REPLAN_POS_THRESH_M = 0.040          # 실시간 추적: 봉투 이동 4 cm 이상 시 재탐색/재계획
@@ -339,6 +414,7 @@ def link_T(T_arr, name):
 Tl = v.get_link_transforms().reshape(len(lnk), 7)
 q_now = v.get_dof_positions().reshape(-1)[ai].astype(float)
 T_world_base = link_T(Tl, "base_link")
+_gp_mod.ENV_BOXES_WORLD = _env_boxes_world(T_world_base[:2, 3])   # 문·닿은 곳 + 복도 벽면 + 장애물
 T_world_arm0 = link_T(Tl, "base_link_0")
 T_base_arm0 = np.linalg.inv(T_world_base) @ T_world_arm0
 
@@ -589,6 +665,31 @@ if getattr(builtins, "_scan_target_world", None) is not None:
     raise builtins._ScanOnly("scan pose started")
 
 
+TRANSIT_SAMPLES = 10              # 이동 구간 하나를 몇 점으로 나눠 검사할지
+BAG_HANG_PTS = np.array([[dx, dy, dz] for dz in (-0.30, -0.15, 0.0) for dx, dy in ((0.13, 0), (-0.13, 0), (0, 0.13), (0, -0.13))])  # 쥔 봉투 부피 (TCP 기준 월드 오프셋)
+
+
+def _transit_env_report(bname: str, P: dict) -> dict:
+    """구간 사이 관절 보간 이동 중 팔 링크·(들고 있으면) 봉투 → 벽·장애물 최소 거리. 음수/작으면 RRT 가 필요한 구간"""
+    segs = [("ready", "hover", False), ("hover", "pre", False), ("lift", "carry", True), ("carry", "above", True), ("above", "drop", True)]
+    rep = {}
+    for a, b, carrying in segs:
+        qa, qb = P.get(a), P.get(b)
+        if qa is None or qb is None:
+            continue
+        worst, worst_bag = 999.0, 999.0
+        for t in np.linspace(0.0, 1.0, TRANSIT_SAMPLES):
+            Ts = fk(T_base_arm0, qa + (qb - qa) * t)
+            worst = min(worst, _gp_mod._env_arm_clearance(Ts, T_world_base))
+            if carrying:
+                tcp_w = (T_world_base @ np.append(Ts[-1][:3, :3] @ _gp_mod.TCP_IN_HOUSING + Ts[-1][:3, 3], 1.0))[:3]
+                worst_bag = min(worst_bag, _gp_mod._env_min_clearance(tcp_w + BAG_HANG_PTS))
+        rep[f"{a}->{b}"] = {"arm": round(worst, 3)} | ({"bag": round(worst_bag, 3)} if carrying else {})
+    bad = {k: v_ for k, v_ in rep.items() if v_["arm"] < _gp_mod.ENV_ARM_CLEARANCE_M or v_.get("bag", 1.0) < 0.0}
+    print(f"[pick] {bname} 이동 구간 벽·장애물 거리 (m): {rep}" + (f"  ⚠ 간섭 예상: {list(bad)}" if bad else "  (간섭 없음)"), flush=True)
+    return rep
+
+
 def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optional[np.ndarray] = None, fast: bool = False):
     """Step 1~5 통합 호출: 표면 점군 추출 -> 다중 후보 생성 -> Pre-IK 필터 -> 전신 IK 스코어링."""
     Tl_now = v.get_link_transforms().reshape(len(lnk), 7)
@@ -610,6 +711,8 @@ def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optiona
             q_current=q_cur,
             q_seed_hint=q_seed_hint,
             iters=55 if fast else 80,
+            T_world_base=Tw_base,
+            reject_counts=rej,
         )
 
     stats = {
@@ -646,6 +749,7 @@ def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optiona
 
     stats.update(
         clearance_m=sol["clearance_m"],
+        env_clearance_m=sol.get("env_clearance_m"),
         pitch_deg=sol["pitch_deg"],
         yaw_off_deg=sol["yaw_off_deg"],
         score=sol["score"],
@@ -706,6 +810,26 @@ def request_reposition(bname: str, q_cur: np.ndarray, reason: str, prefer_closer
         print(f"[reposition]   d={t['dist_m']:.3f} b={t['bearing_deg']:+.0f}° xy={t['xy']} yaw={t['yaw_deg']} -> {t.get('skip', 'ok ' + str(t.get('score')))}", flush=True)
     return res
 
+
+# ---------------------------------------------------------------------------
+# 안쪽부터 채우기 (11-30 사용자): nav_pick_bag 가 준 빈 칸 후보(안쪽 → 앞) 중 지금 자리에서 투입 경로가 풀리는 첫 칸
+#   투입점이 바뀌면 팔 → 바구니 방향(side)도 그 칸 기준으로 다시 계산
+# ---------------------------------------------------------------------------
+if builtins._bags and len(builtins._bags[0].get("drop_cands") or []) > 1:
+    _cands = builtins._bags[0]["drop_cands"]
+    _pick_i = None
+    for _i, _d in enumerate(_cands):
+        builtins._bags[0]["drop"] = _d              # _drop_reachable_from 이 이 값을 읽음
+        if _drop_reachable_from(T_world_base):
+            _pick_i = _i
+            break
+    builtins._bags[0]["drop"] = _cands[_pick_i if _pick_i is not None else len(_cands) - 1]
+    print(f"[pick] 투입 칸: 후보 {len(_cands)}개 중 {('%d번째' % (_pick_i + 1)) if _pick_i is not None else '닿는 칸 없음 → 마지막'} "
+          f"({np.round(builtins._bags[0]['drop'], 3).tolist()})", flush=True)
+    _to_drop = builtins._bags[0]["drop"][:2] - T_world_arm0[:2, 3]
+    side = np.array([_to_drop[0], _to_drop[1], 0.0]) / max(1e-6, float(np.linalg.norm(_to_drop)))
+    R_side = np.column_stack([side, np.cross([0, 0, 1], side), [0, 0, 1]])
+    yaw_turn = (np.arctan2(side[1], side[0]) - np.arctan2(fwd[1], fwd[0]) + np.pi) % (2 * np.pi) - np.pi
 
 # ---------------------------------------------------------------------------
 # 초기 계획 수립 (트레이 적재 경로 포함)
@@ -771,6 +895,8 @@ for bg in builtins._bags:
             for k, q in P.items()
         }
         ik_report[n]["planner_stats"] = stats0
+        if sol0 is not None:
+            ik_report[n]["transit_env"] = _transit_env_report(n, P)
         if backoff0 is not None:
             ik_report[n]["backoff"] = backoff0
 
@@ -837,7 +963,9 @@ print("IK & Planner:", ik_report)
 FC = None
 if FORCE_GRIP and plan_ok:
     _fa = st.GetPrimAtPath(ARM).GetAttribute("echo:targetPadForceN")
-    _target = float(_fa.Get()) if _fa and _fa.Get() is not None else 85.0
+    _usd_target = float(_fa.Get()) if _fa and _fa.Get() is not None else None
+    _target = GRIP_FORCE_N
+    print(f"[pick] 파지 목표 접촉력 {_target:.0f} N/핑거 (팔 USD 값 {_usd_target} N 대신 GRIP_FORCE_N)", flush=True)
     _bag_path = builtins._bags[0]["path"]
     _sens = [sv.create_rigid_contact_view(f"{ARM}/Tool_2FGP20/{f}", [_bag_path]) for f in ("FingerNegative", "FingerPositive")]
     if any(x is None or x.sensor_count != 1 or x.filter_count != 1 for x in _sens):
@@ -1163,23 +1291,23 @@ if plan_ok:
             tg[0, si] = S["s_from"] + (np.array(sg) - S["s_from"]) * s
         v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
 
-        # 차체 기울기 5° 안전 인터락
+        # 차체 기울기 TILT_LIMIT_DEG 안전 인터락
         tilt_ = S.get("last_tilt", 0.0)
         if slow_tick:
             T_ = v.get_link_transforms().reshape(len(lnk), 7)
             tilt_ = float(np.degrees(np.arccos(np.clip(link_T(T_, "base_link")[2, 2], -1.0, 1.0))))
             S["last_tilt"] = tilt_
             S["max_tilt"] = max(S.get("max_tilt", 0.0), tilt_)
-            if tilt_ > 5.0 and not S.get("stowing"):
+            if tilt_ > TILT_LIMIT_DEG and not S.get("stowing"):
                 # 재배치 모드: 너무 멀리 뻗어 차가 기움 → 봉투에 더 가까운 자리 우선으로 재배치 요청
                 if _try_reposition(bname, v.get_dof_positions().reshape(-1), "base_tilt", prefer_closer=True):
                     S["log"].append({"phase": name, "TILT": round(tilt_, 2), "bags": bag_pos()})
                     return
-            if tilt_ > 5.0:
+            if tilt_ > TILT_LIMIT_DEG:
                 qq_ = v.get_dof_positions().reshape(-1)
                 tg[0, ai] = qq_[ai]
                 v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
-                S["log"].append({"phase": name, "ABORT": f"차체 기울기 {tilt_:.1f}° > 5°", "bags": bag_pos()})
+                S["log"].append({"phase": name, "ABORT": f"차체 기울기 {tilt_:.1f}° > {TILT_LIMIT_DEG:.0f}°", "bags": bag_pos()})
                 S["done"] = True
                 S["aborted"] = name
                 if "result" in S:

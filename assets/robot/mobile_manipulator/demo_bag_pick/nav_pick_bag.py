@@ -24,9 +24,18 @@ RIM_Z = 0.45 + 0.03 + 0.35               # 받침대 윗면 + 무게 센서 + �
 DROP_CLEAR_M = 0.05                      # 봉투 바닥이 테두리 위로 뜨는 높이
 MAX_TRAY_GAP_ERR_M = 0.15                # Tray 가 일렬 자리(0.85 m)에서 이보다 벗어나 있으면 경고
 # 봉투 여러 개 넣는 자리 (바구니 안쪽 0.68 x 0.48 m, 봉투 폭 0.27 m). 팔이 닿는 건 바구니의 Arm 쪽 절반뿐이라
-#   1·2번째는 Arm 쪽 앞부분 좌우, 3번째는 그 위 가운데 (조금 높게). (Arm 쪽 거리, 옆 거리, 추가 높이) m
+#   1·2번째는 Arm 쪽 앞부분 좌우, 3번째는 그 위 가운데. (Arm 쪽 거리, 옆 거리, 추가 높이) m
 #   몇 번째인지는 builtins._nav_drop_slot (mission_runner 가 지정, 0부터). 없으면 0
-DROP_SLOTS = [(0.15, 0.105, 0.0), (0.15, -0.105, 0.0), (0.12, 0.0, 0.22)]
+# 높이는 세 칸 모두 같게 (11-30 사용자): 3번째만 +0.22 m 였을 때 놓는 높이 ~1.33 m·대기 ~1.46 m → 팔이 못 닿음 (drop_unreachable).
+#   3번째가 ①② 위에 얹힐 만큼(윗면 + 여유)만 모든 칸에서 더 듦
+DROP_STACK_Z_M = 0.10
+DROP_SLOTS = [(0.15, 0.105, DROP_STACK_Z_M), (0.15, -0.105, DROP_STACK_Z_M), (0.12, 0.0, DROP_STACK_Z_M)]
+# 안쪽부터 채우기 (11-30 사용자): 바구니 칸을 '먼 쪽(안쪽) → Arm 쪽(앞)' 순서로 두고, 빈 칸 중 팔이 닿는 가장 안쪽에 넣음
+#   (Arm 쪽 거리, 옆 거리) m. 바구니 안쪽 폭(Arm 방향) 0.48 → 먼 줄 -0.09 (뒤 벽에서 봉투 반폭 + 1.5 cm), 길이 0.68 → 옆 ±0.15
+#   닿는지는 pick_place_bags 가 실제 투입 경로(carry→above→drop→retreat)를 풀어 보고 고름. 끄려면 builtins._drop_far_first = False
+BASKET_SLOTS_FAR_FIRST = [(-0.09, 0.15), (-0.09, -0.15), (0.15, 0.105), (0.15, -0.105), (0.12, 0.0)]
+SLOT_OCCUPIED_R_M = 0.16                 # 다른 봉투 중심이 칸 중심에서 이 거리 안이면 찬 칸
+BASKET_HALF_AL_M = (0.30, 0.40)          # 바구니 안에 든 봉투 판정 (Arm 방향, 옆 방향 반폭 + 여유)
 
 
 def _repo_root() -> Path:
@@ -88,11 +97,38 @@ print(f"[nav_pick] Arm ({arm_xy[0]:.3f}, {arm_xy[1]:.3f}, {math.degrees(arm_yaw)
 if abs(gap - 0.85) > MAX_TRAY_GAP_ERR_M:
     print(f"[nav_pick] 경고: Tray 가 일렬 자리에서 {abs(gap - 0.85):.2f} m 벗어남 (DOCKED 확인)")
 
-# pick_place_bags.py 가 읽는 값 (spawn_bags.py 가 하던 일)
+# 안쪽부터 채우기: 바구니에 이미 든 봉투 위치를 읽어 빈 칸만, 안쪽 → 앞 순서로 후보 목록
+_drop_z = RIM_Z + DROP_CLEAR_M + size[2] / 2 + DROP_STACK_Z_M
+_drop_cands = []
+if getattr(builtins, "_drop_far_first", True):
+    from isaacsim.core.simulation_manager import SimulationManager as _SM
+    _sv = _SM.get_physics_sim_view()
+    _in_basket = []
+    for _dn, _dd in (json.loads(_tj.read_text(encoding="utf-8")).get("doors") or {}).items():
+        if _dd["bag"]["path"] == bag["path"]:
+            continue
+        try:
+            _bp = _sv.create_rigid_body_view(_dd["bag"]["path"]).get_transforms().reshape(-1)[:3].astype(float)
+        except Exception:  # noqa: BLE001
+            continue
+        _rel = _bp[:2] - basket_c
+        if _bp[2] > RIM_Z - 0.35 and abs(float(_rel @ to_arm)) < BASKET_HALF_AL_M[0] and abs(float(_rel @ to_left)) < BASKET_HALF_AL_M[1]:
+            _in_basket.append(_bp[:2])
+    for _a, _l in BASKET_SLOTS_FAR_FIRST:
+        _xy = basket_c + to_arm * _a + to_left * _l
+        if any(float(np.linalg.norm(_xy - _b)) < SLOT_OCCUPIED_R_M for _b in _in_basket):
+            continue
+        _drop_cands.append(np.array([_xy[0], _xy[1], _drop_z]))
+    print(f"[nav_pick] 바구니 안 봉투 {len(_in_basket)}개 → 빈 칸 {len(_drop_cands)}개 (안쪽부터 시도)")
+if not _drop_cands:   # 끔 또는 칸이 다 참 → 예전 방식 (mission_runner 가 준 번호의 칸)
+    _drop_cands = [np.array([drop_xy[0], drop_xy[1], RIM_Z + DROP_CLEAR_M + size[2] / 2 + _slot[2]])]
+
+# pick_place_bags.py 가 읽는 값 (spawn_bags.py 가 하던 일). drop = 첫 후보, drop_cands = 닿는 칸 고를 후보 (안쪽부터)
 builtins._bags = [{
     "name": bag["name"], "path": bag["path"],
     "center": np.array(bag["center"], dtype=float),
-    "drop": np.array([drop_xy[0], drop_xy[1], RIM_Z + DROP_CLEAR_M + size[2] / 2 + _slot[2]]),
+    "drop": _drop_cands[0],
+    "drop_cands": _drop_cands,
 }]
 # Arm → Tray 실제 방향 (옆 파지: Arm 뒤 / 정면 파지 ②안: Arm 옆, 11-30)
 _to_tray = (tray_xy - arm_xy) / max(1e-6, float(np.linalg.norm(tray_xy - arm_xy)))

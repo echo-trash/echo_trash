@@ -370,6 +370,31 @@ def generate_grasp_candidates(pts_base: np.ndarray) -> Tuple[List[Dict], Dict]:
 ENV_BOXES_WORLD: List[Tuple[np.ndarray, np.ndarray]] = []
 ENV_CLEARANCE_M = 0.08          # 공구 중심선 → 장애물 최소 거리 (손가락 반폭 ~0.05 m + 여유 0.03 m)
 ENV_TOOL_BACK_M = (0.0, 0.12, 0.24)   # TCP 에서 손목 쪽(-ax)으로 검사할 점 (손가락 끝 → 하우징)
+# 벽을 아는 파지 (11-30 사용자 승인): 문2·문1 에서 손가락 한쪽이 벽 쪽에 닿음 (140 N vs 0 N) → 중심선만 보던 검사 확장
+ENV_FINGER_CLEARANCE_M = 0.03   # 벌린 손가락(양쪽 패드 바깥) → 장애물 최소 거리
+ENV_FINGER_HALF_THICK_M = 0.015 # 패드 두께 절반 (손가락 바깥면 = 패드 중심 + 이것)
+ENV_ARM_CLEARANCE_M = 0.06      # 팔 링크 중심선 → 장애물 (링크 반경 ~0.05 + 여유)
+ENV_SCORE_W = 1.5               # 장애물과 멀수록 가점 (최대 ENV_SCORE_CAP_M 까지)
+ENV_SCORE_CAP_M = 0.12
+
+
+def _env_min_clearance(Pw: np.ndarray) -> float:
+    """월드 점들 → ENV_BOXES_WORLD 최소 거리 (상자 안이면 음수). 상자가 없으면 큰 값"""
+    if not ENV_BOXES_WORLD or len(Pw) == 0:
+        return 999.0
+    return min(float(np.min(_aabb_signed_clearance(Pw, np.asarray(lo), np.asarray(hi)))) for lo, hi in ENV_BOXES_WORLD)
+
+
+def _finger_points(T_housing: np.ndarray, slide_m: float) -> np.ndarray:
+    """벌린 두 손가락 바깥면 점 (손가락 끝 ~ 뿌리), base 좌표. 손가락은 닫힘 축(Housing Y) 양쪽"""
+    ax, y_ax = T_housing[:3, 0], T_housing[:3, 1]
+    tcp = T_housing[:3, :3] @ TCP_IN_HOUSING + T_housing[:3, 3]
+    half = (0.350 - 2.0 * max(0.0, slide_m)) / 2.0 + ENV_FINGER_HALF_THICK_M
+    pts = []
+    for sgn in (-1.0, 1.0):
+        for b in (-0.02, 0.04, 0.10):                 # 손가락 끝(앞 2 cm) ~ 뿌리
+            pts.append(tcp + sgn * y_ax * half - ax * b)
+    return np.asarray(pts)
 
 
 def _env_clearance(c: Dict, T_world_base: np.ndarray) -> float:
@@ -381,7 +406,29 @@ def _env_clearance(c: Dict, T_world_base: np.ndarray) -> float:
             pts.append(p0 - c["ax"] * b)
     P = np.asarray(pts)
     Pw = (T_world_base[:3, :3] @ P.T).T + T_world_base[:3, 3]
-    return min(float(np.min(_aabb_signed_clearance(Pw, np.asarray(lo), np.asarray(hi)))) for lo, hi in ENV_BOXES_WORLD)
+    return _env_min_clearance(Pw)
+
+
+def _env_finger_clearance(c: Dict, T_world_base: np.ndarray) -> float:
+    """접근 경로(T_pre → T_grasp) 동안 벌린 손가락 바깥면 → 장애물 최소 거리 (월드)"""
+    P = []
+    for s_ in (0.0, 0.5, 1.0):
+        T_s = c["T_pre"].copy()
+        T_s[:3, 3] = c["T_pre"][:3, 3] + (c["T_grasp"][:3, 3] - c["T_pre"][:3, 3]) * s_
+        P.append(_finger_points(T_s, c.get("pre_slide_m", 0.0)))
+    P = np.vstack(P)
+    return _env_min_clearance((T_world_base[:3, :3] @ P.T).T + T_world_base[:3, 3])
+
+
+def _env_arm_clearance(Ts_arm_in_base: List[np.ndarray], T_world_base: np.ndarray) -> float:
+    """팔 링크(link_2 ~ Housing) 중심선 점 → 장애물 최소 거리 (월드)"""
+    pts = []
+    for i0, i1 in ((2, 3), (3, 4), (4, 5), (5, 6), (6, 8)):
+        p0, p1 = Ts_arm_in_base[i0][:3, 3], Ts_arm_in_base[i1][:3, 3]
+        for a in (0.0, 0.33, 0.67, 1.0):
+            pts.append(p0 + (p1 - p0) * a)
+    P = np.asarray(pts)
+    return _env_min_clearance((T_world_base[:3, :3] @ P.T).T + T_world_base[:3, 3])
 
 
 def pre_ik_safety_filter(cands: List[Dict], T_world_base: Optional[np.ndarray] = None) -> Tuple[List[Dict], Dict]:
@@ -434,9 +481,15 @@ def pre_ik_safety_filter(cands: List[Dict], T_world_base: Optional[np.ndarray] =
             continue
 
         # 3. 환경 장애물 (문·벽·닿았던 곳)
-        if ENV_BOXES_WORLD and T_world_base is not None and _env_clearance(c, T_world_base) < ENV_CLEARANCE_M:
-            reject_counts["env"] += 1
-            continue
+        if ENV_BOXES_WORLD and T_world_base is not None:
+            if _env_clearance(c, T_world_base) < ENV_CLEARANCE_M:
+                reject_counts["env"] += 1
+                continue
+            f_clr = _env_finger_clearance(c, T_world_base)
+            if f_clr < ENV_FINGER_CLEARANCE_M:            # 벌린 손가락이 벽·문에 걸림 (봉투와 벽 사이로 들어가는 방향)
+                reject_counts["env_finger"] = reject_counts.get("env_finger", 0) + 1
+                continue
+            c["env_clr"] = f_clr
 
         c["pre_ik_clearance"] = min_clr
         # 사전 정렬 점수: 차체 여유 거리 + 적정 수직성 + 형상 보너스
@@ -476,8 +529,13 @@ def select_best_grasp_with_ik(
     q_current: np.ndarray,
     q_seed_hint: Optional[np.ndarray] = None,
     iters: int = 70,
+    T_world_base: Optional[np.ndarray] = None,
+    reject_counts: Optional[Dict] = None,
 ) -> Optional[Dict]:
-    """Pre-IK 필터를 통과한 상위 후보들에 대해 (T_pre, T_grasp) 쌍 IK 및 직선 경로 전신 충돌 검증 후 1순위 반환."""
+    """Pre-IK 필터를 통과한 상위 후보들에 대해 (T_pre, T_grasp) 쌍 IK 및 직선 경로 전신 충돌 검증 후 1순위 반환.
+    T_world_base 를 주면 팔 링크·손가락이 벽·문·장애물(ENV_BOXES_WORLD)과 떨어졌는지도 하강·들어올림 내내 검사."""
+    use_env = bool(ENV_BOXES_WORLD) and T_world_base is not None
+    rc = reject_counts if reject_counts is not None else {}
     best_sol: Optional[Dict] = None
     best_total_score = -1e9
 
@@ -557,6 +615,10 @@ def select_best_grasp_with_ik(
                 path_valid = False
                 break
             min_body_clr = min(min_body_clr, step_clr)
+            if use_env and _env_arm_clearance(Ts_s, T_world_base) < ENV_ARM_CLEARANCE_M:
+                rc["env_arm"] = rc.get("env_arm", 0) + 1
+                path_valid = False
+                break
 
         if not path_valid:
             continue
@@ -581,6 +643,24 @@ def select_best_grasp_with_ik(
             if not ok_l:
                 continue
 
+        # 들어올림 (grasp → lift, 관절 보간) 동안 팔 링크·닫힌 손가락이 벽·장애물에서 떨어져 있는지
+        env_clr = cand.get("env_clr", 999.0)
+        if use_env:
+            lift_bad = False
+            for a in (0.25, 0.5, 0.75, 1.0):
+                q_a = qg_sol + (ql_sol - qg_sol) * a
+                Ts_a = fk_fn(T_base_arm, q_a)
+                Pf = _finger_points(Ts_a[-1], cand.get("pre_slide_m", 0.0) + 0.0275)   # 봉투 쥔 손가락 (벌림폭 = 봉투폭 + 5.5 cm 에서 그만큼 닫힘)
+                Pf_w = (T_world_base[:3, :3] @ Pf.T).T + T_world_base[:3, 3]
+                fc = _env_min_clearance(Pf_w)
+                if _env_arm_clearance(Ts_a, T_world_base) < ENV_ARM_CLEARANCE_M or fc < ENV_FINGER_CLEARANCE_M:
+                    lift_bad = True
+                    break
+                env_clr = min(env_clr, fc)
+            if lift_bad:
+                rc["env_lift"] = rc.get("env_lift", 0) + 1
+                continue
+
         # 다중 기준 스코어링: ① 차체 이격 거리, ② 수직/외곽 접근성, ③ 관절 이동량 및 특이점 여유
         joint_travel = float(np.linalg.norm(qp_sol - q_current))
         wrist_sing_pen = 0.35 if abs(float(np.degrees(qg_sol[4]))) < 18.0 else 0.0
@@ -590,6 +670,7 @@ def select_best_grasp_with_ik(
             - 0.18 * joint_travel
             - wrist_sing_pen
             + cand["bonus"]
+            + (ENV_SCORE_W * min(env_clr, ENV_SCORE_CAP_M) if use_env else 0.0)   # 벽에서 먼 파지 우선
         )
 
         if total_score > best_total_score:
@@ -608,6 +689,7 @@ def select_best_grasp_with_ik(
                 "tcp_lift_base": (T_lift[:3, :3] @ TCP_IN_HOUSING) + T_lift[:3, 3],
                 "ax_base": cand["ax"],
                 "clearance_m": round(float(min_body_clr), 4),
+                "env_clearance_m": round(float(env_clr), 4) if use_env else None,
                 "pitch_deg": cand["pitch_deg"],
                 "yaw_off_deg": cand["yaw_off_deg"],
                 "pre_slide_m": round(float(cand.get("pre_slide_m", 0.0)), 4),
@@ -713,7 +795,7 @@ def search_reposition_base_pose(
                 rec["skip"] = "no_points"; tried.append(rec); continue
             cands, info = generate_grasp_candidates(pts)
             passed, _ = pre_ik_safety_filter(cands, T_hyp)
-            sol = select_best_grasp_with_ik(passed, T_base_arm, fk_fn, ik_fn, q_current, iters=55) if passed else None
+            sol = select_best_grasp_with_ik(passed, T_base_arm, fk_fn, ik_fn, q_current, iters=55, T_world_base=T_hyp) if passed else None
             if sol is None:
                 rec["skip"] = "no_grasp"; tried.append(rec); continue
             score = sol["score"] - BASE_SEARCH_TRAVEL_PEN * move - BASE_SEARCH_FRONTAL_BONUS * abs(sol["yaw_off_deg"])
