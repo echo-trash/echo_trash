@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>손목 뎁스카메라 점군 파지 → Tray 적재 — 원리 정리 (12/01)</title>
+<style>
+  :root { --ink:#1d2330; --sub:#5b6475; --line:#dde2ea; --bg:#f7f8fa; --accent:#2a6fdb; --ok:#1f9d55; --warn:#c77700; --code:#f0f3f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15.5px/1.7 "Noto Sans KR","NanumGothic",system-ui,sans-serif; color:var(--ink); background:#fff; }
+  header { background:var(--bg); border-bottom:1px solid var(--line); padding:36px 0 28px; }
+  .wrap { max-width:980px; margin:0 auto; padding:0 24px; }
+  h1 { font-size:27px; margin:0 0 6px; letter-spacing:-.3px; }
+  .lead { color:var(--sub); margin:0; }
+  nav { margin-top:18px; display:flex; flex-wrap:wrap; gap:6px 14px; font-size:14px; }
+  nav a { color:var(--accent); text-decoration:none; }
+  h2 { font-size:21px; margin:46px 0 10px; padding-top:10px; border-top:1px solid var(--line); }
+  h3 { font-size:16.5px; margin:24px 0 6px; }
+  p { margin:8px 0; }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; font:13.5px/1.5 ui-monospace,"D2Coding",monospace; }
+  pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; font:13.5px/1.55 ui-monospace,"D2Coding",monospace; }
+  table { border-collapse:collapse; width:100%; margin:10px 0; font-size:14.5px; }
+  th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--bg); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:16px 0 4px; }
+  .kpi { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#fff; }
+  .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--sub); font-size:13px; }
+  .note { border-left:4px solid var(--warn); background:#fff8ec; padding:10px 14px; border-radius:0 8px 8px 0; margin:12px 0; }
+  .tip { border-left:4px solid var(--accent); background:#f1f6ff; padding:10px 14px; border-radius:0 8px 8px 0; margin:12px 0; }
+  figure { margin:16px 0; }
+  figcaption { color:var(--sub); font-size:13px; margin-top:4px; }
+  svg text { font-family:"Noto Sans KR","NanumGothic",sans-serif; }
+  footer { color:var(--sub); font-size:13px; border-top:1px solid var(--line); margin-top:50px; padding:18px 0 40px; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>손목 뎁스카메라 점군 파지 → Tray AMR 적재</h1>
+  <p class="lead">기존 플래너(closed-loop M1–M6, TSDF+Antipodal)를 쓰지 않고 새로 만든 <code>wrist_surface_grasp.py</code>의 원리와 개념 정리 · 2026-12-01 · Isaac Sim 5.1 원격(10.10.0.1)</p>
+  <nav>
+    <a href="#result">결과</a><a href="#pipeline">전체 흐름</a><a href="#scene">1. 장면·연결</a><a href="#scan">2. 스캔·점군</a>
+    <a href="#analyze">3. 표면 분석</a><a href="#pads">4. 패드 맞춤</a><a href="#plan">5. IK 경로 계획</a><a href="#exec">6. 실행·판정</a>
+    <a href="#place">7. Tray 적재</a><a href="#error">8. 오차</a><a href="#params">9. 파라미터</a><a href="#run">10. 실행 방법</a><a href="#limits">11. 한계</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+
+<h2 id="result">이번 성공 실행 결과</h2>
+<p>복도 벽(봉투 뒤 5 cm)이 있는 상태에서 점군 분석 → 1번째 후보로 파지 → 들기 → 1축 회전 → Tray 바구니 적재까지 한 번에 성공했습니다 (<code>logs/wrist_grasp/result.json</code>).</p>
+<div class="kpis">
+  <div class="kpi"><b>1 / 3</b><span>시도 (1번째 후보로 성공)</span></div>
+  <div class="kpi"><b>21.6 cm</b><span>봉투 상승 (성공 기준 10 cm)</span></div>
+  <div class="kpi"><b>192 N</b><span>들고 있을 때 손가락 접촉력</span></div>
+  <div class="kpi"><b>16.9 cm</b><span>파지 경로와 벽의 최소 거리</span></div>
+  <div class="kpi"><b>178°</b><span>1축 회전 (앞 → 뒤 Tray)</span></div>
+  <div class="kpi"><b>성공</b><span>바구니 안 적재 판정</span></div>
+</div>
+<table>
+  <tr><th>선택 후보</th><th>값</th><th>의미</th></tr>
+  <tr><td>단면 높이 z</td><td class="num">0.16 m</td><td>몸통 높이의 51% (선호 구간 30~60%)</td></tr>
+  <tr><td>닫는 방향 θ</td><td class="num">105°</td><td>거의 좌우(y축) 방향으로 닫음 → 손가락이 벽 쪽으로 들어가지 않음</td></tr>
+  <tr><td>측정 폭</td><td class="num">29.0 cm</td><td>쥘 수 있는 폭 12~30 cm 안</td></tr>
+  <tr><td>실제 닫힌 폭</td><td class="num">16.6 cm</td><td>봉투가 눌려 들어감 (유연 접촉 재질)</td></tr>
+  <tr><td>하우징 물림(backoff)</td><td class="num">6.0 cm</td><td>하우징 바닥이 봉투 윗면을 누르지 않게 위로 뺀 거리</td></tr>
+  <tr><td>패드 사이 봉투 점</td><td class="num">1,600</td><td>두 하늘색 패드 사이에 실제 봉투 표면이 있다는 근거</td></tr>
+  <tr><td>접근 기울기</td><td class="num">+10°</td><td>기본 조건 통과 (완화 단계 안 씀)</td></tr>
+  <tr><td>봉투 늘어짐(hang)</td><td class="num">0.25 m</td><td>TCP 아래로 봉투가 매달린 길이 → 운반 높이 1.14 m 결정</td></tr>
+  <tr><td>최종 봉투 위치(월드)</td><td class="num">(−0.81, −0.13, 0.63)</td><td>바구니 x −1.28~−0.58, y −0.25~0.25, 바닥 0.48 안</td></tr>
+</table>
+
+<h2 id="pipeline">전체 흐름</h2>
+<figure>
+<svg viewBox="0 0 940 300" width="100%" role="img" aria-label="파이프라인">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6475"/></marker></defs>
+  <g font-size="13" fill="#1d2330">
+    <rect x="10" y="20" width="160" height="76" rx="10" fill="#eef3fb" stroke="#2a6fdb"/>
+    <text x="90" y="46" text-anchor="middle" font-weight="600">① 장면·연결</text>
+    <text x="90" y="66" text-anchor="middle" font-size="12">벽·Tray·유연 재질</text>
+    <text x="90" y="83" text-anchor="middle" font-size="12">차체 브레이크</text>
+    <rect x="200" y="20" width="160" height="76" rx="10" fill="#eef3fb" stroke="#2a6fdb"/>
+    <text x="280" y="46" text-anchor="middle" font-weight="600">② 스캔</text>
+    <text x="280" y="66" text-anchor="middle" font-size="12">대기·좌·우 손목 촬영</text>
+    <text x="280" y="83" text-anchor="middle" font-size="12">마스크 → 3D 점군</text>
+    <rect x="390" y="20" width="160" height="76" rx="10" fill="#eef3fb" stroke="#2a6fdb"/>
+    <text x="470" y="46" text-anchor="middle" font-weight="600">③ 표면 분석</text>
+    <text x="470" y="66" text-anchor="middle" font-size="12">2 cm 단면 × 닫힘각 12개</text>
+    <text x="470" y="83" text-anchor="middle" font-size="12">폭·높이·관측 점수</text>
+    <rect x="580" y="20" width="160" height="76" rx="10" fill="#eef3fb" stroke="#2a6fdb"/>
+    <text x="660" y="46" text-anchor="middle" font-weight="600">④ 패드 맞춤</text>
+    <text x="660" y="66" text-anchor="middle" font-size="12">하우징 3 cm 여유</text>
+    <text x="660" y="83" text-anchor="middle" font-size="12">패드 사이 점 확인</text>
+    <rect x="770" y="20" width="160" height="76" rx="10" fill="#eef3fb" stroke="#2a6fdb"/>
+    <text x="850" y="46" text-anchor="middle" font-weight="600">⑤ IK 경로 계획</text>
+    <text x="850" y="66" text-anchor="middle" font-size="12">위→대기→하강→들기</text>
+    <text x="850" y="83" text-anchor="middle" font-size="12">벽 거리·완화·상위 3개</text>
+    <line x1="170" y1="58" x2="198" y2="58" stroke="#5b6475" marker-end="url(#ar)"/>
+    <line x1="360" y1="58" x2="388" y2="58" stroke="#5b6475" marker-end="url(#ar)"/>
+    <line x1="550" y1="58" x2="578" y2="58" stroke="#5b6475" marker-end="url(#ar)"/>
+    <line x1="740" y1="58" x2="768" y2="58" stroke="#5b6475" marker-end="url(#ar)"/>
+    <path d="M850,96 L850,140 L755,140" fill="none" stroke="#5b6475" marker-end="url(#ar)"/>
+    <rect x="580" y="110" width="170" height="76" rx="10" fill="#eefaf3" stroke="#1f9d55"/>
+    <text x="665" y="136" text-anchor="middle" font-weight="600">⑥ 실행·판정</text>
+    <text x="665" y="156" text-anchor="middle" font-size="12">닫기 → 4 cm씩 들기</text>
+    <text x="665" y="173" text-anchor="middle" font-size="12">봉투 10 cm↑ = 성공</text>
+    <path d="M580,148 L555,148" fill="none" stroke="#5b6475" marker-end="url(#ar)"/>
+    <rect x="290" y="110" width="262" height="76" rx="10" fill="#eefaf3" stroke="#1f9d55"/>
+    <text x="421" y="136" text-anchor="middle" font-weight="600">⑦ Tray 적재</text>
+    <text x="421" y="156" text-anchor="middle" font-size="12">벽 위 높이까지 수직 상승 → 1축 회전</text>
+    <text x="421" y="173" text-anchor="middle" font-size="12">바구니 위 도착 즉시 열기 → 안쪽 판정</text>
+    <path d="M665,186 L665,232 L470,232" fill="none" stroke="#c77700" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+    <text x="680" y="222" font-size="12" fill="#c77700">실패 시: 놓고 빠짐 → 다음 후보 (최대 3개)</text>
+    <path d="M470,232 L470,252 L850,252 L850,98" fill="none" stroke="#c77700" stroke-dasharray="5 4"/>
+    <text x="10" y="290" font-size="12" fill="#5b6475">매 단계: 벽 3 cm 이내 자세 거부 · 봉투 든 채 이동 시 낙하 감시 · 점군은 시뮬 진행 중에만 표시(Stop 시 삭제)</text>
+  </g>
+</svg>
+<figcaption>모든 기하 계산(점군, 분석, IK, 충돌 거리)은 로컬 PC의 numpy에서 하고, Isaac에는 관절 목표·그리퍼 목표만 보냅니다.</figcaption>
+</figure>
+
+<h2 id="scene">1. 장면 구성과 원격 연결</h2>
+<ul>
+  <li><b>원격 실행</b>: 로컬 PC → TCP 소켓(10.10.0.1:8226, VS Code Isaac 확장)으로 파이썬 코드 조각을 보내 Isaac 안에서 실행하고 출력(JSON)을 받습니다 (<code>IsaacRemoteSession.run_code</code>).</li>
+  <li><b>연결(attach)</b>: 팔 관절 핸들, 손목 카메라 RGB·Depth·시맨틱 분할 annotator를 만들고, 매 물리 프레임마다 관절 목표를 따라가게 하는 콜백을 등록합니다. 동시에 USD에서 팔 관절 구조(위치·축·범위)를 읽어 로컬 기구학 모델을 만듭니다.</li>
+  <li><b>차체 브레이크</b>: 팔이 빠르게 움직이면 반작용으로 AMR 차체가 12~27 cm 밀렸습니다. 바퀴·조향 관절을 현재 각도에 강성 1e7로 고정해 0.1 mm 수준으로 줄였습니다.</li>
+  <li><b>봉투 물렁함</b>: 봉투 충돌체에 PhysX 유연 접촉 재질(강성 5000 N/m, 감쇠 150, 마찰 0.8)을 붙입니다. 누르는 힘/강성 = 눌림 깊이 → 200 N이면 최대 약 4 cm 들어갑니다. 재질은 재생 시작 때 적용되므로 붙인 뒤 Stop → Play 합니다.</li>
+  <li><b>복도 벽</b> (<code>--wall 0.05</code>): 봉투 뒷면에서 5 cm 뒤에 두께 10 cm · 길이 4 m · 높이 1.2 m 정적 충돌체(<code>/World/Wall</code>). 움직이지 않는 충돌체라 Stop/Play 해도 남고, 이미 있으면 그대로 둡니다(<code>--wall-reset</code>일 때만 다시 세움).</li>
+  <li><b>Tray 찾기</b>: <code>/World</code> 아래 이름에 <code>tray</code>가 들어간 prim → 그 안에서 이름에 <code>basket</code>이 있고 <i>조인트가 아니며</i> 크기가 있는 prim(<code>trash_basket</code> 우선). 처음엔 <code>basket_joint</code>(크기 없음, 좌표 ±3.4e38)를 잡아 에러가 났던 부분입니다.</li>
+</ul>
+
+<h2 id="scan">2. 스캔과 점군</h2>
+<h3>2-1. 마스크: 어디가 봉투인가</h3>
+<p>Isaac Replicator 시맨틱 분할에서 <code>trash_bag</code> 라벨 픽셀을 받아 마스크로 씁니다(시뮬레이터 정답 마스크, YOLO 아님). 여기에 ① 봉투 물리 박스 + 3 cm 바깥 픽셀 제외, ② 벽 박스 안 픽셀 제외, ③ 깊이 0.15 m 미만 제외를 적용합니다.</p>
+<h3>2-2. 픽셀 → 3D 점 (역투영)</h3>
+<pre>z = depth[v, u]
+x_cam = (u − cx) · z / fx
+y_cam = (v − cy) · z / fy          ← fy = fx (정사각 픽셀)
+p_base = R_base_cam · [x_cam, y_cam, z] + t_base_cam</pre>
+<div class="note">초기에는 fy를 <code>h·초점거리/세로조리개</code>로 따로 계산해 점군이 찌그러졌습니다(벽 −2.4 cm, 바닥 +1.5 cm). Isaac 카메라는 정사각 픽셀이라 <b>fy = fx</b>로 고쳤습니다.</div>
+<h3>2-3. 세 시점</h3>
+<ol>
+  <li><b>대기 자세</b>(현재 자세) 촬영 → 봉투 대략 중심 <code>c0</code>과 금지 구역(봉투 박스 + 8 cm)을 정합니다.</li>
+  <li><b>좌·우 비스듬한 시점</b>: 로봇→봉투 방향을 ±70°/55°/40° 돌리고, 고각 50/62/74°, 거리 0.6/0.7 m, 카메라 롤 0/±90/180° 조합으로 카메라 위치를 만듭니다. 카메라가 <code>c0</code>을 바라보는 자세(look-at)를 하우징 자세로 바꿔 IK를 풉니다.</li>
+  <li>채택 조건: IK 오차 1 cm 이하 + 대기→시점 이동 경로 15점 보간 모두에서 팔이 봉투 금지 구역 밖, 바닥 5 cm 위, <b>벽과 5 cm 이상</b>.</li>
+</ol>
+<h3>2-4. 화면 표시</h3>
+<p>점군을 Isaac debug draw로 시점별 색으로 그립니다: <span style="color:#c9a400">■</span> 대기, <span style="color:#22a33a">■</span> 좌, <span style="color:#3f7fe8">■</span> 우. 후보가 정해지면 하늘색 선(닫힘선)과 자홍 점(TCP)을 추가합니다. 원격에 타임라인 Stop 이벤트 구독을 한 번 등록해 <b>Stop 하면 자동으로 지워집니다</b>.</p>
+
+<h2 id="analyze">3. 표면 분석 → 파지 후보</h2>
+<p>봉투 맨 위 20%는 매듭·목으로 보고 제외하고(몸통 상단 = 최고점 × 0.8), 몸통을 <b>높이 2 cm 단면</b>으로 자릅니다. 단면마다 닫는 방향 <b>θ = 0°, 15°, …, 165°</b>(12개)에 대해:</p>
+<pre>pr = 단면 점들을 닫힘축 (cosθ, sinθ) 에 투영
+pp = 닫힘축에 수직인 축에 투영
+폭 w = percentile(pr, 98) − percentile(pr, 2)        ← 이상치 2% 무시
+중심 = 닫힘축 방향 (lo+hi)/2  +  수직 방향 median(pp)
+양면 관측 = 닫힘축 양 끝 2 cm 띠 안(수직 ±3 cm)에 점이 있는 개수의 최소값</pre>
+<p><b>폭 12~30 cm</b>인 것만 후보로 남기고 점수를 매깁니다.</p>
+<pre>점수 = 2.0 × (30 cm − w)/(30 − 12 cm)            꽉 쥘 여유 (좁을수록 +)
+     + 1.5 × (높이가 몸통의 30~60%면 1, 아니면 0.3)
+     + 1.5 × min(1, 양면 관측 점 / 10)               양쪽 접촉면이 실제로 보였나
+     − 3.0 × |후보 중심 − 몸통 전체 중심|            중심에서 멀면 감점</pre>
+<div class="tip">앞면만 보인 단면에서 반대쪽을 대칭으로 <i>가정하지 않습니다</i>. 관측된 범위만 폭으로 씁니다. 그래서 좌·우 시점으로 측면을 더 보는 것이 중요합니다.</div>
+
+<h2 id="pads">4. 두 하늘색 패드에 맞추기</h2>
+<p>2FGP20 그리퍼는 하우징 프레임에서 x축이 접근축, y축이 닫힘축입니다. 하늘색 패드는 x 0.20~0.355 m 구간, 하우징 바닥(손가락 뿌리)은 x ≈ 0.14 m, TCP는 x = 0.295 m입니다.</p>
+<ol>
+  <li>봉투 점을 하우징 프레임으로 옮겨, 하우징 발자국(|y|&lt;0.20, |z|&lt;0.12) 안의 가장 가까운 점을 찾습니다.</li>
+  <li>하우징 바닥과 그 점 사이가 <b>3 cm</b>가 되도록 접근축 반대로 <code>back</code>만큼 물립니다 → 하우징으로 봉투를 누르지 않습니다.</li>
+  <li>물린 뒤 두 패드 사이 공간(x 0.20~0.355, |y|&lt;0.17, |z|&lt;0.075)에 봉투 점이 <b>40개 이상</b>(완화 시 15개) 있어야 통과 → 패드가 실제로 봉투 표면을 집습니다.</li>
+</ol>
+
+<h2 id="plan">5. IK 경로 계획</h2>
+<h3>5-1. 목표 자세 만들기 (p_goal)</h3>
+<pre>접근축 appr = (uₓ·sinα, u_y·sinα, −cosα)        u = 로봇→봉투 수평 방향, α = 접근 기울기
+닫힘축 cl   = (cosθ, sinθ, 0)
+R = [x=appr | y=cl(직교화) | z=x×y]                (z가 위를 향하게 부호 정리)
+TCP = (중심x, 중심y, 단면높이) − appr × back
+p_goal(파지) = TCP − R·(0.295, 0, 0) = TCP − 0.295·appr     ← IK 목표는 하우징 원점</pre>
+<table>
+  <tr><th>단계</th><th>하우징 목표 위치 (방향 R 동일)</th></tr>
+  <tr><td>위 자세</td><td>대기 + (0, 0, 0.22)</td></tr>
+  <tr><td>대기 자세</td><td>파지 − appr × 0.15 (완화 시 0.10, 0.06)</td></tr>
+  <tr><td>하강</td><td>대기 → 파지 6등분 (2.5 cm 간격)</td></tr>
+  <tr><td>들기</td><td>파지 + (0, 0, 0.04·k), k = 1…6 (최대 24 cm)</td></tr>
+</table>
+<p>이번 성공 예: 중심 (0.761, 0.022), 단면 0.16 m, back 6.0 cm, α = 10° → TCP z = 0.219 m (기록값 일치).</p>
+
+<h3>5-2. IK: 감쇠 최소제곱 (Damped Least Squares)</h3>
+<pre>반복 (최대 80~200회):
+  FK(q) → 하우징 위치 p, 방향 R
+  ep = p_goal − p
+  ew = 0.3 · rotvec(R_goal · Rᵀ)                   방향 오차는 0.3배 가중
+  J  = [ aᵢ × (p − pᵢ) ; 0.3 · aᵢ ]  (i = 관절 1~6)   aᵢ 관절축, pᵢ 관절 위치
+  Δq = Jᵀ (J Jᵀ + 0.001·I)⁻¹ [ep ; ew]             감쇠 → 특이자세 근처에서도 안정
+  q  = clip(q + Δq, 관절 하한, 상한)
+  수렴: |ep| &lt; 2 mm 그리고 방향 ≈ 1.1° 이내</pre>
+<p><b>초기값</b>은 항상 직전 단계의 해입니다(위 자세는 현재 자세에서, 하강 k는 k−1에서). 그래서 단계 사이에 관절이 갑자기 뒤집히는 해(팔꿈치 반전 등)로 튀지 않습니다. 기구학 모델은 원격 USD에서 뽑은 실제 관절 구조라 Isaac 로봇과 같습니다.</p>
+
+<h3>5-3. 벽 거리 판정</h3>
+<p>자세 q마다 팔 링크 중간·끝점, 하우징, <b>최대로 벌린 손가락 끝</b>(±0.17 m) 점들을 만들고, 벽 박스(base_link 기준 축정렬)까지 최소 거리를 계산합니다. 경로 전체(대기→위→대기→하강 6→들기)를 각 구간 4등분 보간해서 검사합니다.</p>
+<pre>벽 거리 &lt; 3 cm  → 후보 제외
+벽 거리 &lt; 10 cm → 최종점수 −= 15 × (0.10 − 거리)      가까울수록 보수적으로 감점</pre>
+<p>닫는 방향이 벽과 평행(θ ≈ 90°)이면 손가락이 봉투 좌우에 있어 벽과 멀어지므로 자연히 위로 올라옵니다. 이번 선택 θ = 105°, 벽 거리 16.9 cm.</p>
+
+<h3>5-4. 조건 완화와 후보 3개</h3>
+<table>
+  <tr><th></th><th>기본</th><th>완화 (기본 통과 &lt; 3개일 때)</th></tr>
+  <tr><td>검사 후보 수</td><td>상위 20</td><td>상위 40</td></tr>
+  <tr><td>접근 기울기</td><td>+10°, 0°, −10°</td><td>+ ±20°, ±30°</td></tr>
+  <tr><td>대기 거리</td><td>15 cm</td><td>15 → 10 → 6 cm</td></tr>
+  <tr><td>위 자세</td><td>필수</td><td>IK 실패 시 생략 (−0.5점)</td></tr>
+  <tr><td>패드 사이 점</td><td>≥ 40</td><td>≥ 15</td></tr>
+</table>
+<p>최종점수 = 표면점수 − 벽 감점 − 0.02×|기울기| − (위 자세 생략 0.5). 높이 4 cm 이상 또는 닫힘각 30° 이상 다른 것만 "다른 후보"로 쳐서 최대 3개를 고릅니다. 하나도 없으면 탈락 이유별 개수(위 자세 IK, 하강 IK, 들기 IK, 벽 3 cm 이내, 패드 점 부족)를 출력합니다.</p>
+
+<h2 id="exec">6. 실행과 성공 판정</h2>
+<ul>
+  <li><b>관절 이동</b>: 관절 목표를 보내면 Isaac 물리 콜백이 매 프레임 각 관절을 최대 <code>vmax·dt</code>씩 목표로 옮깁니다(관절 공간 직선 보간). 모든 관절 오차 &lt; 0.02 rad이면 도착.</li>
+  <li><b>속도</b>: 접근 0.6/0.5 · 하강 0.3 · 들기 0.35 · 봉투 운반 0.25 rad/s (자세 크게 바뀌는 단계 0.15).</li>
+  <li><b>그리퍼</b>: 슬라이드 0(최대 35 cm) → 0.125(끝까지 닫기) 명령. 봉투에 막혀서 그 폭에서 멈추고, 손가락 접촉력을 읽습니다.</li>
+  <li><b>들기</b>: 4 cm씩 6단계. 기존 플래너의 "손가락 접촉력 &gt; 25 N이면 충돌로 보고 멈춤" 로직을 거치지 않고 관절 목표를 직접 보내서, 쥔 상태에서 들기가 멈추지 않습니다.</li>
+  <li><b>성공</b>: 봉투 물리 높이가 <b>10 cm 이상</b> 올라가면 성공. 실패 시 놓고 → 온 길로 빠져서 대기 자세 → 다음 후보. 그 사이 봉투가 5 cm 넘게 밀렸으면 이전 점군이 안 맞으므로 중단.</li>
+</ul>
+
+<h2 id="place">7. Tray 적재</h2>
+<figure>
+<svg viewBox="0 0 940 230" width="100%" role="img" aria-label="적재 단계">
+  <g font-size="13" fill="#1d2330">
+    <line x1="20" y1="200" x2="920" y2="200" stroke="#9aa3b2"/>
+    <rect x="70" y="120" width="210" height="80" fill="#d7efe0" stroke="#1f9d55"/><text x="175" y="165" text-anchor="middle">Tray 바구니 (윗면 0.83 m)</text>
+    <rect x="420" y="130" width="140" height="70" fill="#e9ecf1" stroke="#9aa3b2"/><text x="490" y="170" text-anchor="middle">Arm AMR · 1축</text>
+    <rect x="840" y="40" width="14" height="160" fill="#d9d4c8" stroke="#a59f90"/><text x="826" y="35" text-anchor="end" font-size="12">복도 벽</text>
+    <circle cx="760" cy="180" r="18" fill="#cfd8e6" stroke="#5b6475"/><text x="760" y="215" text-anchor="middle" font-size="12">봉투(파지)</text>
+    <path d="M760,160 L760,70" stroke="#2a6fdb" stroke-width="2.5" marker-end="url(#ar)" fill="none"/>
+    <text x="770" y="110" font-size="12" fill="#2a6fdb">① 수직 상승</text>
+    <path d="M745,60 Q490,-10 230,80" stroke="#1f9d55" stroke-width="2.5" fill="none" marker-end="url(#ar)" stroke-dasharray="1 0"/>
+    <text x="490" y="40" text-anchor="middle" font-size="12" fill="#1f9d55">② 1축만 회전 (10°씩) — 바구니 위 도착 즉시 멈춤</text>
+    <path d="M220,90 L220,130" stroke="#c77700" stroke-width="2.5" marker-end="url(#ar)" fill="none"/>
+    <text x="230" y="112" font-size="12" fill="#c77700">③ 열기 → 낙하</text>
+  </g>
+</svg>
+<figcaption>개념도 (축척 아님). 1축 회전은 팔 전체가 강체처럼 돌기 때문에 IK 없이 관절 1개만 바꾸면 됩니다.</figcaption>
+</figure>
+<ol>
+  <li><b>운반 높이</b>: <code>hang = TCP 높이 − 봉투 원점 높이</code>(이번 0.25 m). <code>z = 바구니 윗면 + hang + 6 cm</code>(이번 1.14 m) → 봉투 바닥이 바구니 벽을 넘습니다.</li>
+  <li><b>① 수직 상승</b>: 제자리에서 5 cm씩 직선으로 올립니다. 각 점에서 IK가 안 되면 <i>닫힘축 기준 기울임</i>(±15°…±45°)과 <i>수직축 회전</i>(0/±45/±90/180°)을 바꿔 다시 풉니다. 두 회전 모두 봉투가 패드 사이에 그대로 있는 회전입니다. 끝까지 못 올리면 1축 쪽으로 당기며(수평 0.55 m) 올립니다.</li>
+  <li><b>② 1축 회전</b>: 바구니 중심 방향까지 필요한 각(이번 178°)을 계산하고, 돌기 전에 회전 경로 12등분을 벽 거리로 검사합니다. 짧은 방향이 벽에 닿으면 반대 방향(관절 범위 안일 때)으로 돕니다. 10°씩 돌면서 매번 TCP를 바구니 로컬 좌표로 바꿔 <b>벽에서 10 cm 안쪽 위</b>인지 확인 → 들어오는 순간 멈춤.</li>
+  <li><b>③ 열기</b>: 정확한 위치를 맞추지 않고 바로 놓습니다. 1.5초 뒤 봉투 위치를 바구니 로컬 박스로 바꿔 x, y 범위 안이고 바닥 −5 cm 위면 적재 성공.</li>
+  <li><b>예외</b>: 다 돌아도 바구니 위가 아니면(봉투가 1축에서 너무 가깝거나 멂) 바구니 안쪽 점으로 직선 이동 후 놓습니다.</li>
+</ol>
+<div class="tip"><b>낙하 감시</b>: 봉투를 든 채 움직이는 모든 단계 뒤에 봉투 높이가 <code>TCP 높이 − hang − 10 cm</code>보다 낮으면 "봉투 떨어짐(단계명)"을 출력하고 멈춥니다(<code>result.json</code>의 <code>dropped_at</code>).</div>
+
+<h2 id="error">8. 오차 기준과 실측</h2>
+<table>
+  <tr><th>항목</th><th>기준 / 실측</th><th>의미</th></tr>
+  <tr><td>IK 위치 수렴</td><td class="num">&lt; 2 mm</td><td>계산상 목표와의 오차 (가장 작음)</td></tr>
+  <tr><td>IK 방향 수렴</td><td class="num">≈ 1.1°</td><td>0.3 가중 회전벡터 기준</td></tr>
+  <tr><td>스캔 시점 IK</td><td class="num">≤ 1 cm</td><td>넘으면 그 시점 버림</td></tr>
+  <tr><td>관절 도달 판정</td><td class="num">0.02 rad (1.15°)</td><td>팔 끝 기준 최악 1~2 cm (팔 길이 ~0.9 m)</td></tr>
+  <tr><td>차체 밀림</td><td class="num">0.1 mm</td><td>바퀴 브레이크 적용 후 (전: 12~27 cm)</td></tr>
+  <tr><td>폭 측정 vs 닫힌 폭</td><td class="num">29.0 → 16.6 cm</td><td>이번 실행. 넓은 쪽 측정 + 봉투 눌림(유연 재질)</td></tr>
+  <tr><td>이전 실행 폭</td><td class="num">17.6 → 17.5 cm</td><td>좁은 단면에서는 측정 ≈ 실제</td></tr>
+</table>
+<p><b>오차가 큰 순서</b>: ① 보이는 면만 찍힘(뒷면은 좌·우 시점으로 일부만) → 2~98% 백분위로 견고하게 ② 봉투 눌림(최대 ~4 cm) ③ 관절 도달 허용 0.02 rad ④ IK 2 mm.</p>
+
+<h2 id="params">9. 주요 파라미터</h2>
+<table>
+  <tr><th>이름</th><th>값</th><th>설명</th></tr>
+  <tr><td><code>W_MIN, W_MAX</code></td><td class="num">0.12, 0.30 m</td><td>쥘 수 있는 봉투 폭</td></tr>
+  <tr><td><code>SLICE_M</code> / <code>THETAS_DEG</code></td><td class="num">0.02 m / 0~165° (15°)</td><td>단면 두께 / 닫힘각</td></tr>
+  <tr><td><code>H_PREF</code></td><td class="num">0.30~0.60</td><td>선호 파지 높이 (몸통 대비)</td></tr>
+  <tr><td><code>TILT_DEG</code></td><td class="num">10°</td><td>기본 접근 기울기</td></tr>
+  <tr><td><code>PRE_M, HOVER_M</code></td><td class="num">0.15, 0.22 m</td><td>대기 거리, 위 자세 높이</td></tr>
+  <tr><td><code>LIFT_STEP, LIFT_TOTAL, LIFT_OK</code></td><td class="num">0.04, 0.24, 0.10 m</td><td>들기 단계, 총 높이, 성공 기준</td></tr>
+  <tr><td><code>HOUSING_GAP</code> / <code>PAD_MIN_PTS</code></td><td class="num">0.03 m / 40</td><td>하우징 여유 / 패드 사이 최소 점</td></tr>
+  <tr><td><code>SOFT_STIFF, SOFT_DAMP, BAG_FRICTION</code></td><td class="num">5000, 150, 0.8</td><td>봉투 유연 접촉</td></tr>
+  <tr><td><code>WALL_HARD, WALL_SOFT, W_WALL</code></td><td class="num">0.03, 0.10 m, 15</td><td>벽 제외 / 감점 시작 / 감점 가중</td></tr>
+  <tr><td><code>MAX_TRIES</code></td><td class="num">3</td><td>시도할 서로 다른 후보 수</td></tr>
+  <tr><td><code>PLACE_CLEAR_M</code></td><td class="num">0.06 m</td><td>봉투 바닥 ↔ 바구니 벽 윗면 여유</td></tr>
+  <tr><td><code>ROT_STEP_DEG, OVER_MARGIN</code></td><td class="num">10°, 0.10 m</td><td>1축 회전 단계, 바구니 위 판정 여유</td></tr>
+  <tr><td><code>CARRY_VMAX, DROP_M</code></td><td class="num">0.25 rad/s, 0.10 m</td><td>운반 속도, 낙하 판정</td></tr>
+</table>
+
+<h2 id="run">10. 실행 방법</h2>
+<pre>cd ~/echo_trash_closedloop
+./run_remote.sh stop &amp;&amp; ./run_remote.sh play
+python3 src/part3_perception/closed_loop_grasp/wrist_surface_grasp.py --host 10.10.0.1 --wall 0.05 --place --keep</pre>
+<table>
+  <tr><th>옵션</th><th>뜻</th></tr>
+  <tr><td><code>--place</code></td><td>집은 뒤 Tray 바구니에 적재 (빼면 들기까지만)</td></tr>
+  <tr><td><code>--wall 0.05</code> / <code>--wall-reset</code> / <code>--wall off</code></td><td>봉투 뒤 복도 벽 (있으면 유지) / 현재 봉투 기준 다시 세움 / 제거</td></tr>
+  <tr><td><code>--wall-len 4.0</code></td><td>벽 길이</td></tr>
+  <tr><td><code>--tray-xy X Y</code></td><td>Tray를 이 월드 위치로 옮김 (기본: 현재 위치 그대로)</td></tr>
+  <tr><td><code>--keep</code></td><td>실패해도 Stop→Play 안 함 (원인 확인용)</td></tr>
+</table>
+<p>결과: <code>logs/wrist_grasp/result.json</code>, 점군 <code>surface_points.npy</code>, 후보 <code>candidates.json</code>. 쓰레기 위치를 바꿀 때는 <b>Stop 상태에서</b> 옮기고 Play 후 실행합니다. changro_pjt 브랜치에는 <code>dec_01_pick_test/</code>로 올라가 있습니다(벽·3후보·즉시 투하 수정 전 버전).</p>
+
+<h2 id="limits">11. 한계와 다음 단계</h2>
+<ul>
+  <li><b>마스크는 시뮬레이터 정답</b>(Replicator 시맨틱). 실제 로봇에서는 YOLO 분할 등으로 바꿔야 합니다. 이후 단계(점군→분석→IK→적재)는 그대로 쓸 수 있습니다.</li>
+  <li><b>대기 자세 카메라에 봉투가 보여야</b> 시작할 수 있습니다. 화면 밖이면 점 0개.</li>
+  <li><b>충돌 검사는 벽만</b>: 팔 ↔ 벽 박스 거리만 봅니다. 팔 ↔ 자기 스탠드/Tray, 매달린 봉투 ↔ 주변은 높이·반경 규칙(운반 높이, 당김 반경 0.55 m)으로만 피합니다.</li>
+  <li><b>봉투 늘어짐(hang)</b>은 봉투 원점이 바닥 근처라는 가정으로 계산합니다. 다른 봉투 모델이면 다시 확인해야 합니다.</li>
+  <li>실패 후 다음 후보는 <b>처음 스캔한 점군</b>을 그대로 씁니다. 봉투가 5 cm 넘게 밀리면 중단합니다(재스캔은 아직 없음).</li>
+</ul>
+
+<footer>echo_trash · Part3 perception · <code>~/echo_trash_closedloop/src/part3_perception/closed_loop_grasp/wrist_surface_grasp.py</code> (feat/closed-loop-grasp 작업 트리, 미커밋) · 2026-12-01</footer>
+</main>
+</body>
+</html>
