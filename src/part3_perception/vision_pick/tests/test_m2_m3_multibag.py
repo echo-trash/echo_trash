@@ -48,13 +48,14 @@ from src.part3_perception.vision_pick.sensor_interface import (  # noqa: E402
 from src.part3_perception.vision_pick.tests.test_m1_sensor_isaac import sync_vision_pick_to_msi  # noqa: E402
 from src.part3_perception.vision_pick.transforms import invert_se3, transform_points  # noqa: E402
 
-BAGS: Dict[str, Tuple[str, str]] = {
-    "trashbag_00": ("assets/props/full_trash_bag_tied/full-trash-bag-tied.usd", ""),
-    "trashbag_01": ("assets/props/trashbag_2k.gltf/trashbag_2k.usd", ""),
-    "trashbag_02": ("assets/props/trash_bags_pack/scene.usd", "Bag02"),
-    "trashbag_03": ("assets/props/trash_bags_pack/scene.usd", "Bag00"),
-    "trashbag_04": ("assets/props/trash_bags_pack/scene.usd", "Bag03"),
-    "legacy_bag20L": ("LEGACY", ""),
+# (상대 USD 경로, 메쉬 필터 키워드, 정규화 목표 높이 m [None이면 어셋 원본 크기 1.0 그대로 사용])
+BAGS: Dict[str, Tuple[str, str, float | None]] = {
+    "trashbag_00": ("assets/props/full_trash_bag_tied/full-trash-bag-tied.usd", "", None),
+    "trashbag_01": ("assets/props/trashbag_2k.gltf/trashbag_2k.usd", "", 0.34),
+    "trashbag_02": ("assets/props/trash_bags_pack/scene.usd", "Bag02", 0.34),
+    "trashbag_03": ("assets/props/trash_bags_pack/scene.usd", "Bag00", 0.34),
+    "trashbag_04": ("assets/props/trash_bags_pack/scene.usd", "Bag03", 0.34),
+    "legacy_bag20L": ("LEGACY", "", 0.45),
 }
 
 
@@ -140,7 +141,7 @@ print("BASE_SCENE_OK")
 
 
 def spawn_bag_and_observe(host: str, port: int, bag_name: str, bag_x: float, bag_yaw_deg: float) -> None:
-    rel_usd, mesh_kw = BAGS[bag_name]
+    rel_usd, mesh_kw, norm_h = BAGS[bag_name]
     if rel_usd == "LEGACY":
         body_code = """
 bag_body.GetReferences().AddReference(
@@ -213,8 +214,8 @@ def _wpts():
 
 _pw0 = _wpts()
 _h0 = float((_pw0.max(0) - _pw0.min(0))[2])
-# 이미 실물 m 단위(0.15~0.55m)로 정리된 에셋은 원본 크기(1.0) 그대로 사용, 비정규화 에셋만 0.34m 정규화
-_scale = 1.0 if (0.15 <= _h0 <= 0.55) else (0.34 / max(_h0, 1e-4))
+_norm_h = {repr(norm_h)}
+_scale = 1.0 if (_norm_h is None) else (float(_norm_h) / max(_h0, 1e-4))
 bxf = UsdGeom.Xformable(bag_root)
 b_t = bxf.AddTranslateOp()
 bxf.AddRotateZOp().Set({float(bag_yaw_deg):.2f})

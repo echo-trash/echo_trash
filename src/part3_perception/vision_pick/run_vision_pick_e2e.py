@@ -337,8 +337,8 @@ def _on_exec(dt):
         else:
             S["early_hits"] = 0
 
-        reached_wp = float(np.max(np.abs(qg - S["q_cmd"]))) < 1e-3 and float(np.max(np.abs(qq[ai] - qg))) < 0.04
-        if S["early_hits"] >= 2 or (reached_wp and S["wp_i"] >= len(q_desc) - 1):
+        reached_wp = float(np.max(np.abs(qg - S["q_cmd"]))) < 1e-3 and (float(np.max(np.abs(qq[ai] - qg))) < 0.04 or S["st"] > 1.5)
+        if S["early_hits"] >= 2 or (reached_wp and S["wp_i"] >= len(q_desc) - 1) or S["st"] > 5.0:
             S["q_cmd"] = qq[ai].copy()
             # GRASP 진입 시 초기 슬라이드 및 초기 접촉력 반영 (끼임 시에도 최소 조임 보장)
             init_slide = np.abs(qq[si])
@@ -350,6 +350,7 @@ def _on_exec(dt):
             S["st"] = 0.0
         elif reached_wp:
             S["wp_i"] += 1
+            S["st"] = 0.0
 
     elif ph == "GRASP":
         meas = _read_forces(dt)
@@ -393,8 +394,9 @@ def _on_exec(dt):
         tg[0, si] = S["s_cmd"]
         v.set_dof_position_targets(tg, np.array([0], dtype=np.int32))
 
-        if float(np.max(np.abs(qg - S["q_cmd"]))) < 1e-3 and float(np.max(np.abs(qq[ai] - qg))) < 0.05:
+        if float(np.max(np.abs(qg - S["q_cmd"]))) < 1e-3 and (float(np.max(np.abs(qq[ai] - qg))) < 0.05 or S["st"] > 1.2):
             S["wp_i"] += 1
+            S["st"] = 0.0
             if S["wp_i"] >= len(q_lift):
                 bag_z1 = float(bv.get_transforms().reshape(-1)[2])
                 S["bag_dz_cm"] = round((bag_z1 - bag_z0) * 100.0, 2)

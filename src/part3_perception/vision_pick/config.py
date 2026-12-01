@@ -66,8 +66,8 @@ class EstimatorConfig:
     floor_z_m: float = 0.0                     # 바닥 높이 (world/base_link 기준)
     floor_point_margin_m: float = 0.025        # 바닥 노이즈 점 제거 하한
     z_surface_percentile: float = 75.0         # 물체 윗면 높이 추정 백분위수 (70~80%)
-    d_insert_m: float = 0.18                   # 촉각 종료 심층 하강 목표 깊이 (바닥 안전 하한까지 깊게 진입)
-    finger_floor_clearance_m: float = 0.085    # TCP 하한 클램핑 (핑거 끝 = TCP - 0.060m -> 바닥 여유 2.5cm 보장)
+    d_insert_m: float = 0.145                  # 촉각 종료 심층 하강 목표 깊이 (과삽입 방지 균형점)
+    finger_floor_clearance_m: float = 0.110    # TCP 하한 클램핑 (핑거 끝 = TCP - 0.060m -> 바닥 여유 5.0cm 보장)
     min_valid_points: int = 30                 # 3D 복원 최소 유효 점 개수
     max_gripper_open_m: float = 0.330          # 2FGP20 안전 최대 개방폭 (실측 0.350m - 2cm)
     use_min_area_rect_center: bool = True      # True: 2D 외곽(minAreaRect) 중심으로 경사면 밀집 편향 감소
