@@ -56,6 +56,11 @@ def sync_vision_pick_to_msi(host: str, port: int) -> None:
         (f"{pkg}/config.py", "/tmp/vision_pick_pkg/vision_pick/config.py"),
         (f"{pkg}/transforms.py", "/tmp/vision_pick_pkg/vision_pick/transforms.py"),
         (f"{pkg}/sensor_interface.py", "/tmp/vision_pick_pkg/vision_pick/sensor_interface.py"),
+        (f"{pkg}/perception_yolo.py", "/tmp/vision_pick_pkg/vision_pick/perception_yolo.py"),
+        (f"{pkg}/grasp_pose_estimator.py", "/tmp/vision_pick_pkg/vision_pick/grasp_pose_estimator.py"),
+        (f"{pkg}/kinematics_ik.py", "/tmp/vision_pick_pkg/vision_pick/kinematics_ik.py"),
+        (f"{pkg}/base_positioning.py", "/tmp/vision_pick_pkg/vision_pick/base_positioning.py"),
+        (f"{pkg}/motion_controller.py", "/tmp/vision_pick_pkg/vision_pick/motion_controller.py"),
         (f"{pkg}/debug_viz.py", "/tmp/vision_pick_pkg/vision_pick/debug_viz.py"),
         (
             "assets/robot/mobile_manipulator/mobile_manipulator_m0609c.usd",

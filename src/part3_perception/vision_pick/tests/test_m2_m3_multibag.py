@@ -31,9 +31,11 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from isaac_exec import exec_remote  # noqa: E402
 from src.part3_perception.vision_pick.config import VisionPickConfig  # noqa: E402
+from src.part3_perception.vision_pick.experiment_logger import ExperimentLogger  # noqa: E402
 from src.part3_perception.vision_pick.grasp_pose_estimator import (  # noqa: E402
     compute_world_xy_pca,
     estimate_grasp_single_frame,
+    filter_out_robot_self_points,
     fuse_multiframe_estimates,
     normalize_pi_yaw,
 )
@@ -276,6 +278,8 @@ def save_4panel_report(
     import matplotlib.pyplot as plt
 
     pts_w = transform_points(first_frame.T_world_cam_opt, first_seg.pts_opt)
+    pts_b = transform_points(first_frame.T_base_cam_opt, first_seg.pts_opt)
+    pts_w = pts_w[filter_out_robot_self_points(pts_b, cfg.robot)]
     pts_w = pts_w[pts_w[:, 2] >= (cfg.estimator.floor_z_m + cfg.estimator.floor_point_margin_m)]
     m1_overlay = make_alignment_overlay_image(first_frame.rgb_u8, first_frame.depth_m, first_frame.valid_mask)
 
@@ -455,7 +459,7 @@ print("MB_JSON:" + json.dumps(payload))
         seg = perceptor.detect(frame)
         if seg is None:
             continue
-        est = estimate_grasp_single_frame(frame, seg, T_wa, cfg.estimator)
+        est = estimate_grasp_single_frame(frame, seg, T_wa, cfg.estimator, robot_cfg=cfg.robot)
         if est is None:
             continue
         estimates.append(est)
@@ -517,10 +521,20 @@ def main() -> None:
     ap.add_argument("--host", default="10.10.0.2")
     ap.add_argument("--port", type=int, default=8226)
     ap.add_argument("--bag", default="all", choices=["all"] + list(BAGS.keys()))
+    ap.add_argument("--model", default="v6", help="YOLO 모델 버전 (v6, v2 또는 .pt 파일 경로)")
     ap.add_argument("--out-dir", default=str(REPO_ROOT / "captures/vision_pick"))
     args = ap.parse_args()
 
-    cfg = VisionPickConfig()
+    from dataclasses import replace
+    model_map = {
+        "v6": str(REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt"),
+        "v2": str(REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt"),
+    }
+    model_path = model_map.get(args.model, args.model)
+    model_tag = args.model if args.model in model_map else Path(model_path).stem
+
+    base_cfg = VisionPickConfig()
+    cfg = replace(base_cfg, perception=replace(base_cfg.perception, yolo_model_path=model_path))
     sync_vision_pick_to_msi(args.host, args.port)
     setup_base_scene(args.host, args.port)
 
@@ -528,9 +542,10 @@ def main() -> None:
     perceptor.load()
 
     targets: List[str] = ["trashbag_00", "trashbag_01", "trashbag_02", "trashbag_03", "trashbag_04"] if args.bag == "all" else [args.bag]
-    out_dir = Path(args.out_dir)
+    logger = ExperimentLogger(tag=f"multibag_{model_tag}_{args.bag}", base_dir=args.out_dir)
+    out_dir = logger.run_dir
 
-    print("\n=== 표준 봉투 모델별 M1+M2+M3 검증 시작 ===")
+    print(f"\n=== 표준 봉투 모델별 M1+M2+M3 검증 시작 (YOLO={model_tag}, run={logger.run_id}) ===")
     results = []
     for b in targets:
         r = eval_one_bag(args.host, args.port, b, cfg, perceptor, out_dir)
@@ -543,6 +558,8 @@ def main() -> None:
             )
         else:
             print(f"  [{b:11s}] FAIL: {r['reason']}")
+    sp = logger.save_summary(results, cfg=cfg, extra_meta={"model": model_tag, "model_path": model_path})
+    print(f"\n[아카이브 저장 완료] {sp} (누적: {logger.runs_dir / 'history.csv'})")
 
 
 if __name__ == "__main__":

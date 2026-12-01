@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 import numpy as np
 
-from .config import EstimatorConfig
+from .config import EstimatorConfig, RobotGeometryConfig
 from .perception_yolo import SegmentationResult
 from .sensor_interface import SensorFrame
 from .transforms import invert_se3, rotmat_to_quat_wxyz, transform_points
@@ -102,15 +102,50 @@ def compute_world_xy_pca(pts_world: np.ndarray) -> Tuple[float, float, float]:
     return yaw, width_minor, length_major
 
 
+def filter_out_robot_self_points(
+    pts_base: np.ndarray,
+    robot_cfg: RobotGeometryConfig,
+    margin_m: float = 0.025,
+) -> np.ndarray:
+    """3D Self-Body Filter: base_link 기준 AMR 차체·2-박스 상판(+여유) 내부 점군을 자동 제거.
+
+    YOLO가 검은색 AMR 앞 범퍼/바퀴를 쓰레기봉투로 오탐해도 3D 공간에서 100% 차단한다.
+    """
+    if len(pts_base) == 0:
+        return np.zeros((0,), dtype=bool)
+
+    boxes = (
+        (robot_cfg.chassis_aabb_min, robot_cfg.chassis_aabb_max),
+        (robot_cfg.stand_box1_min, robot_cfg.stand_box1_max),
+        (robot_cfg.stand_box2_min, robot_cfg.stand_box2_max),
+    )
+    in_robot = np.zeros(len(pts_base), dtype=bool)
+    for lo, hi in boxes:
+        in_box = (
+            (pts_base[:, 0] >= lo[0] - margin_m) & (pts_base[:, 0] <= hi[0] + margin_m) &
+            (pts_base[:, 1] >= lo[1] - margin_m) & (pts_base[:, 1] <= hi[1] + margin_m) &
+            (pts_base[:, 2] >= lo[2] - margin_m) & (pts_base[:, 2] <= hi[2] + margin_m)
+        )
+        in_robot |= in_box
+    return ~in_robot
+
+
 def estimate_grasp_single_frame(
     frame: SensorFrame,
     seg: SegmentationResult,
     T_world_arm_base: np.ndarray,
     cfg: EstimatorConfig,
+    robot_cfg: Optional[RobotGeometryConfig] = None,
 ) -> Optional[GraspEstimate]:
     """단일 정지 프레임의 SegmentationResult -> 6-DoF Top-Down 파지 추정."""
     pts_world = transform_points(frame.T_world_cam_opt, seg.pts_opt)
-    # 바닥면 노이즈 점 제거
+    # 1) 3D Self-Body Filter (로봇 차체/상판 오탐 점군 제거)
+    if robot_cfg is not None:
+        pts_base_all = transform_points(frame.T_base_cam_opt, seg.pts_opt)
+        keep_non_robot = filter_out_robot_self_points(pts_base_all, robot_cfg)
+        pts_world = pts_world[keep_non_robot]
+
+    # 2) 바닥면 노이즈 점 제거
     above_floor = pts_world[:, 2] >= (cfg.floor_z_m + cfg.floor_point_margin_m)
     pts_obj = pts_world[above_floor]
     if len(pts_obj) < cfg.min_valid_points:
