@@ -18,7 +18,7 @@ import numpy as np
 
 from .config import PerceptionConfig
 from .sensor_interface import SensorFrame
-from .transforms import backproject_depth_to_optical
+from .transforms import backproject_depth_to_optical, transform_points
 
 
 @dataclass
@@ -192,9 +192,10 @@ class YoloSegPerceptor:
         masks_np = res0.masks.data.cpu().numpy()
         boxes = res0.boxes
 
-        # 모든 후보를 score(conf * sqrt(area)) 내림차순으로 정렬한 뒤,
-        # D455 Min-Z(>0.52m) 유효 깊이가 실제로 존재하는 첫 번째 타겟 선택
-        # (카메라 바로 앞 2FGP20 손가락 오탐은 깊이 <0.52m라 자동 탈락됨)
+        # 모든 후보를 신뢰도(conf) 우선으로 정렬한 뒤,
+        # 1) D455 Min-Z(>0.52m) 유효 깊이 존재 (손가락 오탐 차단)
+        # 2) 월드 바닥 위(z >= 0.05m) 3D 물체 점이 실제로 존재 (복도 바닥 타일 오탐 차단)
+        # 두 조건을 만족하는 첫 번째 진짜 물체 타겟 선택
         candidates = []
         for i in range(len(masks_np)):
             cid = int(boxes.cls[i].item())
@@ -202,7 +203,9 @@ class YoloSegPerceptor:
             if self.cfg.target_class_ids and cid not in self.cfg.target_class_ids:
                 continue
             area = float(np.sum(masks_np[i] > 0.5))
-            score = conf * np.sqrt(max(area, 1.0))
+            # 화면의 45% 이상을 덮는 거대 배경(바닥 타일) 오탐은 우선순위 하향
+            bg_pen = 0.2 if area > (0.45 * H * W) else 1.0
+            score = conf * bg_pen
             candidates.append((score, i, conf, cid))
         candidates.sort(key=lambda x: x[0], reverse=True)
 
@@ -220,7 +223,11 @@ class YoloSegPerceptor:
                 class_id=cid,
                 bbox_xyxy=xyxy,
             )
-            if seg is not None and len(seg.pts_opt) >= self.cfg.min_eroded_pixels:
+            if seg is None or len(seg.pts_opt) < self.cfg.min_eroded_pixels:
+                continue
+            pts_w = transform_points(frame.T_world_cam_opt, seg.pts_opt)
+            above_floor = int(np.sum(pts_w[:, 2] >= 0.05))
+            if above_floor >= self.cfg.min_eroded_pixels:
                 return seg
 
         return None
