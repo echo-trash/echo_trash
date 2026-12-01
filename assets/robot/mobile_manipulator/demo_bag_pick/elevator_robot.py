@@ -61,6 +61,13 @@ DOOR_SPEED_MPS = 0.40         # 문 속도 (팀원 nov_30 과 같음)
 ARRIVE_TOL_M = 0.02
 DOOR_OK_M = 0.03
 BTN_LOG_S = 3.0               # 로봇 전용 중 버튼 눌림 로그 간격
+# 트레이 덤프 (12-01 C안): setup_scene 이 만든 경첩 관절(basket_tilt_joint)을 돌려 앞을 들고, 뒤 벽(뒷문)을 열어 쏟음
+TILT_JOINT = "/World/tray_amr/joints/basket_tilt_joint"
+TAILGATE = "/World/tray_amr/trash_basket/geometry/wall_back"
+TILT_DUMP_DEG = -65.0         # 음수 = 앞이 들림 (바구니 바닥 마찰 0.6 → 31° 넘어야 미끄러짐)
+TILT_SPEED_DEG_S = 15.0
+TILT_HOLD_S = 4.0             # 다 기운 채로 기다림 (봉투가 미끄러져 떨어질 시간)
+TILT_SETTLE_S = 2.0           # 원위치 후 봉투가 쓰레기통 안에서 멈출 시간
 DUMP_DROP_Z_M = 0.35          # 쓰레기통 윗면에서 이만큼 위에서 떨어뜨림
 DUMP_SPREAD_M = 0.15          # 봉투 여러 개면 옆으로 벌림
 
@@ -239,6 +246,10 @@ class RobotElevator:
         self.dumper = B1ArmDump(self.stage)
         return self.dumper.n
 
+    def tray_dump(self):
+        self.dumper = TrayDump(self.stage)
+        return self.dumper.n
+
     def dump_turn_done(self):
         if self.dumper is not None:
             self.dumper.turn_done()
@@ -270,6 +281,89 @@ class RobotElevator:
         print(f"[ElevRobot] B1 배출(임시): 바구니 봉투 {len(moved)}개 → 초록 쓰레기통 {moved}")
         builtins._elev_dump = {"done": True, "n": len(moved), "bags": moved}
         return len(moved)
+
+
+class TrayDump:
+    """덤프트럭식 배출: 뒷문 열기 → 앞 들기(-65°) → 기다림 → 원위치 → 뒷문 닫기 → 쓰레기통 안 봉투 확인.
+    Tray 는 쓰레기통 서쪽 벽에 '뒤'를 붙이고 서 있어야 함 (mission_runner TRAY_B1_DUMP).
+    진행 상태는 builtins._elev_dump (팔 투입과 같은 형식: phase / log / results / n) 로 미션에 알림."""
+
+    def __init__(self, stage):
+        self.stage = stage
+        self.names = B1ArmDump._bags_in_basket(self)
+        self.n = len(self.names)
+        self.joint = stage.GetPrimAtPath(TILT_JOINT)
+        self.log, self.results = [], {}
+        self.ang, self.t, self.step = 0.0, 0.0, "open"
+        if not self.joint:
+            self._say("경첩 관절(basket_tilt_joint)이 없음 → setup_scene 을 다시 실행하고 Play 해야 함")
+            self.step = None
+            self._pub("failed")
+            return
+        self.drive = UsdPhysics.DriveAPI.Get(self.joint, "angular")
+        self._say(f"바구니 봉투 {self.n}개 {self.names} → 덤프 배출 시작")
+        self._pub("running" if self.n else "done")
+        if not self.n:
+            self.step = None
+
+    def _say(self, msg):
+        print(f"[ElevRobot][덤프] {msg}")
+        self.log.append(msg)
+
+    def _pub(self, phase):
+        builtins._elev_dump = {"phase": phase, "results": dict(self.results), "n": self.n, "log": list(self.log[-40:])}
+
+    def _tailgate(self, open_):
+        pr = self.stage.GetPrimAtPath(TAILGATE)
+        if pr:
+            UsdPhysics.CollisionAPI(pr).CreateCollisionEnabledAttr().Set(not open_)
+            UsdGeom.Imageable(pr).MakeInvisible() if open_ else UsdGeom.Imageable(pr).MakeVisible()
+
+    def _set_angle(self, deg):
+        self.ang = deg
+        self.drive.GetTargetPositionAttr().Set(float(deg))
+
+    def _check(self):
+        bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"])
+        rbin = bc.ComputeWorldBound(self.stage.GetPrimAtPath(BIN_PATH)).ComputeAlignedRange()
+        for n in self.names:
+            body = self.stage.GetPrimAtPath(f"{LOOSE_BAG_ROOT}/{n}/TiedBagModel/Bag_body")
+            r = bc.ComputeWorldBound(body).ComputeAlignedRange()
+            c = (r.GetMin() + r.GetMax()) * 0.5
+            inside = rbin.GetMin()[0] <= c[0] <= rbin.GetMax()[0] and rbin.GetMin()[1] <= c[1] <= rbin.GetMax()[1] \
+                and c[2] < rbin.GetMax()[2] + 0.15
+            self.results[n] = "투입 성공" if inside else f"밖에 있음 ({c[0]:.2f}, {c[1]:.2f}, {c[2]:.2f})"
+        self._say(f"결과: {self.results}")
+
+    def update(self, dt):
+        if self.step is None:
+            return
+        self.t += dt
+        if self.step == "open":
+            self._tailgate(True)
+            self._say("뒷문 열고 바구니 앞 들기")
+            self.step, self.t = "tilt", 0.0
+        elif self.step == "tilt":
+            self._set_angle(max(TILT_DUMP_DEG, self.ang - TILT_SPEED_DEG_S * dt))
+            if self.ang <= TILT_DUMP_DEG:
+                self._say(f"{TILT_DUMP_DEG:.0f}° 기울임 → {TILT_HOLD_S:.0f} s 기다림")
+                self.step, self.t = "hold", 0.0
+        elif self.step == "hold":
+            if self.t >= TILT_HOLD_S:
+                self.step, self.t = "back", 0.0
+        elif self.step == "back":
+            self._set_angle(min(0.0, self.ang + TILT_SPEED_DEG_S * dt))
+            if self.ang >= 0.0:
+                self._tailgate(False)
+                self._say("바구니 원위치, 뒷문 닫음")
+                self.step, self.t = "settle", 0.0
+        elif self.step == "settle":
+            if self.t >= TILT_SETTLE_S:
+                self._check()
+                self.step = None
+                self._pub("done")
+                return
+        self._pub("running")
 
 
 def _nov30_module():

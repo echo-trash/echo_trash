@@ -73,6 +73,48 @@ if WITH_ARM:
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)
+# B1 배출 = 덤프트럭 방식 (12-01 사용자 C안): 팔로는 바구니 봉투를 못 집음 (팔이 안 닿고 손가락 틈 없음)
+#   ① Tray 바구니 고정 관절(basket_joint)을 '뒤쪽 아래 모서리 경첩'으로 바꿈 → elevator_robot.TrayDump 가 앞을 들어 쏟음
+#      (관절 구조는 Play 전에만 바꿀 수 있어 여기서. 무게 센서는 받침판 아래 load_cell_joint 라 영향 없음)
+#   ② B1 쓰레기통 3개 모두 '내리는 쪽(서쪽) 벽'만 낮춤 (경첩 높이 0.47 m 보다 낮아야 봉투가 넘어감). 나머지 3면은 파란 통처럼
+#      0.72 m 그대로 = 깊이 유지 (12-01 사용자: 내리는 곳만 낮으면 됨). 세 통 모양 통일. 세션 레이어라 맵 파일은 그대로
+TILT_HINGE_LOCAL = (-0.355, 0.0, 0.0)     # 바구니 좌표: 뒤 벽(x -0.345) 바깥 아래 모서리
+TILT_STIFFNESS = 1000.0                    # N·m/deg (봉투 15 kg + 바구니 3 kg 을 0.1° 안으로 붙잡음)
+TILT_DAMPING = 100.0
+TILT_LIMIT_DEG = (-70.0, 1.0)              # 음수 = 앞이 들림
+BIN_WALL_H = {"Wall_W": 0.30, "Wall_E": 0.72, "Wall_N": 0.72, "Wall_S": 0.72}   # 서쪽 = Tray 가 붙는 쪽만 낮게
+BINS = ("Bin_General", "Bin_Recycle", "Bin_Extra")
+B1_FLOOR_Z = -3.30
+def _prepare_tray_dump(st):
+    from pxr import UsdPhysics
+    fixed = st.GetPrimAtPath("/World/tray_amr/joints/basket_joint")
+    if fixed and fixed.IsActive():
+        fixed.SetActive(False)
+        j = UsdPhysics.RevoluteJoint.Define(st, "/World/tray_amr/joints/basket_tilt_joint")
+        j.CreateBody0Rel().SetTargets(["/World/tray_amr/weight_sensor/sensor_platter"])
+        j.CreateBody1Rel().SetTargets(["/World/tray_amr/trash_basket"])
+        hx, hy, hz = TILT_HINGE_LOCAL
+        j.CreateLocalPos0Attr(Gf.Vec3f(hx, hy, hz + 0.008)); j.CreateLocalRot0Attr(Gf.Quatf(1, 0, 0, 0))   # 받침판 = 바구니보다 8 mm 아래 (예전 고정 관절과 같음)
+        j.CreateLocalPos1Attr(Gf.Vec3f(hx, hy, hz)); j.CreateLocalRot1Attr(Gf.Quatf(1, 0, 0, 0))
+        j.CreateAxisAttr("Y")
+        j.CreateLowerLimitAttr(TILT_LIMIT_DEG[0]); j.CreateUpperLimitAttr(TILT_LIMIT_DEG[1])
+        d = UsdPhysics.DriveAPI.Apply(j.GetPrim(), "angular")
+        d.CreateTypeAttr("force"); d.CreateStiffnessAttr(TILT_STIFFNESS); d.CreateDampingAttr(TILT_DAMPING)
+        d.CreateMaxForceAttr(1e6); d.CreateTargetPositionAttr(0.0)
+        print("Tray 바구니 경첩 관절 추가 (basket_tilt_joint, 뒤 아래 모서리, Y축)")
+    for bn in BINS:
+        b = f"/World/Corridor_All/TrashCollectionFloor/{bn}"
+        for w, h in BIN_WALL_H.items():
+            pr = st.GetPrimAtPath(f"{b}/{w}")
+            if not pr:
+                continue
+            sc, tr = pr.GetAttribute("xformOp:scale"), pr.GetAttribute("xformOp:translate")
+            v, t = sc.Get(), tr.Get()
+            sc.Set(Gf.Vec3f(v[0], v[1], h)); tr.Set(Gf.Vec3d(t[0], t[1], B1_FLOOR_Z + h / 2))
+    if st.GetPrimAtPath("/World/Corridor_All/TrashCollectionFloor/Bin_General"):
+        print(f"B1 쓰레기통 {len(BINS)}개 서쪽(내리는 쪽) 벽만 낮춤 {BIN_WALL_H}")
+if WITH_TRAY:
+    _prepare_tray_dump(st)
 # /clock 은 Arm AMR USD 만 발행 (두 대 같이 띄울 때 중복 방지, tray_config.PUBLISH_CLOCK = False)
 #  → Arm 없이 Tray 만 띄우면 /clock 이 없어 Nav2(use_sim_time) 가 시작을 못 함 (11-28) → 씬에 시계 그래프 추가
 if not WITH_ARM and not st.GetPrimAtPath("/World/ClockGraph"):

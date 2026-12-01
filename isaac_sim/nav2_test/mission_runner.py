@@ -88,6 +88,12 @@ ARM_IN_CAR_Y, TRAY_IN_CAR_Y = 4.56, 5.30   # 카 안 자리 (yaw 180, 팀원 nov
 CAR_EXIT_Y = 3.40              # B1: 카에서 나와 이만큼까지 직진 후 쓰레기통 쪽으로
 ARM_B1_FINAL = (-3.785, 1.850, 90.0)       # B1 초록 쓰레기통 앞 (팀원 nov_30 ARM_FINAL / TRAY_FINAL)
 TRAY_B1_FINAL = (-3.855, 2.780, 90.0)
+# 12-01 C안 (덤프트럭식 배출, 기본): 팔이 바구니 봉투에 안 닿음 (0.85~1.14 m) → Tray 가 쓰레기통 서쪽 벽에 뒤를 붙이고 바구니를 기울여 쏟음
+#   Tray 뒤 끝 = 중심 + 0.394 m (방향 180° 라 뒤가 +x). 쓰레기통 서쪽 벽 바깥 x -3.375 → 3 cm 띄움
+#   Arm 은 할 일 없음 → Tray 지나가는 길(엘리베이터 → 쓰레기통 대각선)에서 비켜 북쪽에 대기 (방향 180 그대로 = 제자리 회전 없음)
+TRAY_B1_DUMP = (-3.800, 1.850, 180.0)
+ARM_B1_PARK = (-3.800, 3.050, 180.0)
+ARM_DUMP = "--arm-dump" in sys.argv      # 예전 방식(팀원 팔 투입)으로 시험할 때만
 GOTO_V_MAX = 0.25              # cmd_vel 이동 명령 최대 (Tray 실제는 ~절반)
 GOTO_W_MAX = 0.40
 GOTO_WP_TOL_M = 0.04           # 중간 점
@@ -766,11 +772,11 @@ class Mission(Node):
             ("press", "car"),                                  # 카 안 '내려가는' 버튼 → 문 닫히고 B1 로
             ("elev", "lower"),
             # 하차: 문 쪽(Arm) 먼저 → 쓰레기통 앞, 그다음 Tray 가 Arm 북쪽에
-            ("drive", "arm", [(ELEV_X, ARM_IN_CAR_Y, 180.0), (ELEV_X, CAR_EXIT_Y, 180.0), ARM_B1_FINAL]),
-            ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), TRAY_B1_FINAL]),
+            ("drive", "arm", [(ELEV_X, ARM_IN_CAR_Y, 180.0), (ELEV_X, CAR_EXIT_Y, 180.0), ARM_B1_FINAL if ARM_DUMP else ARM_B1_PARK]),
+            ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), TRAY_B1_FINAL if ARM_DUMP else TRAY_B1_DUMP]),
             # 배출: Arm 팔로 바구니 봉투를 하나씩 쓰레기통에 (팀원 nov_30 ArmPickPlace). 봉투가 멀면 Tray 180° 회전 요청이 옴
             *([("isaac", "import builtins\nbuiltins._elev_robot.dump_basket_to_bin()\n"), ("wait", DUMP_WAIT_S)]
-              if TELEPORT_DUMP else [("armdump",)]),
+              if TELEPORT_DUMP else [("armdump",)] if ARM_DUMP else [("traydump",)]),
             # 다시 탑승: Tray(안쪽) 먼저 → Arm
             ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), (ELEV_X, TRAY_IN_CAR_Y, 180.0)]),
             ("drive", "arm", [(ELEV_X, CAR_EXIT_Y, 180.0), (ELEV_X, ARM_IN_CAR_Y, 180.0), (ARM_PRESS_X, ARM_IN_CAR_Y, 180.0)]),
@@ -784,7 +790,7 @@ class Mission(Node):
         ]
         self.ei, self.e_t0, self.e_wp = 0, self._now(), 0
         if RESUME_DUMP:      # 이미 B1 쓰레기통 앞에 있음 (엘리베이터 제어기도 붙어 있음) → 팔 투입부터 이어서
-            self.ei = next(i for i, st in enumerate(self.eseq) if st[0] in ("armdump", "wait"))
+            self.ei = next(i for i, st in enumerate(self.eseq) if st[0] in ("armdump", "traydump", "wait"))
             if TELEPORT_DUMP:
                 self.ei -= 1
             self.get_logger().info(f"--resume-dump: 엘리베이터 순서 {self.ei + 1}/{len(self.eseq)} (B1 배출) 부터 이어서")
@@ -801,7 +807,8 @@ class Mission(Node):
             arg = st[1] if len(st) > 1 else ""
             desc = {"isaac": "Isaac 명령", "elev": f"엘리베이터 {arg} 문 열림 대기", "wait": "대기", "amcl": "AMCL 위치 다시 잡기",
                     "press": f"Arm 팔로 버튼 누르기 ({arg})",
-                    "armdump": "Arm 팔로 바구니 봉투 → 쓰레기통 투입"}.get(st[0], st[0])
+                    "armdump": "Arm 팔로 바구니 봉투 → 쓰레기통 투입",
+                    "traydump": "Tray 바구니 기울여 쓰레기통에 쏟기 (덤프)"}.get(st[0], st[0])
             if st[0] == "drive":
                 desc = f"{st[1]} cmd_vel → " + " → ".join(f"({x:.2f}, {y:.2f}, {yw:.0f}°)" for x, y, yw in st[2])
             elif st[0] == "isaac":
@@ -849,8 +856,8 @@ class Mission(Node):
         elif kind == "wait":
             if now - self.e_t0 >= step[1]:
                 self._elev_next()
-        elif kind == "armdump":
-            self._armdump_tick(now)
+        elif kind in ("armdump", "traydump"):
+            self._armdump_tick(now, "tray_dump" if kind == "traydump" else "arm_dump")
         elif kind == "press":
             if self.e_wp == 0:                       # 처음: 누르기 시작 명령
                 try:
@@ -898,18 +905,18 @@ class Mission(Node):
                 else:
                     self.e_wp += 1
 
-    def _armdump_tick(self, now):
+    def _armdump_tick(self, now, fn="arm_dump"):
         """e_wp: 0 = 시작 명령, 1 = 진행 감시, 2 = Tray 180° 회전 중"""
         if self.e_wp == 0:
             try:
-                out = send_code("import builtins\nprint('@@n', builtins._elev_robot.arm_dump())\n", self.host, self.port, timeout=60)
+                out = send_code(f"import builtins\nprint('@@n', builtins._elev_robot.{fn}())\n", self.host, self.port, timeout=60)
             except OSError as e:
                 self.get_logger().error(f"Isaac 연결 실패 ({e})"); self._set("HALT"); return
             for line in out.splitlines():
                 if "[ElevRobot]" in line or "[Nov30]" in line:
                     self.get_logger().info("    " + line.strip())
             if "Traceback" in out:
-                self.get_logger().error("팔 투입 시작 실패:\n" + out[-1200:]); self._set("HALT"); return
+                self.get_logger().error("배출 시작 실패:\n" + out[-1200:]); self._set("HALT"); return
             self.e_wp, self._dump_log = 1, []
             return
         if self.e_wp == 2:                                   # Tray 제자리 180° 회전 (cmd_vel)
@@ -936,7 +943,7 @@ class Mission(Node):
         if ph == "done":
             res = d.get("results", {})
             ok = sum(1 for v in res.values() if v == "투입 성공")
-            self.get_logger().info(f"    팔 투입 끝: {ok}/{d.get('n', 0)} 성공 {res} ({now - self.e_t0:.0f} s)")
+            self.get_logger().info(f"    배출 끝: {ok}/{d.get('n', 0)} 성공 {res} ({now - self.e_t0:.0f} s)")
             if ok < d.get("n", 0) and not DUMP_CONTINUE:
                 # 12-01 사용자: 못 넣었는데 엘리베이터로 돌아가면 안 됨 → 쓰레기통 앞에서 멈춤 (고친 뒤 --resume-dump 로 이어서)
                 self.get_logger().error(f"[ADMIN_ALERT] 못 넣은 봉투 {d.get('n', 0) - ok}개 → 쓰레기통 앞에서 정지 "
@@ -945,13 +952,15 @@ class Mission(Node):
             if ok < d.get("n", 0):
                 self.get_logger().warn("[ADMIN_ALERT] 못 넣은 봉투 있음 → --dump-continue 라 계속")
             self._elev_next()
+        elif ph == "failed":
+            self.get_logger().error("[ADMIN_ALERT] 배출 시작 못 함 (위 [투입] 로그 확인) → 쓰레기통 앞에서 정지"); self._set("HALT")
         elif ph == "turn":
             p = self.pose["tray"]
             self._turn_goal = (p[0], p[1], _wrap(p[2] + math.pi))
             self.get_logger().info(f"    봉투가 팔에서 멀음 → Tray 제자리 180° 회전 ({math.degrees(p[2]):.0f}° → {math.degrees(self._turn_goal[2]):.0f}°)")
             self.e_wp = 2
         elif now - self.e_t0 > DUMP_TIMEOUT_S:
-            self.get_logger().error(f"[ADMIN_ALERT] 팔 투입 시간 초과 ({d.get('results')}) → 정지"); self._set("HALT")
+            self.get_logger().error(f"[ADMIN_ALERT] 배출 시간 초과 ({d.get('results')}) → 정지"); self._set("HALT")
 
     def _stop(self, who):
         (self.pub_arm if who == "arm" else self.pub_tray).publish(Twist())
