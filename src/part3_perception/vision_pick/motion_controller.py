@@ -71,10 +71,26 @@ def plan_pick_trajectory(
     q_grasp = q_desc_path[-1].copy()
 
     # 3) DESCEND -> LIFT 수직 선형 보간 IK
+    #    높은 봉투(z_g >= 0.20m) + 먼 거리(x >= 0.72m)에서 수직 +0.30m가 M0609 팔 길이(0.779m)를
+    #    초과할 수 있으므로, 수직 실패 시 몸쪽(-radial)으로 약간 당기며 인양하는 폴백을 자동 시도한다.
+    lift_step = max(motion_cfg.cartesian_step_m * 2.0, 0.025)
     q_lift_path, clr_lift = plan_cartesian_linear_ik(
         T_base_arm0, T_base_grasp, T_base_lift, q_grasp, kin, col_checker,
-        step_m=max(motion_cfg.cartesian_step_m * 2.0, 0.025), min_floor_z_m=0.005,
+        step_m=lift_step, min_floor_z_m=0.005,
     )
+    if q_lift_path is None:
+        xy_norm = float(np.linalg.norm(T_base_grasp[:2, 3]))
+        u_rad = (T_base_grasp[:2, 3] / xy_norm) if xy_norm > 1e-4 else np.array([1.0, 0.0])
+        for dz_try, pull_in in ((0.22, 0.0), (0.18, 0.0), (0.14, 0.0), (0.24, 0.08), (0.22, 0.14), (0.18, 0.12)):
+            T_lift_fb = T_base_grasp.copy()
+            T_lift_fb[:2, 3] -= u_rad * pull_in
+            T_lift_fb[2, 3] += dz_try
+            q_lift_path, clr_lift = plan_cartesian_linear_ik(
+                T_base_arm0, T_base_grasp, T_lift_fb, q_grasp, kin, col_checker,
+                step_m=lift_step, min_floor_z_m=0.005,
+            )
+            if q_lift_path is not None:
+                break
     if q_lift_path is None:
         return PickPlan(ok=False, reason="lift_linear_ik_or_collision_failed", min_clearance_m=clr_lift)
 
