@@ -1,0 +1,211 @@
+{
+  "model_name": "rfdetr-seg-nano",
+  "dataset_version": "v1",
+  "weights": "/home/jsb/workspace/echo_trash/runs/wrist_v1/rfdetr_nano/checkpoint_best_ema.pth",
+  "model_size_mb": 127.25,
+  "peak_vram_mb": 177.3,
+  "latency_median_ms": 14.32,
+  "latency_p95_ms": 17.49,
+  "fps": 69.8,
+  "thresholds": {
+    "trash_bag": 0.25,
+    "parcel_box": 0.25,
+    "fire_extinguisher": 0.25,
+    "bicycle": 0.25
+  },
+  "val_metrics": {
+    "trash_bag": {
+      "precision": 0.95,
+      "recall": 0.9048,
+      "f1": 0.9268,
+      "mean_iou": 0.913,
+      "tp": 19,
+      "fp": 1,
+      "fn": 2
+    },
+    "parcel_box": {
+      "precision": 0.8857,
+      "recall": 0.9118,
+      "f1": 0.8986,
+      "mean_iou": 0.9014,
+      "tp": 31,
+      "fp": 4,
+      "fn": 3
+    },
+    "fire_extinguisher": {
+      "precision": 0.8571,
+      "recall": 0.9375,
+      "f1": 0.8955,
+      "mean_iou": 0.9341,
+      "tp": 30,
+      "fp": 5,
+      "fn": 2
+    },
+    "bicycle": {
+      "precision": 0.5263,
+      "recall": 0.8333,
+      "f1": 0.6452,
+      "mean_iou": 0.8008,
+      "tp": 10,
+      "fp": 9,
+      "fn": 2
+    }
+  },
+  "test_metrics": {
+    "trash_bag": {
+      "precision": 0.9444,
+      "recall": 0.9444,
+      "f1": 0.9444,
+      "mean_iou": 0.9334,
+      "tp": 34,
+      "fp": 2,
+      "fn": 2
+    },
+    "parcel_box": {
+      "precision": 0.9722,
+      "recall": 0.9722,
+      "f1": 0.9722,
+      "mean_iou": 0.9417,
+      "tp": 35,
+      "fp": 1,
+      "fn": 1
+    },
+    "fire_extinguisher": {
+      "precision": 0.9474,
+      "recall": 1.0,
+      "f1": 0.973,
+      "mean_iou": 0.9421,
+      "tp": 36,
+      "fp": 2,
+      "fn": 0
+    },
+    "bicycle": {
+      "precision": 0.625,
+      "recall": 1.0,
+      "f1": 0.7692,
+      "mean_iou": 0.835,
+      "tp": 5,
+      "fp": 3,
+      "fn": 0
+    }
+  },
+  "macro_f1": 0.9147,
+  "slices": {
+    "by_view": {
+      "scan": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1": 0.8571,
+        "mean_iou": 0.8825,
+        "tp": 6,
+        "fp": 0,
+        "fn": 2,
+        "n_images": 9
+      },
+      "tilted": {
+        "precision": 0.9286,
+        "recall": 1.0,
+        "f1": 0.963,
+        "mean_iou": 0.936,
+        "tp": 13,
+        "fp": 1,
+        "fn": 0,
+        "n_images": 11
+      },
+      "topdown": {
+        "precision": 0.9375,
+        "recall": 1.0,
+        "f1": 0.9677,
+        "mean_iou": 0.9515,
+        "tp": 15,
+        "fp": 1,
+        "fn": 0,
+        "n_images": 16
+      }
+    },
+    "by_tier": {
+      "tier0_isolated": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9624,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 6
+      },
+      "tier1_distractor": {
+        "precision": 0.9167,
+        "recall": 0.9167,
+        "f1": 0.9167,
+        "mean_iou": 0.9568,
+        "tp": 11,
+        "fp": 1,
+        "fn": 1,
+        "n_images": 12
+      },
+      "tier2_occlusion": {
+        "precision": 0.9444,
+        "recall": 0.9444,
+        "f1": 0.9444,
+        "mean_iou": 0.908,
+        "tp": 17,
+        "fp": 1,
+        "fn": 1,
+        "n_images": 9
+      },
+      "tier3_empty": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 9
+      }
+    },
+    "by_pose": {
+      "fallen": {
+        "precision": 0.9375,
+        "recall": 1.0,
+        "f1": 0.9677,
+        "mean_iou": 0.9495,
+        "tp": 15,
+        "fp": 1,
+        "fn": 0,
+        "n_images": 9
+      },
+      "none": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 9
+      },
+      "standing": {
+        "precision": 0.95,
+        "recall": 0.9048,
+        "f1": 0.9268,
+        "mean_iou": 0.9206,
+        "tp": 19,
+        "fp": 1,
+        "fn": 2,
+        "n_images": 18
+      }
+    }
+  },
+  "overlays": {
+    "frame_00120": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00120.png",
+    "frame_00121": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00121.png",
+    "frame_00122": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00122.png",
+    "frame_00060": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00060.png",
+    "frame_00061": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00061.png",
+    "frame_00062": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00062.png",
+    "frame_00147": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00147.png",
+    "frame_00148": "/home/jsb/workspace/echo_trash/docs/benchmark_results/wrist_v1/vis/rfdetr_nano/frame_00148.png"
+  }
+}

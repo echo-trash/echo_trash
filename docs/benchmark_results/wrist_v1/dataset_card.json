@@ -1,0 +1,58 @@
+{
+  "version": "wrist_v1",
+  "created_at": "2026-12-03 03:44:49",
+  "git": {
+    "git_sha": "5a1cf52",
+    "git_branch": "feat/wrist-dataset-benchmark",
+    "git_subject": "[perception/integration] BaseSegPerceptor 추상화 및 RF-DETR-Seg-L 전 파이프라인(0% GT) 연동"
+  },
+  "local_dataset_dir": "/home/jsb/workspace/echo_trash/datasets/wrist_v1",
+  "purpose": "초기 손목 D455 3시점(scan/topdown/tilted) + 4단계 Clutter Tier 기준선 데이터셋 (150장)",
+  "total_images": 150,
+  "split_counts": {
+    "train": 84,
+    "valid": 30,
+    "test": 36
+  },
+  "class_counts": {
+    "parcel_box": 154,
+    "trash_bag": 147,
+    "fire_extinguisher": 152,
+    "bicycle": 39
+  },
+  "view_counts": {
+    "scan": 46,
+    "topdown": 62,
+    "tilted": 42
+  },
+  "tier_counts": {
+    "tier1_distractor": 60,
+    "tier2_occlusion": 39,
+    "tier3_empty": 30,
+    "tier0_isolated": 21
+  },
+  "qa_summary": {
+    "n_flagged_images": 4,
+    "scene_group_leakage": 0,
+    "flag_summary": {
+      "tiny_mask": 4
+    }
+  },
+  "known_issues": [
+    "벽 반공간 클램핑 미적용으로 일부 박스·자전거가 복도 벽을 통과(wall clipping)하는 프레임 존재",
+    "corridor_env.usd 기존 고정 장애물(문2 소화기 등) 좌표가 occupied 초기값에 미등록되어 신규 소품과 메쉬 겹침 발생",
+    "bicycle 테스트 샘플이 2건으로 적어 4클래스 균형 부족"
+  ],
+  "next_hypotheses": [
+    "v2: 모든 스폰 좌표를 벽에서 (object_radius + 0.08m) 이상 복도 안쪽(+inward)으로 클램핑해 벽 관통 0건 달성",
+    "v2: 씬 로드 시 /World/Corridor_All/Obstacles/* 기존 고정 장애물 바운딩 박스를 occupied에 사전 등록해 메쉬 관통 0건 달성",
+    "v2: 400장 규모 확대 + scan 원거리 및 bicycle 비중 보강 + YOLO 60~80 epoch 연장 학습"
+  ],
+  "sample_grid": "gt_sanity_grid.png",
+  "archive": {
+    "archive_file": "wrist_v1_20261203_5a1cf52.tar.gz",
+    "archive_path": "/home/jsb/workspace/echo_trash/datasets/archives/wrist_v1_20261203_5a1cf52.tar.gz",
+    "size_mb": 145.91,
+    "sha256": "fdca7433275166b106d1971967e0b10eddfd87d3a71b7eacc29e8e759677881c"
+  }
+}

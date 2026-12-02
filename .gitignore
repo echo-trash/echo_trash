@@ -34,3 +34,8 @@ rosbag2_*/
 
 # External downloaded gripper assets (fetched via scripts/fetch_gripper_assets.sh)
 assets/robot/external/
+
+# Large synthetic datasets & model training runs (archived externally; metadata tracked in docs/benchmark_results/)
+datasets/
+runs/
+docs/benchmark_results/*/vis/
