@@ -995,3 +995,155 @@
   - B1: Arm 대기 자리 (-3.819, 3.054, 179.8°) 19.2 s, Tray 쓰레기통 앞 (-3.813, 1.859, 178.6°) 22.5 s (목표와 1.3 cm / 1.4°).
   - **덤프 배출 3/3 성공, 15 s** (뒷문 열기 → -65° → 4 s → 원위치 → 확인). 실행 중 관절 목표 변경(USD drive target)으로 기울임 정상 동작.
   - 복귀: 재탑승 → 2층 → Arm (-7.483, 2.300), Tray (-7.497, 3.049) 시작 자리 → AMCL 재설정 → [DONE] 적재 0.00 kg.
+
+## 52. 소켓 명령 → ROS 2 전환 1차 (12-01)
+- **문제**: 파지·엘리베이터·버튼·배출을 Isaac 코드 소켓(127.0.0.1:8227)으로 직접 실행 → 미션이 Isaac 과 같은 PC 에서만 돎 (현장은 Isaac=MSI, ROS=개인 노트북), 다른 파트가 ICD 이름으로 부를 수 없음.
+- **원칙 (사용자와 정리)**: 파트 간 '일 시키기'만 ROS. 엘리베이터 호출·이동은 버튼을 누르면 스스로 움직이는 구조라 ROS 불필요 (실제 건물과 같음), 장면 세팅·물리 내부도 제외.
+- **① 덤프 배출 → ICD 서비스 `/echo_trash/unload_tray` (std_srvs/Trigger)**
+  - 서버: elevator_robot.RosServices (Isaac 안 rclpy 노드 `tray_unload_server`, 매 프레임 spin_once(0) → Isaac 안 멈춤).
+    콜백을 async 로 → 배출 끝(~15 s)까지 기다렸다 응답. message = JSON {ok, n, results, log}.
+  - 클라이언트: mission_runner 'unload' 단계 (서버 15 s 안 보이면 정지). 예비 --dump-socket.
+  - 단독 시험: `ros2 service call /echo_trash/unload_tray std_srvs/srv/Trigger` → 빈 바구니에서 success=True, n=0 응답 확인.
+- **② 엘리베이터 도착 판단 → 소켓 상태 읽기 대신 Arm 라이다 (/arm_robot/scan)**
+  - 승강장 문 면(y 3.995) 안쪽 0.78 m 구간으로 가는 빔 중 문 면보다 0.15 m 넘게 멀리 가는 비율. ≥90% 열림 / ≤20% 닫힘. 닫힘을 먼저 본 뒤 열림 1 s 유지 = 도착 (카 안 버튼 직후 아직 열린 문 오판 방지). 예비 --elev-socket.
+  - 문제: 처음엔 닫힌 문이 57% 열림으로 나옴. 원인: 라이다가 ±45°·±135° 에 10° 씩 항상 inf (차체 모서리 조향 기둥) → inf 를 '뚫림' 으로 셈. 해결: inf/nan/범위 밖 빔 제외.
+  - 수치 (Arm 시작 자리, 빔 57개): 닫힘 0% / 열리는 중 0.24 m → 26%, 0.39 m → 81% / 다 열림 0.43 m → 100% / 닫는 중 0.195 m → 56% / 닫힘 0%.
+- **③ /echo_trash/tray_item_added**: 이미 Tray 무게 센서 스크립트가 발행 중 (안정값 +1 kg 이상 → true 1회). 추가 작업 없음.
+- **남은 것**: 파지(pick_and_load)·버튼 누르기는 common_interfaces .srv/.action 과 ICD 추가 필요 → 팀장 합의 후. arrival_alert 는 대면 수거 흐름 구현과 함께.
+- **RViz 발표 화면 (12-01)**: 예전 rviz:=arm|tray|both 는 로봇마다 창이 따로 + run_full_scenario 는 rviz 를 안 띄움.
+  → nav2_dual.rviz 신규 (한 창, 고정 프레임 map, 위에서 본 시점): 지도 + 로봇별 차체 외곽(전역 costmap footprint)·AMCL 입자·라이다·전역/지역 경로. 주황 = Arm, 파랑 = Tray.
+  nav2_dual.launch.py rviz:=combined, run_full_scenario 는 기본으로 같이 띄움 (--no-rviz 로 끔).
+  ⚠ 엘리베이터·B1 구간은 Nav2 지도 밖 (cmd_vel 직접 주행) → RViz 에선 위치가 지도 밖/어긋나게 보임, 2층 복귀 후 AMCL 재설정으로 돌아옴.
+
+## 53. 인식·파지·버튼도 ROS 2 로 (12-01, 사용자: "다 되야지 ROS 먼저", 공용 인터페이스 승인 받음)
+- **문제**: 파지·버튼 누르기·봉투 위치를 미션이 Isaac 소켓/로컬 파일(nav_bag_target.json)로 처리 → 미션이 Isaac PC 에서만 돎.
+- **제약**: Isaac 안 rclpy 는 Python 3.11 → 시스템 ROS(3.12)로 빌드한 커스텀 타입을 Isaac 안에서 못 읽음.
+  → Isaac PC 에서 시스템 ROS 로 도는 **isaac_sim_adapter.py** 가 ICD 서버를 맡고, 안쪽만 같은 PC 소켓 (실제 로봇이면 팔 드라이버·인식 노드 자리).
+- **common_interfaces (신규 패키지)**: srv/DetectTrash.srv, srv/PickTrash.srv (ICD 3절 초안 그대로), action/PressButton.action (신규: button → success/message, feedback phase). colcon build 통과, import 확인.
+- **어댑터 제공**: /echo_trash/detect_trash (Part 3 대역: 장면에서 봉투 실제 위치 → map 좌표, 바닥에 없으면 detected=false),
+  /echo_trash/pick_and_load (요청 좌표 0.5 m 안 봉투 → nav_pick_bag 실행 → 결과 JSON, 자체 시간 초과 600 s 면 파지 정지 후 응답),
+  /echo_trash/press_button (Action, 0.5 s 마다 진행 feedback).
+- **미션**: 문 시작 → DETECTING (detect_trash) → 봉투 map 좌표로 Arm 접근 자세 계산 (봉투에서 복도 쪽 0.765 m, 문별 방향 90/-90/180°) → Nav2 → 파지는 pick_and_load, 버튼은 press_button 액션.
+  예전 방식은 --socket-cmd. 이제 미션이 Isaac 소켓을 쓰는 곳 = 엘리베이터 제어기 붙이기/해제(시험 준비)·AMCL 외 없음 (예비 플래그 제외).
+- **단독 시험**: detect_trash(room 3, map) → detected=True, map (0.646, 4.644, 0.232) Door_3_West bag_d3 (월드 (-8.15, -2.34) 와 일치).
+- docs/04_ICD: press_button(Action), bin_weight/bin_full(Topic) 표 추가, PressButton.action 정의·구현 상태 메모 (승인 받음).
+- run_full_scenario: 미션 전에 어댑터 자동 실행·종료, common_interfaces 없으면 빌드 안내.
+- **RViz Nav2 패널 'unknown' (12-01)**: 실행 중 패널이 Navigation/Localization 'unknown' 인데 로봇은 Nav2 로 잘 움직임.
+  확인: /arm_robot·/tray_robot 의 lifecycle_manager_navigation/localization is_active 4개 모두 True (= active).
+  원인: rviz 를 네임스페이스 없이 띄움 → 패널이 /lifecycle_manager_navigation (없는 이름) 에 물어봄.
+  해결: nav2_dual.launch.py 의 로봇별 rviz 를 namespace=<robot> 로 (+ /tf 리맵 유지). 다음 실행부터 적용 — 패널 표시 확인 필요.
+
+## 54. 파지를 changro 점군 표면 분석 파지로 (12-01, origin/changro_world_dec_01 e79294f 가져옴)
+- **배경**: 팀원(Part 3)이 jhk fc7fb21 위에 '손목 뎁스카메라 점군 → 표면 분석 → 벽·문·장애물 회피 IK(후보 3개) → 파지·들기 → 1축 회전 적재 → 팔 접기' 를 붙여 전 코스 정상 확인 (사용자 전달).
+- **가져온 것**: changro_integration/ 폴더 그대로 (수정 없음): pc_pick.py, closed_loop_grasp/ 패키지, bags_like_test.py, make_bags_soft.py, README.
+  팀원 브랜치의 mission_runner 변경(ECHO_PICK 이면 pc_pick 을 미션이 직접 실행)은 안 가져옴 → 우리 ROS 구조에 맞게 어댑터에서 실행.
+- **연결**:
+  - isaac_sim_adapter `/echo_trash/pick_and_load`: 파지 방식 pointcloud(기본) 면 `pc_pick.py --door <문> --host 127.0.0.1 --port 8227 --remote-repo <우리 저장소>` 실행 (팀원 기본값 10.10.0.1:8226·echo_trash_jhk_pc 는 원격 PC 용).
+    pc_pick 이 jhk 와 같은 builtins._m13_state 에 진행·결과를 써서 기존 감시 그대로. 시간 한도 1200 s, pc_pick 이 결과 없이 죽으면 실패 응답.
+  - run_full_scenario: 장면 세팅 때 팀원 시험과 같은 봉투 설정 (bags_like_test: 균일 스케일 0.24×0.24×0.36 m, 2.5 kg, 유연 접촉 강성 5000 N/m) 적용 후 Play.
+    `--pick classic` = 예전 nav_pick_bag (봉투 5 kg 기본 설정 유지).
+  - mission 파지 응답 마지막 안전장치 PICK_TIMEOUT_S × 6.
+- 안 가져온 것: isaac_proxy(원격 중계), elevator_start_upper(카 2층 시작), 버튼 보완 명령 — 우리 Isaac 에서는 버튼 눌림이 정상 동작해서 불필요.
+- 확인: changro_integration import (시스템 Python) OK. 전체 시나리오 시험 전.
+- **시험 (12-01, 점군 파지 첫 통합 실행)**: 문 3 부터 파지 실패 → 다음 문.
+  원인: pc_pick 의 손목 카메라 관측에서 'Annotator rgb is not attached to any render products'. closed_loop_grasp 는 손목 카메라 렌더 출력·어노테이터를 builtins._clg 에 두고 있으면 재사용하는데,
+  run_full_scenario 가 장면을 새로 열어 렌더 출력(/Render/.../Replicator_04)은 사라지고 _clg 만 남음 → 사라진 출력 재사용. (ROS 통신 문제 아님)
+  해결 (팀원 코드 수정 없이): setup_scene 이 새 장면마다 _clg 지움(어노테이터 detach), 어댑터도 pc_pick 전에 _clg 의 렌더 출력이 지금 장면에 없으면 지움.
+
+## 55. 점군 파지 통합 E2E 재시험 + 엘리베이터 호출 후 Tray 미출발 (12-01)
+- **수치 (재시험, 포트 8227/도메인 87, run_full_scenario --rviz combined)**: _clg 정리 후 점군 파지 3/3 성공 — 문 3 17:17:48, 문 2 17:21:49, 문 1 17:26:24 (각 result.json success=True, 팔 접힘 정상).
+  Isaac 로그 [Error] 'Tool_2FGP20/Housing did not match any rigid contact' = 파지마다 1회. Housing 에 PhysxContactReportAPI 없음 → 팀원 코드가 하우징 충돌 감시만 끄고 진행 (무해, 그대로 둠: 켜면 15 N 기준이 봉투 무게 25 N 보다 낮아 오판 위험).
+- **문제**: 엘리베이터 단계에서 Tray 가 시작 자리 (-7.53, 3.00) 에서 안 움직임.
+- **확인**: 승강장 버튼 누르기 done, _elev_state = upper/open (door 0.434), Arm 라이다 문 뚫림 99% (빔 196개).
+- **원인**: 라이다 도착 판단(52번)은 '닫힘을 먼저 본 뒤 열림 1 s' 규칙. 카가 이미 2층에 있으면 승강장 버튼을 누르는 동안 문이 열려 버려 닫힘을 영영 못 봄 → 열림 대기 → Tray 탑승 단계로 안 넘어감.
+  (52번 시험 때는 Arm 시작 자리에서 문 개폐만 측정, 실제 호출 순서로는 처음 돌려 봄)
+- **해결**: eseq 의 ("elev", 층, need_closed). 승강장 호출 = False (열림 1 s 유지만), 카 안 버튼 뒤 2번 = True (기존 규칙 유지).
+- **이어서 (--elev-from 5)**: 라이다 판단 수정 후 2층 탑승 → 카 안 버튼 → B1 도착 인식 → Arm 대기 자리 (-3.81, 3.05) 도착까지 정상.
+- **문제 2**: Tray 가 카 앞 (-5.97, 3.39) 에서 쓰레기통 앞 (-3.80, 1.85) 로 못 감 → 90 s 시간 초과 HALT. 로그: 남은 2.68 → 2.69 m 그대로, '제자리 회전 2~4°' ↔ '이동' 이 수 초마다 번갈아 나옴.
+  Isaac: 조향 관절 4개 3 rad/s 로 계속 돌고 바퀴 속도 ≈0, 주변 충돌 없음.
+- **원인**: _goto 가 이동 중 wz=0 → 방향 오차 4° 넘으면 제자리 회전, 1.5° 안이면 다시 이동. 4륜 조향은 모드마다 바퀴 각도를 크게 다시 돌림
+  (제자리 회전 ±54°/±127° ↔ 이 구간 대각선 146°), steer_fold 는 바퀴 정렬(12° 안) 전까지 안 굴림 → 바퀴만 돌다 끝. 바퀴를 돌리는 동안 차체가 끌려 방향이 다시 4° 넘음 (반복).
+  (시험 9 에선 같은 길을 감 — 방향 오차가 문턱 근처에 안 가서 우연히 통과한 것으로 봄)
+- **해결**: 이동 중에도 wz = clip(1.5·yerr, ±0.10 rad/s) 로 방향을 붙잡아 제자리 회전 모드로 안 넘어가게. 문턱(4°/1.5°)·도착 기준은 그대로 (엘리베이터 문 여유 5 cm 유지).
+
+## 56. 파지 중 팔이 벽을 누름 → 예방·즉시 정지·새로 읽기·재배치 4단 (12-01, 사용자: "너 방식대로 1234 다 적용")
+- **문제 (전체 시나리오 재시험, 문 3)**: 점군 파지 중 팔(그리퍼 몸통·손목 카메라 쪽)이 벽을 계속 누름 → Arm 차체 180° → 151.9° (28°) 돌아감
+  → 1~3차 시도 모두 실패 (닫힘 힘 0 N, 봉투 상승 0). 문 2·1 은 1차 성공. (앞선 17:17 실행에선 문 3 도 성공 → 자리·봉투에 따라 남)
+- **원인 분석 (팀원 방식 vs 우리 방식)**:
+  - 팀원 pc_pick: 미리 피하기만. 벽 여유 계산이 팔 링크 중심선 점 + 하우징·손가락을 '높이 0 평면 점 6개' 로 봄.
+    Isaac 실측(하우징 좌표): 하우징 z -0.096 ~ +0.135 (D455 카메라 0.10~0.134), 손가락 z ±0.078, 링크 반지름 ~7 cm → 모델에 없음.
+    → 계산상 '벽 10~14 cm' 후보가 실제로 닿음. 실행 중 접촉 감시(하우징 15 N)는 pc_pick 의 Arm.goto 경로에선 안 불리고, Housing 에 접촉 보고 속성도 없어 항상 0 N.
+    차체 위치(Twb)를 파지 시작 때 한 번만 읽어 차체가 돈 뒤 2·3차 시도도 틀린 위치로 계획.
+  - 우리 pick_place_bags: 계획 검사 + '차체가 밀렸는지' 로 사후 감지 → 재배치. 결과(차체 끌림)를 보고 원인(팔 접촉)은 늦게 앎.
+- **해결 (순서 = 예방 → 즉시 정지 → 새로 읽기 → 재배치)**:
+  ① 예방 — `changro_integration/closed_loop_grasp/wrist_surface_grasp.py` obst_clear 만 '두께 있는 모델' (arm_hull) 로:
+     링크 점 4개/링크 + 반지름 7 cm, 하우징+카메라 상자 18점, 벌린 손가락 상자 12점. arm_points(스캔 금지구역·바닥 검사)는 그대로. **팀원(changro) 공유 필요**.
+     오프라인 비교 (해석 FK, 무작위 자세 200개): 예전 모델 '여유 10 cm' → 새 모델 평균 4.5 cm, 최소 0 cm, 34% 가 3 cm(WALL_HARD) 미만 = 예전엔 닿는데 통과시킴.
+  ② 즉시 정지 — setup_scene: 팔·그리퍼 강체 전부 PhysxContactReportAPI (Play 전, 세션 레이어). 신규 `demo_bag_pick/pick_guard.py` (Isaac 안):
+     팔·그리퍼 링크가 자기 몸·봉투 아닌 것에 25 N 넘게 닿으면 그 자리 정지(_clg 목표 고정·속도 0·그리퍼 열기, 매 스텝 덮어씀).
+     보조: 차체가 처음보다 2 cm / 2° 넘게 밀려도 정지. Housing 접촉 뷰 에러('did not match any rigid contact')도 이걸로 없어질 것.
+  ③ 새로 읽기 — 정지하면 어댑터가 pc_pick 을 끝냄 → 재파지는 pc_pick 을 처음부터 다시 실행 (차체·벽·봉투 새로 읽음).
+  ④ 재배치 — 어댑터: 그리퍼 연 채 트립 0.8 s 전 자세로 빼기 → 1축 유지 접기 → 1축 → 제어·브레이크 해제 →
+     need_reposition + 처음 차체 자리에서 닿은 곳 반대쪽 6 cm, 처음 방향. 미션: guard 응답이면 방향까지 복귀 (_goto), classic 재배치는 그대로 '회전 없이'. 문당 최대 3회.
+- 확인: 바뀐 파일 py_compile 통과. 팀원 tests 는 원래 없는 모듈(depth_to_pointcloud) 때문에 수집 실패 (이번 변경과 무관). Isaac 시험 전.
+- 주의: Tray 바구니도 '장애물' 로 봄 → 적재 때 손가락이 바구니 테두리를 25 N 넘게 누르면 정지(봉투 놓음). 시험에서 오판 나오면 조정.
+- **첫 시험 (문 3)**: pick_guard 가 `base_drag` 0.6 cm / 2.0° 로 정지 — 접촉 최대 0 N (오판: 팔 움직임 반동). 이어서 빼기·접기 후 6축만 0.237 rad 남아 '미접힘' → 미션 HALT.
+  원인: 끌림 기준 2 cm / 2° 너무 빡빡 (예전 jhk 5 cm / 5°), 6축 -240° → 0° 를 0.4 rad/s · 15 s 안에 못 돎.
+  해결: 끌림 4 cm / 5°, 접기 1·6축 가장 가까운 같은 각도(±360°), 접기 0.8 rad/s, 단계 30 s. 진단용 '팔 접촉 쌍 수(봉투 포함)' 기록 → 0 이면 접촉 보고 자체가 안 들어오는 것.
+- **두 번째 시험**: 문 3·2 점군 파지 1차 성공 (봉투 23.1 / 22.4 cm 상승). 문 1: 촬영 단계에서 pick_guard 정지 —
+  `arm_contact` link_4(아래팔) ↔ /World/tray_amr/trash_basket **375 N**, 닿은 곳 (-3.36, -1.08, 0.84) = 바구니 윗면. 그때 관절 (54, 46, 45, -40, 86, -152)° = 왼쪽 촬영 자세로 내려가는 중.
+  빼기·접기 정상 → need_reposition 응답. 접촉 보고 정상 동작 확인 (팔 접촉 쌍 기록됨).
+  원인: pc_pick 촬영 자세 경로 검사는 봉투 금지구역·바닥·벽만 보고 Tray 바구니는 안 봄 (예전 실행에선 바구니를 밀면서 진행한 것으로 보임).
+  해결: wrist_surface_grasp — 바구니 상자(base 축정렬 +3 cm)를 BASKET_OBST 로, 촬영 이동 경로 5 cm·파지 접근/들기 경로 3 cm 미만이면 제외. 적재(1축 회전) 경로는 제외 안 함.
+
+## 57. 팔 이동을 '들기 → 1축 회전 → 내리기' 3단계로 (12-01, 사용자 결정: RRT 대신 이 방식)
+- **문제**: pc_pick 은 자세 사이를 관절 6개 동시 직선 보간 → 팔이 낮게 대각선으로 가로질러 Tray 바구니를 침 (56번 문 1, 375 N).
+  검사해서 버리기만 하면 장애물이 많을수록 '후보 없음' 이 늘어남.
+- **비교한 방법**: ① 검사해서 버리기(현행) ② 안전 경유 자세 3단계 ③ Tray 세우는 자리 조정 ④ 바구니 쪽 촬영 시점 제외 / RRT(우회 경로 탐색).
+  → ② 선택 (단순·예측 가능, 바구니가 낮아 위로 넘기면 해결. RRT 는 ② 로 안 풀리는 곳이 생기면).
+- **구현** (`changro_integration/closed_loop_grasp/wrist_surface_grasp.py`, 팀원 공유 필요):
+  transit_plan(q_from, q_to): 1축 변화 10° 미만 + 직선 안전 → 바로. 아니면 2~5축을 높은 자세 후보 4개 중
+  (들기·1축 회전 13점·내리기) 세 구간이 벽·바구니에서 5 cm 이상인 첫 것 → [들기, 회전, 목표]. 없으면 그 시점/후보 제외.
+  적용: 좌·우 촬영 이동(같은 길로 복귀, 봉투 금지구역·바닥 조건 유지), 대기 → 파지 접근 시작점, 파지 실패 후 복귀.
+  적재(바구니로 1축 회전)는 원래 '수직 상승 → 1축 회전 → 바구니 위에서 놓기' 라 그대로.
+- **오프라인 확인 (해석 FK)**: 출발·도착 자세는 바구니에서 26 / 24 cm 인데 관절 동시 직선이면 중간에 1 cm →
+  3단계 [(10,-20,105,0,60,-152)° → (100, …) → 목표] 로 22 cm, 계획 4 ms.
+
+## 58. 팔 ↔ 자기 AMR(차체·받침대) 충돌 검사 (12-01, 사용자: "arm_amr 팔이 지 아래 AMR 을 건든다, 원래 피해야")
+- **문제**: 팀원 pc_pick 충돌 검사에 자기 차체·받침대·컨트롤러 박스가 없음 (벽·문·장애물만). 우리 예전 grasp_planner 에는 CHASSIS_AABB + STAND_BOXES 로 있었음.
+  게다가 56번 pick_guard 가 /World/arm_amr 전체를 '자기 몸' 으로 무시 → 팔이 자기 차체를 쳐도 안 멈춤. Arm 관절체 자기 충돌은 켜져 있음 (selfCollision True) → 실제로 부딪힘.
+- **해결**:
+  - wrist_surface_grasp: BODY_OBST = grasp_planner 의 CHASSIS_AABB(-0.43~0.415, ±0.30, -0.05~0.375) + STAND_BOXES 2개 (base_link, 여유 포함, 값은 grasp_planner 한 곳에서 관리)
+    → obst_clear/path_clear 에 항상 포함 (촬영 이동·3단계 이동·파지 접근/들기·적재 1축 회전 전부).
+  - pick_guard: 무시 대상 = 팔 링크끼리·봉투만. 팔(장착부 base_link·base·link_1 제외) ↔ 차체·arm_mount_link·바퀴 25 N 넘으면 정지.
+- **오프라인 (해석 FK + 실제 장착 위치 T_base_arm0 z 0.62)**: 관측 자세 17.2 cm, 문 1 트립 자세 14.6, 높은 자세 회전 17.2, 앞 바닥 낮게 12.6, 옆으로 내림 11.0, 뒤로 접힘(차체 쪽) 0.0 → 제외됨.
+
+## 59. 팀원 점군 '촬영' 만 떼어 우리 파지에 연결 (--pick camera, 12-01, 사용자: "필요한 것만 떼서, 목업 자리에 넣으면 되잖아")
+- **배경**: 우리 플래너는 처음부터 '점군만 입력' (target_geometry). 카메라 자리 PointCloudGeometryProvider 는 "Part 3 RGB-D 연동용 스켈레톤" 으로 비어 있었고,
+  실제로는 봉투 3D 모델(USD 메시) 점군을 써 옴. 팀원 pc_pick 은 촬영 → 파지 → 운반을 한 함수에서 다 함 → 54번부터 팀원 것 전체를 쓰며 우리 기능(자기 차체·재배치 등)을 덧붙이던 상태.
+- **바꾼 구조**: 팀원 = 손목 카메라 촬영(대기 + 좌·우 시점, 'trash_bag' 마스크, 둘레 100% 덮임 확인) / 우리 = 잡을 곳 계산 · 충돌 · IK · 운반 · 재배치 전부.
+  - pc_scan.py (새, 우리 폴더): 팀원 모듈을 가져다 촬영만 → 점군을 월드 좌표로 builtins._pc_scan → 팀원 팔 제어·브레이크 해제. 팀원 파일 수정 없음.
+  - target_geometry.PointCloudGeometryProvider: update_cloud_in_world 추가 — 재배치 계산이 '가상 차체 위치' 로 다시 물어봐도 맞는 좌표.
+  - pick_place_bags: _pc_scan 이 이 봉투 것이면 카메라 점군 자리, 아니면 예전 USD 메시. 로그 "[pick] 봉투 점군 출처: camera (...)".
+  - 어댑터·run_full_scenario: --pick camera (기본) | classic (USD 메시) | pointcloud (팀원 전체). 촬영 중에도 pick_guard 감시.
+- **오프라인**: 저장된 팀원 점군 3개(문 1~3) → 우리 후보 생성: 형상 standing_pouch, 후보 80개씩, 가상 10 cm 후진 시 봉투 위치 정확히 +0.100 m.
+- 59 보완 (사용자: "팀원처럼 파지 뜬 게 안 보임"): pc_scan 이 촬영 후 점군 표시(W.draw_cloud: 대기=노랑, 좌=초록, 우=파랑),
+  pick_place_bags 가 카메라 점군일 때 우리가 고른 파지를 같은 방식으로 표시 (하늘색 = 손가락 닫힘선·벌림 폭, 자홍 = 쥐는 점). 무지개 마커(ready~lift)는 원래대로.
+
+## 60. 벽에 붙은 봉투 촬영 보완 (문 2 실패 원인, 12-01)
+- **문제**: 문 2 = 봉투가 벽에 붙음 (벽면까지 ~3 cm). 옆 시점 IK 는 나오지만 전부 벽 5 cm 기준 탈락 (가장 여유 있는 시점 왼쪽 3.9 / 오른쪽 4.8 cm, 막은 것 대부분 벽, 자기 차체 4건)
+  → 정면 한 장(1,292점)만 → 우리 플래너가 봉투 폭 7 cm(정답 18), 잡을 점 5 cm 앞으로 → 얕게 쥐어 grip_force_low → 재배치 3번(drop_unreachable 2, contact_obstacle) → 문 2 건너뜀.
+  같은 원인 확인: 문 2 세 방향 점군 vs 정면만 흉내 → 우리 후보 생성 결과 차이로 재현.
+- **해결** (pc_scan, 공통 코드 → 모든 문에 적용, 문 1·3 은 1단계에서 끝나 예전과 같음):
+  - 시점 찾기 3단계: 기본(벽 5 cm) → 벽 3 cm(파지 후보 기준과 같은 값) → 높은 시점(고각 82°, 3 cm). 로그에 단계 이름.
+  - 옆 시점이 하나라도 없으면 앞면 점을 봉투 중심(앞면 최소 x + 옆 폭/2) 기준으로 뒤쪽에 반사해 채움 (시점 이름 'mirror').
+- **오프라인 (문 2 실제 벽 상자 + 첫 도착 자세)**: 왼쪽 시점 2단계(벽 3 cm)에서 찾음, 오른쪽은 3단계 모두 없음.
+  잡을 점/폭: 정면만 0.682 m·7 cm → 정면+왼쪽 0.715·14 → 정면+왼쪽+반사 0.749·20 (정답 0.733·18).
+
+## 61. 바구니 투입 자리: 고정 칸 5개 → 실제 빈 공간 격자 (문 1 실패, 12-01, 사용자 A안)
+- **문제**: 3 → 2 → 1 실행에서 문 1 = 촬영(세 방향 7,065점)·파지 IK(ready~carry) 정상, 투입 above/drop/retreat IK 전부 실패 → 재배치 15곳도 drop_unreachable 10·keepout 4 → no_reachable_base_pose.
+  원인: 앞서 넣은 문 3·2 봉투가 떨어진 뒤 바구니 가운데로 미끄러짐 (Tray 기준 (-0.02, -0.14), (-0.08, +0.11)) → 찬 칸 반경 16 cm 규칙으로 고정 칸 5개 중 4개가 '찬 칸'
+  → 남은 1칸이 팔 먼 쪽(높이 1.16 m) → 못 닿음. (실패 순간 Tray 방향은 Tray 가 이미 움직여 추정)
+- **해결** (nav_pick_bag): 바구니 안 3 cm 격자(Arm 쪽 -0.09~0.15, 옆 ±0.15) → 점수 = min(기존 봉투까지 거리, 0.30) + 안쪽 가산 0.20×(-a).
+  16 cm 이상 떨어진 자리 먼저, 그다음 덜 떨어진 자리(살짝 겹쳐 얹힘) 순으로 최대 12개, 후보끼리 5 cm 이상 간격. 닿는지는 pick_place_bags 가 기존대로 투입 경로를 풀어 첫 자리 선택.
+- **오프라인**: 빈 바구니 = 먼 줄부터 (예전 '안쪽부터' 유지). 문 1 상황 = 예전 남은 칸 1개(먼 쪽) → 16 cm 이상 자리 3개(앞쪽 (0.15, 0.06) 포함) + 덜 떨어진 9개.

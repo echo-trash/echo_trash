@@ -45,6 +45,9 @@
 | `/echo_trash/detect_trash` | Service | 커스텀 `DetectTrash.srv` *(아래 참조)* | **Part 2** | **Part 3** | Pre-Stop 정차 후 봉투 유무 및 3D 좌표 요청 |
 | `/echo_trash/pick_and_load` | Service | 커스텀 `PickTrash.srv` *(아래 참조)* | **Part 2** | **Part 4** | 봉투 3D 좌표를 전달해 파지 후 트레이 적재 실행 요청 |
 | `/echo_trash/unload_tray` | Service | `std_srvs/srv/Trigger` | **Part 2** | **Part 1 / 4** | 집하장 도착 시 하차 실행 (1차: P1 디스폰 / 2차: P4 트레이 틸팅) |
+| `/echo_trash/press_button` | Action | `common_interfaces/action/PressButton` *(아래 참조)* | **Part 2** | **Part 4** | 엘리베이터 버튼(`hall_upper` / `hall_lower` / `car`)을 로봇팔로 누름. 엘리베이터는 버튼이 눌리면 스스로 호출·이동 (ROS 연결 없음), 도착은 `Arm AMR` 라이다로 문 열림 판단 *(12-01 추가)* |
+| `/tray_robot/bin_weight` | Topic | `std_msgs/msg/Float32` (kg) | **Part 1** (무게 센서) | **Part 2** | 트레이 순수 쓰레기 무게 (파지 성공 판정·만차 판단) *(12-01 등록, 기존 사용 중)* |
+| `/tray_robot/bin_full` | Topic | `std_msgs/msg/Bool` | **Part 1** (무게 센서) | **Part 2** | 적재 한도 초과 시 `true` (만차 → 집하장 직행) *(12-01 등록, 기존 사용 중)* |
 
 ---
 
@@ -70,3 +73,18 @@ int32 current_load_count           # 현재 트레이에 담긴 개수 (다중 �
 bool success                       # 파지 및 트레이 이동 동작 완료 여부
 string message                     # 실패 사유 또는 상태 메시지
 ```
+
+### `PressButton.action` (Part 2 → Part 4) *(12-01 추가)*
+```text
+string button      # "hall_upper" (2층 호출) | "hall_lower" (B1 호출) | "car" (카 안 버튼)
+---
+bool success
+string message
+---
+string phase       # 진행 단계 (feedback)
+```
+
+> **구현 상태 (12-01)**: `src/common_interfaces/`에 `DetectTrash.srv`, `PickTrash.srv`, `PressButton.action` 생성 완료.
+> 시뮬레이션에서는 `isaac_sim/nav2_test/isaac_sim_adapter.py`(Isaac PC에서 시스템 ROS로 실행)가 `detect_trash`(정답 위치 대역) / `pick_and_load` / `press_button` 서버를 맡고,
+> `unload_tray`는 Isaac 내부 노드(`tray_unload_server`)가 제공합니다. Isaac 내부 rclpy(Python 3.11)는 시스템 빌드(3.12) 커스텀 타입을 읽지 못하므로 커스텀 타입 서버는 어댑터에 둡니다.
+> `PickTrash` 응답 `message`는 시뮬에서 JSON(`need_reposition`, `suggested_base_pose`, `reposition_reason`, `arm_not_stowed` 포함)으로 확장 사용 중.

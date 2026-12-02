@@ -480,11 +480,23 @@ def tray_kg():
 # ---------------------------------------------------------------------------
 # Step 1 어댑터 초기화 및 5단계 통합 플래너 래퍼 (M0609C)
 # ---------------------------------------------------------------------------
-geom_provider = _tg_mod.UsdMeshGeometryProvider(
-    stage=st,
-    bag_prim_paths={bg["name"]: bg["path"] for bg in builtins._bags},
-    bag_rigid_views=bag_views,
-)
+# [12-01 jhk] 손목 카메라 점군(pc_scan.py → builtins._pc_scan)이 이 봉투 것이면 카메라 점군 자리(PointCloudGeometryProvider) 사용,
+#   아니면 예전처럼 봉투 3D 모델(USD 메시) 점군. 잡을 곳 계산부터 끝까지는 같은 코드 (플래너는 점군만 입력으로 씀)
+_pcs = getattr(builtins, "_pc_scan", None)
+if isinstance(_pcs, dict) and any(_pcs.get("bag_path") == bg["path"] for bg in builtins._bags) and len(_pcs.get("pts_world", [])) >= 50:
+    geom_provider = _tg_mod.PointCloudGeometryProvider()
+    for bg in builtins._bags:
+        if bg["path"] == _pcs["bag_path"]:
+            geom_provider.update_cloud_in_world(bg["name"], np.asarray(_pcs["pts_world"], dtype=float))
+    GEOM_SOURCE = f"camera ({_pcs.get('door')}, 시점 {_pcs.get('views')}, 원본 {_pcs.get('n_raw')}점)"
+else:
+    geom_provider = _tg_mod.UsdMeshGeometryProvider(
+        stage=st,
+        bag_prim_paths={bg["name"]: bg["path"] for bg in builtins._bags},
+        bag_rigid_views=bag_views,
+    )
+    GEOM_SOURCE = "usd_mesh"
+print(f"[pick] 봉투 점군 출처: {GEOM_SOURCE}", flush=True)
 
 _MK_ROOT = "/World/IK_Targets"
 if st.GetPrimAtPath(_MK_ROOT).IsValid():
@@ -746,6 +758,21 @@ def plan_bag_from_pointcloud(bname: str, q_cur: np.ndarray, q_seed_hint: Optiona
     _set_marker(f"{bname}_pre", _b2w_pt(sol["tcp_pre_base"]), _b2w_dir(sol["ax_base"]), _RAINBOW["pre"], True)
     _set_marker(f"{bname}_grasp", _b2w_pt(sol["tcp_grasp_base"]), _b2w_dir(sol["ax_base"]), _RAINBOW["grasp"], True)
     _set_marker(f"{bname}_lift", _b2w_pt(sol["tcp_lift_base"]), fwd, _RAINBOW["lift"], True)
+    # [12-01] 카메라 점군일 때 팀원 표시처럼 '어디를 어느 방향으로 쥐는지' 를 점군 위에 그림
+    #   하늘색 선 = 손가락 닫힘선(그리퍼 Y축, 손가락 벌림 폭), 자홍 점 = 쥐는 점(TCP). 점군(노랑·초록·파랑)은 pc_scan 이 이미 그려 둠
+    if GEOM_SOURCE.startswith("camera"):
+        try:
+            from isaacsim.util.debug_draw import _debug_draw
+            _dd = _debug_draw.acquire_debug_draw_interface()
+            _cl = Tw_base[:3, :3] @ sol["T_grasp_base"][:3, 1]
+            _t = _b2w_pt(sol["tcp_grasp_base"])
+            _hw = 0.5 * (0.350 - 2.0 * float(sol.get("pre_slide_m", 0.0)))      # 손가락 벌린 폭의 절반 (최대 0.35 m)
+            _dd.clear_lines()
+            _dd.draw_lines([tuple((_t - _hw * _cl).tolist())], [tuple((_t + _hw * _cl).tolist())], [(0.2, 0.85, 1.0, 1.0)], [8])
+            _dd.draw_points([tuple(_t.tolist())], [(1.0, 0.2, 1.0, 1.0)], [18])
+            print(f"[pick] 파지 표시: 쥐는 점 {np.round(_t, 3).tolist()}, 닫힘선 {2 * _hw * 100:.0f} cm", flush=True)
+        except Exception as _e:  # 표시 실패는 파지에 영향 없음
+            print(f"[pick] 파지 표시 실패: {_e}", flush=True)
 
     stats.update(
         clearance_m=sol["clearance_m"],

@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Echo Trash — Isaac Sim 어댑터: ICD 서비스/액션을 받아 Isaac 에 전달 (12-01 jhk, Part 1/4)
+
+왜 필요?
+  - 파트끼리는 ROS 2 (ICD 이름) 로만 이야기해야 다른 PC 에서도 돌아감 (현장: Isaac = MSI, 미션 = 개인 노트북).
+  - 그런데 Isaac 안의 rclpy 는 Python 3.11 전용 → 시스템 ROS(3.12)로 빌드한 common_interfaces 를 Isaac 안에서 못 읽음.
+  → 이 노드를 'Isaac 이 도는 PC' 에서 시스템 ROS 로 띄움. 바깥쪽은 ROS (ICD), 안쪽은 같은 PC 의 Isaac 코드 소켓.
+    실제 로봇이라면 이 자리에 팔 드라이버(Part 4)·인식(Part 3) 노드가 옴.
+
+제공 (전부 ICD / common_interfaces 이름):
+  /echo_trash/detect_trash   Service  common_interfaces/DetectTrash  (Part 3 대역: 봉투 위치를 Isaac 장면에서 직접 읽음 = 정답 인식)
+  /echo_trash/pick_and_load  Service  common_interfaces/PickTrash    (Part 4: 팔로 봉투 집어 Tray 바구니에 투입)
+  /echo_trash/press_button   Action   common_interfaces/PressButton  (Part 4: 엘리베이터 버튼을 팔로 누름)
+  (/echo_trash/unload_tray 는 표준 타입이라 Isaac 안 elevator_robot.RosServices 가 직접 제공)
+
+실행 (Isaac 이 도는 PC, 저장소 루트, 시스템 ROS):
+  source /opt/ros/jazzy/setup.bash && source install/setup.bash && export ROS_DOMAIN_ID=87
+  python3 isaac_sim/nav2_test/isaac_sim_adapter.py          (run_full_scenario 가 자동으로 띄움)
+단독 시험:
+  ros2 service call /echo_trash/detect_trash common_interfaces/srv/DetectTrash "{room_number: 3, target_frame: map}"
+  ros2 action send_goal --feedback /echo_trash/press_button common_interfaces/action/PressButton "{button: hall_upper}"
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import rclpy
+from common_interfaces.action import PressButton
+from common_interfaces.srv import DetectTrash, PickTrash
+from rclpy.action import ActionServer, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from go_to_bag import ISAAC_HOST, ISAAC_PORT, PICK_SCRIPT, TARGET_JSON, _arm_spawn, world_to_map  # noqa: E402
+from mission_runner import DOOR_NAMES, send_code  # noqa: E402
+
+SRV_DETECT = "/echo_trash/detect_trash"
+SRV_PICK = "/echo_trash/pick_and_load"
+ACT_PRESS = "/echo_trash/press_button"
+BUTTONS = ("hall_upper", "hall_lower", "car")
+POLL_S = 0.5                    # Isaac 진행 상태 확인 주기
+PICK_TIMEOUT_S = 600.0          # 파지 한 번 최대 (벽시계 — 시뮬이 실시간보다 느려도 넉넉하게)
+PC_PICK_TIMEOUT_S = 1200.0      # 점군 파지 (관측·스캔·IK 후보 3개까지라 김)
+# 파지 방식 (ECHO_PICK, run_full_scenario --pick): pointcloud = changro 점군 표면 분석 파지 (changro_world_dec_01 브랜치에서 전 코스 정상,
+#   changro_integration/pc_pick.py 를 그대로 실행) / classic = 예전 jhk nav_pick_bag (봉투 정답 모양)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PC_PICK_SCRIPT = REPO_ROOT / "changro_integration/pc_pick.py"
+PRESS_TIMEOUT_S = 90.0
+BAG_MATCH_M = 0.5               # 요청 좌표 ↔ 봉투 위치가 이 안이면 같은 봉투
+BAG_ON_FLOOR_Z = 0.6            # 봉투 중심이 이보다 높으면 '바닥에 없음' (이미 바구니 안)
+BAG_MOVED_M = 0.5               # 놓은 자리에서 이보다 멀어졌으면 '없음'
+# 파지 안전 감시 (12-01, WORKLOG 56): 점군 파지 중 팔이 벽·문을 누르거나 차체가 끌리면 Isaac 안 pick_guard 가 팔을 즉시 멈춤
+#   → 어댑터가 pc_pick 을 끝내고 팔을 빼서 접은 뒤 need_reposition 으로 응답 → 미션이 Arm 을 옮겨(재배치) 처음부터 다시 파지
+#   (다시 파지 = pc_pick 새로 실행 → 차체 위치·벽·봉투를 새로 읽음. 틀어진 위치로 2·3차 시도를 계속하던 문제 해결)
+GUARD_SCRIPT = REPO_ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/pick_guard.py"
+# camera 방식 (12-01, WORKLOG 59): 팀원 점군 파지에서 '손목 카메라 촬영' 만 떼어 온 pc_scan.py → 점군을 Isaac 에 넘김
+#   → 우리 nav_pick_bag/pick_place_bags 가 카메라 점군 자리(PointCloudGeometryProvider)로 잡을 곳 계산부터 운반·재배치까지
+PC_SCAN_SCRIPT = REPO_ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/pc_scan.py"
+PC_SCAN_TIMEOUT_S = 300.0
+GUARD_POLL_S = 0.3              # 트립 확인 주기 (팔 정지는 Isaac 안에서 즉시, 여기는 pc_pick 끝내기용)
+REPOS_AWAY_M = 0.06             # 재배치: 처음 차체 자리에서 '닿은 곳 반대쪽' 으로 이만큼
+STOW_VMAX = 0.4                 # 빼기 속도 (rad/s)
+FOLD_VMAX = 0.8                 # 빈손 접기 속도 (팀원 pc_pick 과 같음)
+STOW_STEP_TIMEOUT_S = 30.0      # 12-01: 15 s 로는 6축 240° 회전을 못 끝내 '미접힘' → 미션 HALT
+
+
+def _map_to_world(mx, my, sp):
+    """map (= Arm 시작 자세 기준) → 월드. world_to_map 의 역변환"""
+    c, s = math.cos(math.radians(sp[2])), math.sin(math.radians(sp[2]))
+    return sp[0] + c * mx - s * my, sp[1] + s * mx + c * my
+
+
+class IsaacSimAdapter(Node):
+    def __init__(self):
+        super().__init__("isaac_sim_adapter")
+        self.host = self.declare_parameter("isaac_host", ISAAC_HOST).value
+        self.port = int(self.declare_parameter("isaac_port", ISAAC_PORT).value)
+        self.sp = _arm_spawn()
+        cb = ReentrantCallbackGroup()         # 파지(수 분) 중에도 버튼·인식 요청을 받을 수 있게
+        self.create_service(DetectTrash, SRV_DETECT, self._on_detect, callback_group=cb)
+        self.create_service(PickTrash, SRV_PICK, self._on_pick, callback_group=cb)
+        ActionServer(self, PressButton, ACT_PRESS, execute_callback=self._on_press, goal_callback=self._press_goal, callback_group=cb)
+        self.picking = False
+        self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "camera")).value
+        self.get_logger().info(f"파지 방식: {self.pick_mode}")
+        self.get_logger().info(f"준비: {SRV_DETECT}, {SRV_PICK} (Service), {ACT_PRESS} (Action) → Isaac {self.host}:{self.port}")
+
+    # --- 공통 ------------------------------------------------------------------
+    def _isaac(self, code, timeout=30.0):
+        return send_code(code, self.host, self.port, timeout=timeout)
+
+    def _isaac_json(self, expr, timeout=10.0):
+        out = self._isaac(f"import builtins, json\nprint('@@' + json.dumps({expr}, default=str, ensure_ascii=False))\n", timeout)
+        return json.loads(next(l for l in out.splitlines() if l.startswith("@@"))[2:])
+
+    def _bags(self):
+        """nav_spawn_bag 이 놓은 봉투 → {문번호: {door, path, spawn_center, center(지금)}}"""
+        if not TARGET_JSON.is_file():
+            return {}
+        t = json.loads(TARGET_JSON.read_text(encoding="utf-8"))
+        doors = t.get("doors", {t.get("door", "?"): t})
+        paths = {int(v.get("door_num", k.split("_")[1])): (k, v["bag"]["path"], v["bag"]["center"]) for k, v in doors.items()}
+        code = ("import omni.usd\nfrom pxr import Usd, UsdGeom\nst = omni.usd.get_context().get_stage()\n"
+                "bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'render'])\nout = {}\n"
+                f"for n, p in {({n: p for n, (_, p, _) in paths.items()})!r}.items():\n"
+                "    pr = st.GetPrimAtPath(p)\n"
+                "    if pr:\n        r = bc.ComputeWorldBound(pr).ComputeAlignedRange(); c = (r.GetMin() + r.GetMax()) * 0.5\n"
+                "        out[n] = [c[0], c[1], c[2]]\n")
+        live = {}
+        if paths:
+            out = self._isaac(code + "import json\nprint('@@' + json.dumps(out))\n", timeout=10.0)
+            live = {int(k): v for k, v in json.loads(next(l for l in out.splitlines() if l.startswith("@@"))[2:]).items()}
+        return {n: {"door": d, "path": p, "spawn_center": c0, "center": live.get(n)} for n, (d, p, c0) in paths.items()}
+
+    def _on_floor(self, b):
+        c = b["center"]
+        return c is not None and c[2] < BAG_ON_FLOOR_Z and math.hypot(c[0] - b["spawn_center"][0], c[1] - b["spawn_center"][1]) < BAG_MOVED_M
+
+    # --- /echo_trash/detect_trash (Part 3 대역) --------------------------------
+    def _on_detect(self, req, resp):
+        door = req.room_number % 100 if req.room_number >= 100 else req.room_number
+        frame = req.target_frame or "map"
+        resp.target.header.frame_id = frame
+        resp.target.header.stamp = self.get_clock().now().to_msg()
+        if frame not in ("map", "world"):
+            resp.detected, resp.message = False, f"시뮬 어댑터는 map / world 만 지원 (요청 {frame})"
+            return resp
+        try:
+            b = self._bags().get(door)
+        except Exception as e:  # noqa: BLE001
+            resp.detected, resp.message = False, f"Isaac 연결 실패 ({e})"
+            return resp
+        if b is None or not self._on_floor(b):
+            resp.detected, resp.message = False, f"문{door}: 봉투 없음" + ("" if b is None else f" (지금 위치 {b['center']})")
+            self.get_logger().info(f"[detect] 호수 {req.room_number} → 없음")
+            return resp
+        x, y, z = b["center"]
+        if frame == "map":
+            x, y, _ = world_to_map(x, y, 0.0, self.sp)
+        resp.detected = True
+        resp.target.point.x, resp.target.point.y, resp.target.point.z = float(x), float(y), float(z)
+        resp.message = f"{b['door']} {b['path'].split('/')[3]} (시뮬 정답 위치)"
+        self.get_logger().info(f"[detect] 호수 {req.room_number} → {frame} ({x:.3f}, {y:.3f}, {z:.3f}) {resp.message}")
+        return resp
+
+    # --- /echo_trash/pick_and_load (Part 4) ------------------------------------
+    def _on_pick(self, req, resp):
+        if self.picking:
+            resp.success, resp.message = False, json.dumps({"success": False, "message": "이미 파지 중"}, ensure_ascii=False)
+            return resp
+        p, frame = req.target.point, req.target.header.frame_id or "map"
+        wx, wy = (p.x, p.y) if frame == "world" else _map_to_world(p.x, p.y, self.sp)
+        try:
+            bags = self._bags()
+        except Exception as e:  # noqa: BLE001
+            resp.success, resp.message = False, json.dumps({"success": False, "message": f"Isaac 연결 실패 ({e})"}, ensure_ascii=False)
+            return resp
+        cand = [(math.hypot(b["center"][0] - wx, b["center"][1] - wy), n, b) for n, b in bags.items() if b["center"] is not None]
+        cand.sort(key=lambda c: c[0])
+        if not cand or cand[0][0] > BAG_MATCH_M:
+            resp.success = False
+            resp.message = json.dumps({"success": False, "need_reposition": False,
+                                       "message": f"요청 좌표 월드 ({wx:.2f}, {wy:.2f}) 근처 {BAG_MATCH_M} m 안에 봉투 없음"}, ensure_ascii=False)
+            return resp
+        _, n, b = cand[0]
+        door, slot = DOOR_NAMES[n], max(0, int(req.current_load_count))
+        self.get_logger().info(f"[pick] 월드 ({wx:.2f}, {wy:.2f}) → {door} 봉투, 바구니 {slot}번째 칸")
+        fp = str(PICK_SCRIPT.resolve())
+        code = (f"import builtins\nbuiltins._nav_pick_door = {door!r}\nbuiltins._nav_drop_slot = {slot}\n"
+                f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n")
+        self.picking = True
+        proc, timeout = None, PICK_TIMEOUT_S
+        try:
+            if self.pick_mode == "camera":
+                r = self._camera_scan(door, resp)     # 실패·감시 정지면 응답 dict 를 담은 resp, 성공이면 None → 아래 우리 파지로
+                if r is not None:
+                    return r
+            elif self.pick_mode == "classic":
+                self._isaac("import builtins\nbuiltins._pc_scan = None\n")   # 예전 카메라 점군이 남아 있으면 안 씀
+            if self.pick_mode == "pointcloud":
+                # changro 점군 파지: 진행 상태를 jhk 와 같은 builtins._m13_state 에 씀 → 아래 감시 그대로
+                # 손목 카메라 연결 캐시(_clg)가 지금 장면에 없는 렌더 출력을 가리키면 지움 (장면을 새로 연 뒤 재사용 → 영상 못 받음, 12-01)
+                self._isaac("import builtins, omni.usd\nc = getattr(builtins, '_clg', None)\n"
+                            "p = getattr((c or {}).get('rp_w'), 'path', None) if isinstance(c, dict) else None\n"
+                            "if c is not None and (not p or not omni.usd.get_context().get_stage().GetPrimAtPath(p)):\n"
+                            "    print('[adapter] 예전 장면의 손목 카메라 연결(_clg) 지움', p)\n    builtins._clg = None\n")
+                self._isaac("import builtins\nbuiltins._m13_state = {'phase': 'pc_start', 'done': False}\n")
+                gp = str(GUARD_SCRIPT.resolve())
+                out_g = self._isaac(f"__file__ = {gp!r}\nexec(compile(open({gp!r}, encoding='utf-8').read(), {gp!r}, 'exec'), globals())\n"
+                                    "import builtins\nbuiltins._pg_arm()\n")
+                if "Traceback" in out_g:
+                    self.get_logger().warn("[guard] 감시 시작 실패 (감시 없이 진행): " + out_g[-300:])
+                proc = subprocess.Popen([sys.executable, str(PC_PICK_SCRIPT), "--door", door, "--host", self.host, "--port", str(self.port),
+                                         "--remote-repo", str(REPO_ROOT)], cwd=str(REPO_ROOT))
+                self.get_logger().info(f"[pick] 점군 파지 시작 (pc_pick.py pid {proc.pid})")
+                out, timeout = "", PC_PICK_TIMEOUT_S
+            else:
+                out = self._isaac(code, timeout=120.0)
+            if "Traceback" in out or out.startswith("error"):
+                resp.success = False
+                resp.message = json.dumps({"success": False, "need_reposition": False, "message": "파지 시작 실패: " + out[-400:]}, ensure_ascii=False)
+                return resp
+            t0, phase = time.time(), None
+            while time.time() - t0 < timeout:
+                if proc is not None:
+                    G = self._guard_status()
+                    if G.get("tripped") and not G.get("pc_done"):
+                        return self._guard_recover(proc, G, door, resp)
+                if proc is not None and proc.poll() is not None and proc.returncode not in (0, 1):
+                    resp.success = False     # pc_pick 이 결과를 못 쓰고 죽음 (0 = 성공, 1 = 실패 결과 씀)
+                    resp.message = json.dumps({"success": False, "need_reposition": False, "message": f"pc_pick 비정상 종료 (코드 {proc.returncode})"}, ensure_ascii=False)
+                    return resp
+                time.sleep(GUARD_POLL_S if proc is not None else POLL_S * 4)
+                try:
+                    S = self._isaac_json("{'done': bool((getattr(builtins, '_m13_state', None) or {}).get('done')), "
+                                         "'phase': (getattr(builtins, '_m13_state', None) or {}).get('phase'), "
+                                         "'result': (getattr(builtins, '_m13_state', None) or {}).get('result')}")
+                except Exception as e:  # noqa: BLE001
+                    self.get_logger().warn(f"[pick] 상태 확인 실패 ({e})"); continue
+                if S.get("phase") != phase:
+                    phase = S.get("phase"); self.get_logger().info(f"[pick] {door}: {phase}")
+                if S.get("done"):
+                    if proc is not None:
+                        G = self._guard_status(disarm=True)
+                        self.get_logger().info(f"[guard] 파지 중 최대 접촉 {G.get('f_max', 0):.0f} N {G.get('f_max_pair')}, 차체 끌림 {G.get('drift')}, "
+                                               f"팔 접촉 쌍 {G.get('n_arm_pairs', 0)}개(봉투 포함)")
+                    res = S.get("result") or {}
+                    resp.success = bool(res.get("success"))
+                    resp.message = json.dumps(res, ensure_ascii=False, default=str)
+                    self.get_logger().info(f"[pick] 끝: success={resp.success} {res.get('message', '')} ({time.time() - t0:.0f} s)")
+                    return resp
+            # 시간 초과 → 팔이 움직이는 채로 로봇이 출발하지 않게 파지부터 멈춤
+            if proc is not None and proc.poll() is None:
+                proc.terminate()
+            self._isaac("import builtins\nfor k in ('_pick_sub', '_nav_reset_sub', '_nav_reset_upd', '_look_sub'):\n"
+                        "    s = getattr(builtins, k, None)\n    if s is not None: s.unsubscribe(); setattr(builtins, k, None)\n", 10.0)
+            resp.success = False
+            resp.message = json.dumps({"success": False, "need_reposition": False, "message": f"pick_timeout (phase {phase})"}, ensure_ascii=False)
+            return resp
+        finally:
+            self.picking = False
+            if self.pick_mode == "pointcloud":
+                try:
+                    self._isaac("import builtins\nf = getattr(builtins, '_pg_disarm', None)\nif f: f()\n", 10.0)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    # --- camera 방식: 손목 카메라 촬영 (pc_scan.py) -------------------------------
+    def _camera_scan(self, door, resp):
+        """촬영만 실행 → builtins._pc_scan 에 점군. 촬영 이동 중에도 pick_guard 감시 (팔이 팀원 제어기 _clg 로 움직임)."""
+        self._isaac("import builtins, omni.usd\nbuiltins._pc_scan = None\nc = getattr(builtins, '_clg', None)\n"
+                    "p = getattr((c or {}).get('rp_w'), 'path', None) if isinstance(c, dict) else None\n"
+                    "if c is not None and (not p or not omni.usd.get_context().get_stage().GetPrimAtPath(p)):\n"
+                    "    builtins._clg = None\n"
+                    "builtins._m13_state = {'phase': 'scan_start', 'done': False}\n")
+        gp = str(GUARD_SCRIPT.resolve())
+        out_g = self._isaac(f"__file__ = {gp!r}\nexec(compile(open({gp!r}, encoding='utf-8').read(), {gp!r}, 'exec'), globals())\n"
+                            "import builtins\nbuiltins._pg_arm()\n")
+        if "Traceback" in out_g:
+            self.get_logger().warn("[guard] 감시 시작 실패 (감시 없이 촬영): " + out_g[-300:])
+        proc = subprocess.Popen([sys.executable, str(PC_SCAN_SCRIPT), "--door", door, "--host", self.host, "--port", str(self.port)],
+                                cwd=str(REPO_ROOT))
+        self.get_logger().info(f"[pick] 손목 카메라 촬영 시작 (pc_scan.py pid {proc.pid})")
+        t0 = time.time()
+        while proc.poll() is None:
+            if time.time() - t0 > PC_SCAN_TIMEOUT_S:
+                proc.terminate()
+                resp.success = False
+                resp.message = json.dumps({"success": False, "need_reposition": False, "message": "촬영 시간 초과"}, ensure_ascii=False)
+                return resp
+            G = self._guard_status()
+            if G.get("tripped") and not G.get("pc_done"):
+                return self._guard_recover(proc, G, door, resp)
+            time.sleep(GUARD_POLL_S)
+        self._guard_status(disarm=True)
+        info = {}
+        try:
+            info = json.loads((REPO_ROOT / "logs/pc_scan" / door / "scan.json").read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            pass
+        if proc.returncode != 0:
+            resp.success = False
+            resp.message = json.dumps({"success": False, "need_reposition": False,
+                                       "message": "촬영 실패: " + str(info.get("message", f"코드 {proc.returncode}"))}, ensure_ascii=False)
+            return resp
+        self.get_logger().info(f"[pick] 촬영 끝 ({time.time() - t0:.0f} s): 시점 {info.get('views')}, 점 {info.get('n_raw')} → {info.get('n_sent')} "
+                               f"→ 우리 파지(nav_pick_bag)로")
+        return None
+
+    # --- 파지 안전 감시 (pick_guard) --------------------------------------------
+    def _guard_status(self, disarm=False):
+        try:
+            G = self._isaac_json("dict(getattr(builtins, '_pick_guard', None) or {}, q_hist=None, "
+                                 "pc_done=bool((getattr(builtins, '_m13_state', None) or {}).get('done')))")
+            if disarm:
+                self._isaac("import builtins\nf = getattr(builtins, '_pg_disarm', None)\nif f: f()\n", 10.0)
+            return G
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f"[guard] 상태 확인 실패 ({e})")
+            return {}
+
+    def _arm_goto(self, q, vmax=STOW_VMAX, timeout=STOW_STEP_TIMEOUT_S):
+        """팀원 팔 제어 캐시(_clg)로 관절 목표 → 도달까지 대기. 남은 최대 오차(rad)."""
+        self._isaac(f"import builtins, numpy as np\nc = builtins._clg\nc['arm_vmax'] = {vmax}\nc['q_target'] = np.array({[float(x) for x in q]})\n", 10.0)
+        t0, err = time.time(), 9.0
+        while time.time() - t0 < timeout:
+            time.sleep(0.2)
+            cur = self._isaac_json("builtins._clg['v'].get_dof_positions().reshape(-1)[builtins._clg['ai']].astype(float).tolist()")
+            err = max(abs(a - b) for a, b in zip(cur, q))
+            if err < 0.03:
+                break
+        return err
+
+    def _guard_recover(self, proc, G, door, resp):
+        """트립 → pc_pick 끝냄 → 그리퍼 연 채로 들어온 쪽(트립 0.8 s 전 자세)으로 빼고 → 접기 → 제어 해제 → 재배치 요청."""
+        why = (f"팔 접촉: {str(G.get('link', '')).split('/')[-1]} ↔ {G.get('other')} {G.get('force_n')} N" if G.get("reason") == "arm_contact"
+               else f"차체 끌림 {G.get('drift_m', 0) * 100:.1f} cm / {G.get('drift_deg', 0):.1f}°")
+        self.get_logger().warn(f"[guard] {door}: 정지 — {why} → pc_pick 중단, 팔 빼서 접고 재배치 요청")
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        stowed = False
+        try:
+            sys.path.insert(0, str(REPO_ROOT / "changro_integration"))
+            import pc_pick as _pc  # noqa: E402  (접기·해제 코드를 팀원 것 그대로 사용)
+            self._isaac("import builtins\nbuiltins._pg_release()\nbuiltins._clg['grip_slide_target'] = 0.0\n", 10.0)
+            time.sleep(1.0)                                            # 그리퍼 열림
+            if G.get("q_safe"):
+                e0 = self._arm_goto(G["q_safe"])                      # 들어온 경로로 빼기
+                self.get_logger().info(f"[guard] 빼기 오차 {math.degrees(e0):.1f}°")
+            hq = json.loads(next(l for l in self._isaac(_pc.HOME_Q_CODE, 10.0).splitlines() if l.startswith("@@"))[2:])
+            if all(v is not None for v in hq):
+                q = self._isaac_json("builtins._clg['v'].get_dof_positions().reshape(-1)[builtins._clg['ai']].astype(float).tolist()")
+                for j in (0, 5):                                       # 1축·6축은 ±360° → 지금 각도에서 가장 가까운 같은 자세 (불필요한 한 바퀴 방지)
+                    cands = [hq[j] + k * 2 * math.pi for k in (-1, 0, 1) if abs(hq[j] + k * 2 * math.pi) <= 2 * math.pi]
+                    hq[j] = min(cands, key=lambda a1, j=j: abs(a1 - q[j]))
+                self._arm_goto([q[0]] + list(hq[1:]), FOLD_VMAX)     # 1축 유지하고 접기 (바구니·벽 안 쓸게, 팀원 순서)
+                err = self._arm_goto(hq, FOLD_VMAX)
+                stowed = err < 0.05
+                self.get_logger().info(f"[guard] 접기 오차 {math.degrees(err):.1f}°")
+            self._isaac(_pc.RELEASE_CODE, 10.0)                       # 팀원 팔 제어·바퀴 브레이크 해제
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().error(f"[guard] 빼기·접기 실패: {e}")
+        G2 = self._guard_status(disarm=True)
+        self.get_logger().info(f"[guard] 접기 {'완료' if stowed else '미완'}, 지금 차체 끌림 {G2.get('drift')}, 팔 접촉 쌍 {G2.get('n_arm_pairs', 0)}개")
+        b0 = G.get("base0") or [0.0, 0.0, 0.0]
+        x, y = b0[0], b0[1]
+        p = G.get("point")
+        if p:                                                          # 닿은 곳 반대쪽으로 조금 (자리·방향은 처음 차체 기준으로 되돌림)
+            dx, dy = b0[0] - p[0], b0[1] - p[1]
+            n = math.hypot(dx, dy)
+            if n > 1e-3:
+                x, y = b0[0] + REPOS_AWAY_M * dx / n, b0[1] + REPOS_AWAY_M * dy / n
+        res = {"success": False, "need_reposition": stowed, "arm_not_stowed": not stowed,
+               "reposition_reason": G.get("reason"), "message": f"pick_guard: {why}",
+               "suggested_base_pose": {"frame": "world", "x": round(x, 3), "y": round(y, 3), "yaw_deg": round(math.degrees(b0[2]), 1)},
+               "guard": {k: G.get(k) for k in ("reason", "link", "other", "force_n", "point", "drift", "base0")}}
+        try:
+            self._isaac("import builtins\nbuiltins._m13_state = " + repr({"phase": "pc_guard_stop", "done": True, "result": res}) + "\n", 10.0)
+        except Exception:  # noqa: BLE001
+            pass
+        resp.success = False
+        resp.message = json.dumps(res, ensure_ascii=False, default=str)
+        return resp
+
+    # --- /echo_trash/press_button (Part 4) -------------------------------------
+    def _press_goal(self, goal):
+        return GoalResponse.ACCEPT if goal.button in BUTTONS else GoalResponse.REJECT
+
+    def _on_press(self, gh):
+        which = gh.request.button
+        res, fb = PressButton.Result(), PressButton.Feedback()
+        self.get_logger().info(f"[press] {which}")
+        try:
+            out = self._isaac(f"import builtins\nbuiltins._elev_robot.press({which!r})\n")
+            if "Traceback" in out:
+                gh.abort(); res.success, res.message = False, "시작 실패 (엘리베이터 제어기 elevator_robot 이 붙어 있는지): " + out[-300:]
+                return res
+            t0, last = time.time(), None
+            while time.time() - t0 < PRESS_TIMEOUT_S:
+                time.sleep(POLL_S)
+                try:
+                    pr = self._isaac_json("getattr(builtins, '_elev_press', {})")
+                except Exception as e:  # noqa: BLE001
+                    self.get_logger().warn(f"[press] 상태 확인 실패 ({e})"); continue
+                ph = pr.get("phase") or ""
+                if pr.get("msg") and pr.get("msg") != last:
+                    last = pr.get("msg"); fb.phase = f"{ph}: {last}"; gh.publish_feedback(fb)
+                if ph == "done":
+                    gh.succeed(); res.success, res.message = True, f"{which} 누르기 끝 ({time.time() - t0:.1f} s)"
+                    self.get_logger().info(f"[press] {res.message}")
+                    return res
+                if ph == "failed":
+                    gh.abort(); res.success, res.message = False, f"{which} 실패: {pr.get('msg')}"
+                    return res
+            gh.abort(); res.success, res.message = False, f"{which} 시간 초과 ({PRESS_TIMEOUT_S:.0f} s)"
+            return res
+        except OSError as e:
+            gh.abort(); res.success, res.message = False, f"Isaac 연결 실패 ({e})"
+            return res
+
+
+def main():
+    rclpy.init()
+    node = IsaacSimAdapter()
+    ex = MultiThreadedExecutor(num_threads=4)
+    ex.add_node(node)
+    try:
+        ex.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

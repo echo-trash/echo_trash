@@ -1,0 +1,6 @@
+# Part 2 → Part 4 : /echo_trash/pick_and_load  (ICD 3절 초안 그대로)
+geometry_msgs/PointStamped target  # 집어야 할 봉투 3D 좌표
+int32 current_load_count           # 현재 트레이에 담긴 개수 (다중 적재 슬롯 결정용)
+---
+bool success                       # 파지 및 트레이 이동 동작 완료 여부
+string message                     # 실패 사유 또는 상태 메시지 (시뮬: JSON — need_reposition / suggested_base_pose / reposition_reason / arm_not_stowed 포함)

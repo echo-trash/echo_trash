@@ -1,0 +1,7 @@
+# Part 2 → Part 3 : /echo_trash/detect_trash  (ICD 3절 초안 그대로)
+int32 room_number                  # 현재 탐색 중인 호수 번호 (ROI 필터링용, 2차 근접 재스캔 시 0 또는 동일 호수)
+string target_frame                # 반환받을 기준 좌표계 (1차 스캔: "map" / 2차 파지 스캔: "arm_base_link")
+---
+bool detected                      # 쓰레기봉투 감지 여부
+geometry_msgs/PointStamped target  # 감지된 봉투 매듭/중심 3D 좌표 (header.frame_id == target_frame)
+string message                     # 디버그 메시지

@@ -25,6 +25,15 @@ for k in ("_pick_sub", "_avoid_sub", "_fold_sub", "_drive_sub", "_m1013_sub"):
     s = getattr(builtins, k, None)
     if s is not None: s.unsubscribe(); setattr(builtins, k, None)
 for k in ("_depth_rp", "_depth_annot"): setattr(builtins, k, None)
+# changro 점군 파지(closed_loop_grasp)의 손목 카메라 연결 캐시 (12-01): 장면을 새로 열면 렌더 출력이 사라지는데 _clg 가 남아 있으면
+#   pc_pick 이 그걸 재사용 → 'Annotator rgb is not attached to any render products' 로 문 3 부터 파지 실패 → 새 장면마다 지움
+if getattr(builtins, "_clg", None) is not None:
+    try:
+        for _k in ("rgb_w", "dep_w"):
+            _a = builtins._clg.get(_k)
+            if _a is not None: _a.detach()
+    except Exception: pass
+    builtins._clg = None
 # 재배치 데모(pick_with_reposition.py)가 남긴 Play 구독 해제 (11-30): 안 지우면 씬을 새로 열어도 Play 때 파지 데모가 다시 돌면서
 # LITE_DEMO 로 라이다 그래프를 꺼 버림 → /arm_robot/scan 이 안 나와 Nav2 AMCL 초기 위치가 안 잡힘
 # _elev_robot_sub = elevator_robot.py (12-01): 예전 장면 stage 를 잡고 매 프레임 에러 → 새 장면 열기 전에 해제
@@ -73,6 +82,17 @@ if WITH_ARM:
 for path, usd, xy, yaw in ROBOTS:
     r = st.DefinePrim(path, "Xform"); r.GetReferences().AddReference(str(ROOT / "assets/robot" / usd))
     xf = UsdGeom.Xformable(r); xf.ClearXformOpOrder(); xf.AddTranslateOp().Set(Gf.Vec3d(xy[0], xy[1], 0.0)); xf.AddRotateZOp().Set(yaw)
+# 팔·그리퍼 강체 전부 접촉 보고 켬 (12-01, 사용자 승인): pick_guard 가 '팔이 벽·문을 누르면 즉시 정지' 를 하려면 필요.
+#   예전엔 손가락 2개만 켜져 있고 그리퍼 몸통(Housing)·팔 링크는 꺼져 있었음 → 몸통이 벽을 눌러도 아무도 몰랐음 (문 3 차체 28° 돌아감).
+#   모양·질량·관절은 그대로, '닿으면 힘을 알려라' 표시만. Play 전에 붙여야 반영됨 (세션 레이어라 USD 파일은 안 바뀜)
+if WITH_ARM:
+    from pxr import UsdPhysics
+    _n_cr = 0
+    for _p in Usd.PrimRange(st.GetPrimAtPath(builtins._arm_prim)):
+        if _p.HasAPI(UsdPhysics.RigidBodyAPI):
+            PhysxSchema.PhysxContactReportAPI.Apply(_p).CreateThresholdAttr(0.0)
+            _n_cr += 1
+    print(f"팔·그리퍼 접촉 보고 켬: 강체 {_n_cr}개")
 # B1 배출 = 덤프트럭 방식 (12-01 사용자 C안): 팔로는 바구니 봉투를 못 집음 (팔이 안 닿고 손가락 틈 없음)
 #   ① Tray 바구니 고정 관절(basket_joint)을 '뒤쪽 아래 모서리 경첩'으로 바꿈 → elevator_robot.TrayDump 가 앞을 들어 쏟음
 #      (관절 구조는 Play 전에만 바꿀 수 있어 여기서. 무게 센서는 받침판 아래 load_cell_joint 라 영향 없음)

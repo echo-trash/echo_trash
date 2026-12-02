@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로봇은 어떻게 쓰레기 봉투를 집어서 트레이에 넣을까? — 쉽게 풀어 쓴 설명</title>
+<style>
+  :root { --ink:#1d2330; --sub:#5b6475; --line:#dde2ea; --bg:#f7f8fa; --accent:#2a6fdb; --ok:#1f9d55; --warn:#c77700; --code:#f0f3f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16.5px/1.85 "Noto Sans KR","NanumGothic",system-ui,sans-serif; color:var(--ink); background:#fff; }
+  header { background:var(--bg); border-bottom:1px solid var(--line); padding:40px 0 30px; }
+  .wrap { max-width:900px; margin:0 auto; padding:0 24px; }
+  h1 { font-size:28px; margin:0 0 8px; letter-spacing:-.3px; line-height:1.4; }
+  .lead { color:var(--sub); margin:0; }
+  nav { margin-top:20px; display:flex; flex-wrap:wrap; gap:6px 16px; font-size:14.5px; }
+  nav a { color:var(--accent); text-decoration:none; }
+  h2 { font-size:22px; margin:54px 0 12px; padding-top:12px; border-top:1px solid var(--line); }
+  h2 small { display:block; font-size:14px; color:var(--sub); font-weight:400; margin-top:2px; }
+  h3 { font-size:17.5px; margin:28px 0 6px; }
+  p { margin:10px 0; }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; font:14px/1.5 ui-monospace,"D2Coding",monospace; }
+  pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; font:14px/1.6 ui-monospace,"D2Coding",monospace; }
+  table { border-collapse:collapse; width:100%; margin:12px 0; font-size:15px; }
+  th, td { border:1px solid var(--line); padding:8px 11px; text-align:left; vertical-align:top; }
+  th { background:var(--bg); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin:16px 0 6px; }
+  .kpi { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--sub); font-size:13.5px; }
+  .ana { border-left:4px solid var(--ok); background:#effaf3; padding:10px 16px; border-radius:0 8px 8px 0; margin:14px 0; }
+  .ana::before { content:"쉽게 말하면 "; font-weight:700; color:var(--ok); }
+  .why { border-left:4px solid var(--accent); background:#f1f6ff; padding:10px 16px; border-radius:0 8px 8px 0; margin:14px 0; }
+  .why::before { content:"왜 이렇게 하나요? "; font-weight:700; color:var(--accent); }
+  .note { border-left:4px solid var(--warn); background:#fff8ec; padding:10px 16px; border-radius:0 8px 8px 0; margin:14px 0; }
+  .steps { counter-reset:s; list-style:none; padding:0; }
+  .steps > li { counter-increment:s; position:relative; padding:4px 0 10px 44px; }
+  .steps > li::before { content:counter(s); position:absolute; left:0; top:4px; width:30px; height:30px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; text-align:center; line-height:30px; font-size:14px; }
+  figure { margin:18px 0; }
+  figcaption { color:var(--sub); font-size:13.5px; margin-top:6px; }
+  svg text { font-family:"Noto Sans KR","NanumGothic",sans-serif; }
+  details { border:1px solid var(--line); border-radius:8px; padding:8px 14px; margin:12px 0; background:#fcfcfd; }
+  summary { cursor:pointer; font-weight:600; color:var(--sub); }
+  dl.gloss { display:grid; grid-template-columns:150px 1fr; gap:6px 16px; }
+  dl.gloss dt { font-weight:700; }
+  dl.gloss dd { margin:0; }
+  footer { color:var(--sub); font-size:13px; border-top:1px solid var(--line); margin-top:56px; padding:18px 0 40px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6475"/></marker>
+  <marker id="arB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2a6fdb"/></marker>
+  <marker id="arG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f9d55"/></marker>
+  <marker id="arO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c77700"/></marker>
+</defs></svg>
+
+<header><div class="wrap">
+  <h1>로봇은 어떻게 쓰레기 봉투를 집어서<br>트레이에 넣을까?</h1>
+  <p class="lead">로봇 팔 손목에 달린 "거리를 재는 카메라"만으로 봉투 모양을 파악하고, 잡기 좋은 곳을 골라 집은 뒤, 뒤에 있는 운반 로봇의 바구니에 넣기까지 — 전공 지식 없이도 따라올 수 있게 풀어 쓴 설명입니다. (echo_trash · 2026-12-01 · Isaac Sim 시뮬레이션)</p>
+  <nav>
+    <a href="#summary">한눈에 보기</a><a href="#cast">등장 장비</a><a href="#words">먼저 알아 둘 말</a>
+    <a href="#s1">1. 준비</a><a href="#s2">2. 보기</a><a href="#s3">3. 고르기</a><a href="#s4">4. 길 찾기</a>
+    <a href="#s5">5. 집기</a><a href="#s6">6. 옮겨 넣기</a><a href="#safety">안전장치</a><a href="#result">실제 결과</a>
+    <a href="#limits">아직 못 하는 것</a><a href="#tech">기술 부록</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+
+<h2 id="summary">한눈에 보기</h2>
+<p>사람이 바닥의 쓰레기 봉투를 치울 때를 떠올려 보세요. ① 봉투를 <b>여기저기서 보고</b>, ② <b>잡기 좋은 부분</b>을 고르고, ③ 벽에 손이 안 부딪히게 <b>손을 뻗는 방법</b>을 정하고, ④ <b>꽉 쥐어 들어 올린 뒤</b>, ⑤ <b>몸을 돌려</b> 뒤에 있는 쓰레기통에 <b>툭 떨어뜨립니다</b>. 이 로봇도 정확히 같은 순서로 움직입니다.</p>
+<figure>
+<svg viewBox="0 0 860 150" width="100%" role="img" aria-label="다섯 단계 요약">
+  <g font-size="14" fill="#1d2330" text-anchor="middle">
+    <g><rect x="5" y="20" width="150" height="90" rx="12" fill="#eef3fb" stroke="#2a6fdb"/><text x="80" y="55" font-weight="700">① 보기</text><text x="80" y="80" font-size="12.5">손목 카메라로</text><text x="80" y="97" font-size="12.5">세 방향에서 촬영</text></g>
+    <g><rect x="180" y="20" width="150" height="90" rx="12" fill="#eef3fb" stroke="#2a6fdb"/><text x="255" y="55" font-weight="700">② 고르기</text><text x="255" y="80" font-size="12.5">잡기 좋은 높이와</text><text x="255" y="97" font-size="12.5">방향에 점수 매기기</text></g>
+    <g><rect x="355" y="20" width="150" height="90" rx="12" fill="#eef3fb" stroke="#2a6fdb"/><text x="430" y="55" font-weight="700">③ 길 찾기</text><text x="430" y="80" font-size="12.5">팔이 닿고 벽에</text><text x="430" y="97" font-size="12.5">안 부딪히는 경로</text></g>
+    <g><rect x="530" y="20" width="150" height="90" rx="12" fill="#eefaf3" stroke="#1f9d55"/><text x="605" y="55" font-weight="700">④ 집기</text><text x="605" y="80" font-size="12.5">내려가서 쥐고</text><text x="605" y="97" font-size="12.5">들어 올리기</text></g>
+    <g><rect x="705" y="20" width="150" height="90" rx="12" fill="#eefaf3" stroke="#1f9d55"/><text x="780" y="55" font-weight="700">⑤ 넣기</text><text x="780" y="80" font-size="12.5">높이 들고 몸 돌려</text><text x="780" y="97" font-size="12.5">바구니 위에서 놓기</text></g>
+    <line x1="155" y1="65" x2="178" y2="65" stroke="#5b6475" marker-end="url(#ar)"/>
+    <line x1="330" y1="65" x2="353" y2="65" stroke="#5b6475" marker-end="url(#ar)"/>
+    <line x1="505" y1="65" x2="528" y2="65" stroke="#5b6475" marker-end="url(#ar)"/>
+    <line x1="680" y1="65" x2="703" y2="65" stroke="#5b6475" marker-end="url(#ar)"/>
+    <text x="430" y="140" font-size="12.5" fill="#5b6475">①~③은 컴퓨터 속 계산, ④~⑤는 실제 움직임. 실패하면 다른 후보로 최대 3번까지 다시 시도합니다.</text>
+  </g>
+</svg>
+</figure>
+
+<h2 id="cast">등장 장비<small>시뮬레이션 속 무대와 배우들</small></h2>
+<figure>
+<svg viewBox="0 0 860 250" width="100%" role="img" aria-label="장면 배치 옆모습">
+  <g font-size="13" fill="#1d2330">
+    <line x1="10" y1="220" x2="850" y2="220" stroke="#9aa3b2"/><text x="20" y="240" fill="#5b6475" font-size="12">바닥</text>
+    <rect x="40" y="120" width="190" height="80" fill="#d7efe0" stroke="#1f9d55"/>
+    <rect x="40" y="200" width="190" height="20" fill="#cfd5de" stroke="#9aa3b2"/>
+    <text x="135" y="165" text-anchor="middle">트레이 로봇의 바구니</text>
+    <text x="135" y="112" text-anchor="middle" font-size="12" fill="#1f9d55">윗면 높이 0.83 m</text>
+    <rect x="330" y="150" width="150" height="50" fill="#e9ecf1" stroke="#9aa3b2"/>
+    <rect x="330" y="200" width="150" height="20" fill="#cfd5de" stroke="#9aa3b2"/>
+    <text x="405" y="180" text-anchor="middle">팔 로봇 몸체</text>
+    <path d="M405,150 L405,110 L520,70 L610,120" stroke="#8a93a3" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="405" cy="110" r="9" fill="#5b6475"/><circle cx="520" cy="70" r="9" fill="#5b6475"/>
+    <rect x="600" y="118" width="22" height="34" fill="#5b6475"/>
+    <rect x="598" y="150" width="6" height="22" fill="#4cc3f0"/><rect x="618" y="150" width="6" height="22" fill="#4cc3f0"/>
+    <circle cx="634" cy="128" r="6" fill="#c77700"/>
+    <text x="660" y="112" font-size="12" fill="#c77700">손목 카메라</text>
+    <text x="520" y="55" text-anchor="middle" font-size="12">로봇 팔 (관절 6개)</text>
+    <ellipse cx="700" cy="195" rx="40" ry="25" fill="#3b3f46"/>
+    <text x="700" y="240" text-anchor="middle">쓰레기 봉투</text>
+    <rect x="760" y="60" width="16" height="160" fill="#d9d4c8" stroke="#a59f90"/>
+    <text x="768" y="50" text-anchor="middle" font-size="12">복도 벽</text>
+    <path d="M405,140 A30,10 0 1,0 406,140" fill="none" stroke="#2a6fdb" stroke-width="2" marker-end="url(#arB)"/>
+    <text x="345" y="140" font-size="12" fill="#2a6fdb" text-anchor="end">1번 관절(몸통 회전)</text>
+  </g>
+</svg>
+<figcaption>옆에서 본 개념도(실제 크기 비율과 다름). 봉투는 팔 로봇 앞쪽 약 0.75 m, 벽은 봉투 바로 뒤 5 cm, 트레이 로봇은 팔 로봇 뒤쪽에 있습니다.</figcaption>
+</figure>
+<table>
+  <tr><th>장비</th><th>하는 일</th></tr>
+  <tr><td><b>팔 로봇</b> (Arm AMR)</td><td>바퀴 달린 몸체 위에 사람 팔처럼 생긴 로봇 팔(두산 M0609)이 올라가 있습니다. 관절이 6개라 어깨·팔꿈치·손목처럼 굽히고 돌릴 수 있습니다.</td></tr>
+  <tr><td><b>그리퍼</b> (손)</td><td>손가락 두 개가 양옆에서 오므라드는 집게입니다. 손가락 안쪽에 <b style="color:#1593c4">하늘색 패드</b>가 있어서 이 부분으로 물건을 쥡니다. 최대 35 cm까지 벌어집니다.</td></tr>
+  <tr><td><b>손목 카메라</b></td><td>그리퍼 바로 위에 달린 카메라입니다. 보통 사진뿐 아니라 <b>화면의 점마다 "카메라에서 몇 m 떨어져 있는지"</b>도 알려 줍니다(뎁스 카메라).</td></tr>
+  <tr><td><b>쓰레기 봉투</b></td><td>묶인 비닐 봉투. 실제처럼 쥐면 살짝 눌리도록 "물렁한" 성질을 넣었습니다.</td></tr>
+  <tr><td><b>복도 벽</b></td><td>봉투 바로 뒤에 있는 벽. 로봇 팔이 여기에 부딪히면 안 됩니다.</td></tr>
+  <tr><td><b>트레이 로봇</b> (Tray AMR)</td><td>쓰레기를 담아 옮기는 바구니 달린 운반 로봇. 팔 로봇 <b>뒤쪽</b>에 서 있습니다.</td></tr>
+</table>
+
+<h2 id="words">먼저 알아 둘 말<small>이 문서에 계속 나오는 단어들</small></h2>
+<dl class="gloss">
+  <dt>점군 (포인트 클라우드)</dt><dd>물체 표면 위의 점 수천 개를 3차원 좌표 (앞뒤, 좌우, 높이)로 모아 둔 것. 점으로 그린 입체 스케치라고 생각하면 됩니다.</dd>
+  <dt>뎁스 카메라</dt><dd>사진의 각 화소(픽셀)마다 "얼마나 멀리 있는지"를 재는 카메라. 이 거리 덕분에 사진을 점군으로 바꿀 수 있습니다.</dd>
+  <dt>TCP</dt><dd>그리퍼의 "잡는 중심점". 두 손가락 패드 사이 가운데 지점입니다. 로봇에게 "여기를 잡아"라고 할 때 이 점을 그 위치에 갖다 대는 것입니다.</dd>
+  <dt>관절 각도</dt><dd>로봇 팔 6개 관절이 각각 몇 도 꺾여 있는지. 로봇에게 실제로 내리는 명령은 결국 "각 관절을 몇 도로 맞춰라"입니다.</dd>
+  <dt>IK (역기구학)</dt><dd>"손을 저 위치·저 방향에 두려면 관절을 각각 몇 도로 해야 하지?"를 거꾸로 계산하는 것. 사람이 컵을 집을 때 어깨·팔꿈치·손목을 얼마나 굽힐지 무의식적으로 정하는 것과 같습니다.</dd>
+  <dt>마스크</dt><dd>사진에서 "여기가 봉투다"라고 색칠한 부분. 봉투 픽셀만 골라내는 데 씁니다.</dd>
+  <dt>시뮬레이션</dt><dd>실제 로봇 대신 컴퓨터 속 가상 세계(NVIDIA Isaac Sim)에서 물리 법칙대로 움직여 보는 것. 실패해도 "정지 → 재생"으로 처음 상태로 되돌릴 수 있습니다.</dd>
+</dl>
+
+<h2 id="s1">1단계 · 준비<small>무대를 정리하고 로봇과 연결하기</small></h2>
+<ul class="steps">
+  <li><b>원격 연결</b> — 시뮬레이션은 다른 컴퓨터(10.10.0.1)에서 돌고, 이 프로그램은 내 PC에서 돕니다. 내 PC가 네트워크로 "이 명령을 실행해 줘"라고 보내고 결과를 돌려받습니다. 무거운 계산(점군 분석, 관절 각도 계산)은 내 PC에서 하고, 시뮬레이션 컴퓨터에는 "관절을 몇 도로 맞춰라", "그리퍼를 닫아라" 같은 짧은 명령만 보냅니다.</li>
+  <li><b>벽과 바구니 확인</b> — 봉투 뒤에 벽이 없으면 세우고, 이미 있으면 그대로 둡니다. 트레이 로봇은 사람이 놓아 둔 자리 그대로 찾아서 바구니 위치를 읽어 둡니다.</li>
+  <li><b>봉투를 물렁하게</b> — 봉투에 "누르면 들어가는" 성질을 줍니다. 손가락이 200 N(약 20 kg을 들 때의 힘)으로 쥐면 최대 4 cm 정도 눌립니다.</li>
+  <li><b>바퀴 잠그기</b> — 팔을 빠르게 휘두르면 그 반동으로 몸체가 밀립니다(실제로 처음엔 12~27 cm 밀렸습니다). 그래서 바퀴를 꽉 잠가 0.1 mm 이하로 묶어 둡니다.</li>
+</ul>
+<div class="why">몸체가 밀리면 카메라로 잰 봉투 위치와 실제 위치가 어긋나서 엉뚱한 곳을 집게 됩니다. 사람도 물건을 집을 때 발을 단단히 딛는 것과 같습니다.</div>
+
+<h2 id="s2">2단계 · 보기<small>손목 카메라로 봉투 모양을 점으로 옮겨 담기</small></h2>
+<h3>2-1. 사진 한 장이 점 수천 개가 되는 원리</h3>
+<figure>
+<svg viewBox="0 0 860 210" width="100%" role="img" aria-label="뎁스 카메라 원리">
+  <g font-size="13" fill="#1d2330">
+    <rect x="20" y="40" width="150" height="120" fill="#f4f5f8" stroke="#9aa3b2"/>
+    <ellipse cx="95" cy="110" rx="45" ry="32" fill="#3b3f46"/>
+    <rect x="70" y="95" width="8" height="8" fill="#ffcc00"/>
+    <text x="95" y="30" text-anchor="middle">카메라 화면 (사진)</text>
+    <text x="95" y="185" text-anchor="middle" font-size="12" fill="#5b6475">노란 칸 = 픽셀 하나</text>
+    <line x1="175" y1="100" x2="285" y2="100" stroke="#5b6475" marker-end="url(#ar)"/>
+    <text x="230" y="90" text-anchor="middle" font-size="12">+ 거리 0.62 m</text>
+    <circle cx="330" cy="100" r="16" fill="#c77700"/><text x="330" y="140" text-anchor="middle" font-size="12">카메라</text>
+    <line x1="345" y1="96" x2="560" y2="70" stroke="#c77700" stroke-dasharray="5 4"/>
+    <circle cx="560" cy="70" r="6" fill="#ffcc00" stroke="#1d2330"/>
+    <text x="450" y="65" text-anchor="middle" font-size="12" fill="#c77700">픽셀 방향으로 0.62 m</text>
+    <text x="575" y="66" font-size="12">= 3D 점 하나</text>
+    <g fill="#ffcc00" stroke="#1d2330" stroke-width=".5">
+      <circle cx="700" cy="90" r="3"/><circle cx="712" cy="84" r="3"/><circle cx="724" cy="82" r="3"/><circle cx="736" cy="84" r="3"/><circle cx="748" cy="90" r="3"/>
+      <circle cx="696" cy="104" r="3"/><circle cx="708" cy="100" r="3"/><circle cx="722" cy="98" r="3"/><circle cx="738" cy="99" r="3"/><circle cx="752" cy="104" r="3"/>
+      <circle cx="698" cy="118" r="3"/><circle cx="712" cy="116" r="3"/><circle cx="726" cy="115" r="3"/><circle cx="740" cy="116" r="3"/><circle cx="752" cy="119" r="3"/>
+      <circle cx="704" cy="131" r="3"/><circle cx="718" cy="131" r="3"/><circle cx="732" cy="131" r="3"/><circle cx="746" cy="131" r="3"/>
+    </g>
+    <text x="725" y="170" text-anchor="middle">모든 봉투 픽셀에 반복</text>
+    <text x="725" y="188" text-anchor="middle">→ 점군 (봉투의 점 스케치)</text>
+  </g>
+</svg>
+</figure>
+<p>카메라 화면의 픽셀 하나는 "카메라에서 어느 방향"인지를 뜻합니다. 뎁스 카메라는 그 방향으로 "몇 m"인지도 알려 줍니다. <b>방향 + 거리 = 공간 속 한 점</b>이 됩니다. 이걸 봉투에 해당하는 픽셀 전부에 대해 하면, 봉투 표면이 점 수천 개로 그려집니다.</p>
+<p>어떤 픽셀이 봉투인지는 시뮬레이터가 알려 주는 "봉투 표시(마스크)"로 고릅니다. 여기서 벽과 바닥 픽셀은 빼서, 봉투 점만 남깁니다.</p>
+<div class="note">처음에는 카메라 계산식의 세로 비율을 잘못 넣어서 점군이 살짝 찌그러져 있었습니다(벽이 2.4 cm 앞으로, 바닥이 1.5 cm 위로). 카메라 픽셀이 정사각형이라는 점을 반영해 고쳤습니다.</div>
+
+<h3>2-2. 왜 세 방향에서 찍나</h3>
+<p>카메라는 <b>보이는 면만</b> 찍습니다. 정면에서만 보면 봉투 앞면만 있고 옆면·뒷면은 비어 있어서, 봉투가 얼마나 두꺼운지 알 수 없습니다. 그래서 팔을 움직여 세 번 찍습니다.</p>
+<figure>
+<svg viewBox="0 0 860 230" width="100%" role="img" aria-label="세 시점 위에서 본 그림">
+  <g font-size="13" fill="#1d2330">
+    <text x="430" y="20" text-anchor="middle" fill="#5b6475" font-size="12">위에서 내려다본 그림</text>
+    <rect x="640" y="30" width="14" height="190" fill="#d9d4c8" stroke="#a59f90"/><text x="672" y="125" font-size="12">벽</text>
+    <ellipse cx="560" cy="125" rx="48" ry="40" fill="#3b3f46"/><text x="560" y="130" text-anchor="middle" fill="#fff" font-size="12">봉투</text>
+    <rect x="80" y="95" width="90" height="60" fill="#e9ecf1" stroke="#9aa3b2"/><text x="125" y="130" text-anchor="middle" font-size="12">팔 로봇</text>
+    <circle cx="380" cy="125" r="13" fill="#e0b400"/><text x="380" y="160" text-anchor="middle" font-size="12">① 대기 (정면)</text>
+    <line x1="393" y1="125" x2="505" y2="125" stroke="#e0b400" stroke-width="2" marker-end="url(#ar)"/>
+    <circle cx="470" cy="45" r="13" fill="#22a33a"/><text x="470" y="30" text-anchor="middle" font-size="12">② 왼쪽 비스듬히</text>
+    <line x1="480" y1="55" x2="530" y2="92" stroke="#22a33a" stroke-width="2" marker-end="url(#ar)"/>
+    <circle cx="470" cy="205" r="13" fill="#3f7fe8"/><text x="470" y="228" text-anchor="middle" font-size="12">③ 오른쪽 비스듬히</text>
+    <line x1="480" y1="195" x2="530" y2="158" stroke="#3f7fe8" stroke-width="2" marker-end="url(#ar)"/>
+  </g>
+</svg>
+<figcaption>대기 자세(정면)에서 한 번, 그리고 왼쪽·오른쪽 위에서 비스듬히 내려다보며 한 번씩. 옆면까지 점이 채워집니다.</figcaption>
+</figure>
+<p>왼쪽·오른쪽 촬영 위치는 여러 후보(돌아가는 각도 70°/55°/40°, 내려다보는 각도 50°/62°/74°, 거리 0.6/0.7 m)를 차례로 시험해서, <b>팔이 닿을 수 있고</b>, <b>가는 길에 봉투(8 cm 여유)·바닥·벽(5 cm 여유)에 안 부딪히는</b> 첫 번째 위치를 씁니다.</p>
+<p>찍은 점들은 시뮬레이션 화면에 색깔 점으로 보여 줍니다: <span style="color:#c9a400">■ 노랑</span> = 정면, <span style="color:#22a33a">■ 초록</span> = 왼쪽, <span style="color:#3f7fe8">■ 파랑</span> = 오른쪽. 시뮬레이션을 정지하면 자동으로 지워집니다.</p>
+
+<h2 id="s3">3단계 · 고르기<small>"어디를, 어느 방향으로 잡을까"에 점수 매기기</small></h2>
+<h3>3-1. 봉투를 얇게 썰어 보기</h3>
+<figure>
+<svg viewBox="0 0 860 260" width="100%" role="img" aria-label="단면 분석">
+  <g font-size="13" fill="#1d2330">
+    <path d="M70,230 C40,200 40,120 80,90 C95,78 110,70 120,40 L135,40 C145,70 160,78 175,90 C215,120 215,200 185,230 Z" fill="#3b3f46"/>
+    <g stroke="#ffcc00" stroke-width="1.2">
+      <line x1="45" y1="210" x2="210" y2="210"/><line x1="42" y1="190" x2="213" y2="190"/><line x1="42" y1="170" x2="213" y2="170"/>
+      <line x1="44" y1="150" x2="211" y2="150"/><line x1="50" y1="130" x2="205" y2="130"/><line x1="62" y1="110" x2="193" y2="110"/>
+    </g>
+    <rect x="30" y="38" width="200" height="44" fill="none" stroke="#c77700" stroke-dasharray="4 3"/>
+    <text x="240" y="62" font-size="12" fill="#c77700">맨 위 20% = 매듭 → 제외</text>
+    <text x="240" y="160" font-size="12">높이 2 cm마다 한 장씩 썬 "단면"</text>
+    <line x1="400" y1="25" x2="400" y2="245" stroke="#e5e8ee"/>
+    <text x="620" y="28" text-anchor="middle" fill="#5b6475" font-size="12">단면 하나를 위에서 본 것 (점들)</text>
+    <ellipse cx="620" cy="140" rx="110" ry="70" fill="none" stroke="#9aa3b2" stroke-dasharray="3 3"/>
+    <g fill="#ffcc00" stroke="#1d2330" stroke-width=".5">
+      <circle cx="515" cy="135" r="3.5"/><circle cx="522" cy="110" r="3.5"/><circle cx="540" cy="90" r="3.5"/><circle cx="565" cy="78" r="3.5"/><circle cx="595" cy="72" r="3.5"/>
+      <circle cx="628" cy="71" r="3.5"/><circle cx="660" cy="76" r="3.5"/><circle cx="690" cy="88" r="3.5"/><circle cx="712" cy="108" r="3.5"/><circle cx="726" cy="132" r="3.5"/>
+      <circle cx="520" cy="160" r="3.5"/><circle cx="535" cy="182" r="3.5"/><circle cx="560" cy="198" r="3.5"/><circle cx="700" cy="186" r="3.5"/><circle cx="720" cy="160" r="3.5"/>
+    </g>
+    <line x1="505" y1="140" x2="735" y2="140" stroke="#2a6fdb" stroke-width="2"/>
+    <text x="620" y="133" text-anchor="middle" fill="#2a6fdb" font-size="12">이 방향으로 잡으면 폭 = 22 cm</text>
+    <line x1="620" y1="62" x2="620" y2="218" stroke="#1f9d55" stroke-width="2"/>
+    <text x="630" y="232" fill="#1f9d55" font-size="12">이 방향이면 폭 = 15 cm</text>
+    <text x="620" y="255" text-anchor="middle" font-size="12" fill="#5b6475">잡는 방향을 15°씩 돌려 가며(12가지) 폭을 잽니다</text>
+  </g>
+</svg>
+</figure>
+<p>봉투를 식빵처럼 <b>높이 2 cm마다 얇게 썬다</b>고 상상해 보세요(실제로 자르는 게 아니라 점군을 높이로 나누는 것). 맨 위 20%는 묶은 매듭이라 잡기 어려우니 뺍니다.</p>
+<p>썬 조각(단면) 하나를 위에서 보면 봉투 둘레의 점들이 보입니다. 여기서 <b>집게를 어느 방향으로 오므릴지</b> 0°, 15°, 30°, … 165°까지 12가지를 다 시험해 보고, 그 방향으로 봉투가 몇 cm 두께인지(= 손가락 사이에 들어갈 폭) 잽니다. 단면 수 × 12방향만큼 "잡는 방법 후보"가 생깁니다.</p>
+
+<h3>3-2. 점수 매기기</h3>
+<p>폭이 <b>12~30 cm</b>인 후보만 남깁니다. 너무 얇으면 손가락이 헛잡고, 35 cm 그리퍼에 30 cm 넘으면 벌린 손가락이 봉투에 걸리기 때문입니다. 남은 후보는 이렇게 점수를 줍니다.</p>
+<table>
+  <tr><th>항목</th><th>점수를 많이 받는 경우</th><th>이유</th></tr>
+  <tr><td>꽉 쥘 여유</td><td>폭이 좁을수록</td><td>손가락을 더 많이 오므려 꽉 쥘 수 있음</td></tr>
+  <tr><td>높이</td><td>몸통의 30~60% 높이</td><td>너무 낮으면 바닥에 손가락이 걸리고, 너무 높으면 봉투가 기울어 빠짐</td></tr>
+  <tr><td>양쪽 면이 보였나</td><td>손가락이 닿을 양쪽 표면이 둘 다 점으로 찍혔을 때</td><td>한쪽만 보였으면 반대쪽은 짐작일 뿐이라 믿기 어려움</td></tr>
+  <tr><td>중심에 가까움</td><td>봉투 전체의 가운데에 가까울수록</td><td>가장자리를 잡으면 들 때 봉투가 기울고 빠지기 쉬움</td></tr>
+</table>
+<div class="ana">사람이 봉투를 볼 때 "여기 허리가 잘록하니까 여기를 옆에서 잡자"라고 판단하는 걸, 수천 개 점을 재서 숫자로 하는 것입니다.</div>
+
+<h3>3-3. 하늘색 패드로 잡히는지 확인</h3>
+<figure>
+<svg viewBox="0 0 860 220" width="100%" role="img" aria-label="그리퍼 패드 맞춤">
+  <g font-size="13" fill="#1d2330">
+    <rect x="330" y="20" width="200" height="50" rx="6" fill="#8a93a3"/><text x="430" y="50" text-anchor="middle" fill="#fff">그리퍼 몸통 (하우징)</text>
+    <rect x="345" y="70" width="18" height="110" fill="#8a93a3"/><rect x="497" y="70" width="18" height="110" fill="#8a93a3"/>
+    <rect x="363" y="110" width="8" height="70" fill="#4cc3f0"/><rect x="489" y="110" width="8" height="70" fill="#4cc3f0"/>
+    <ellipse cx="430" cy="160" rx="62" ry="45" fill="#3b3f46"/>
+    <line x1="560" y1="70" x2="560" y2="108" stroke="#c77700" stroke-width="2"/>
+    <line x1="552" y1="70" x2="568" y2="70" stroke="#c77700" stroke-width="2"/><line x1="552" y1="108" x2="568" y2="108" stroke="#c77700" stroke-width="2"/>
+    <text x="578" y="94" fill="#c77700" font-size="12">몸통 바닥 ↔ 봉투 윗면 3 cm 띄우기</text>
+    <text x="250" y="150" text-anchor="end" fill="#1593c4" font-size="12">하늘색 패드 사이에</text>
+    <text x="250" y="167" text-anchor="end" fill="#1593c4" font-size="12">봉투 점이 충분히 있어야 통과</text>
+    <line x1="255" y1="155" x2="360" y2="145" stroke="#1593c4" marker-end="url(#ar)"/>
+  </g>
+</svg>
+</figure>
+<p>너무 깊이 내려가면 그리퍼 몸통 바닥이 봉투를 위에서 누르게 됩니다. 그래서 <b>몸통 바닥과 봉투 윗면 사이에 3 cm</b> 틈이 생기도록 그리퍼를 살짝 위로 물립니다. 그렇게 물린 뒤에도 <b>두 하늘색 패드 사이에 봉투 표면 점이 충분히(40개 이상)</b> 있어야 후보로 인정합니다. 이번 성공 때는 1,600개가 있었습니다.</p>
+
+<h2 id="s4">4단계 · 길 찾기<small>팔이 실제로 닿는지, 벽에 부딪히지 않는지</small></h2>
+<h3>4-1. 손 위치 → 관절 각도 (IK)</h3>
+<p>"이 높이, 이 방향으로 잡자"가 정해지면, 그리퍼를 그 자리에 두려면 6개 관절을 각각 몇 도로 해야 하는지 계산해야 합니다. 이것이 <b>IK(역기구학)</b>입니다.</p>
+<div class="ana">눈을 감고 코끝을 손가락으로 찾아가는 것과 비슷합니다. 지금 손이 어디 있는지 알고, 목표와 얼마나 차이 나는지 보고, "어깨를 조금 이쪽, 팔꿈치를 조금 저쪽" 하고 고치기를 반복해서 다가갑니다.</div>
+<p>컴퓨터는 이걸 최대 수십~200번 반복합니다. 한 번 고칠 때마다 "각 관절을 조금 돌리면 손이 어느 쪽으로 얼마나 움직이는지"를 계산해서 오차를 줄이는 쪽으로 관절을 고칩니다. 목표와의 차이가 <b>2 mm 이하</b>, 방향 차이가 <b>약 1°</b> 이하가 되면 "풀렸다"고 봅니다. 아무리 반복해도 안 줄어들면 "팔이 거기 안 닿는다"는 뜻입니다.</p>
+<p>로봇 팔의 실제 치수와 관절 구조는 시뮬레이션 속 로봇 설계 파일에서 그대로 읽어 오기 때문에, 계산 속 팔과 실제(시뮬레이션) 팔이 같습니다.</p>
+
+<h3>4-2. 한 번이 아니라 경로 전체를 계산</h3>
+<figure>
+<svg viewBox="0 0 860 240" width="100%" role="img" aria-label="파지 경로">
+  <g font-size="13" fill="#1d2330">
+    <line x1="20" y1="215" x2="840" y2="215" stroke="#9aa3b2"/>
+    <ellipse cx="560" cy="185" rx="70" ry="30" fill="#3b3f46"/>
+    <circle cx="200" cy="50" r="9" fill="#5b6475"/><text x="200" y="35" text-anchor="middle" font-size="12">현재(대기) 자세</text>
+    <circle cx="520" cy="45" r="9" fill="#2a6fdb"/><text x="520" y="30" text-anchor="middle" font-size="12">① 위 자세 (22 cm 위)</text>
+    <circle cx="520" cy="105" r="9" fill="#2a6fdb"/><text x="420" y="110" text-anchor="end" font-size="12">② 접근 대기 (15 cm 앞)</text>
+    <circle cx="545" cy="158" r="9" fill="#1f9d55"/><text x="470" y="160" text-anchor="end" font-size="12">③ 잡는 위치</text>
+    <path d="M209,50 L510,45" stroke="#5b6475" marker-end="url(#ar)" fill="none"/>
+    <path d="M520,54 L520,95" stroke="#2a6fdb" marker-end="url(#arB)" fill="none"/>
+    <path d="M523,114 L541,148" stroke="#1f9d55" stroke-width="2" stroke-dasharray="3 3" marker-end="url(#arG)" fill="none"/>
+    <text x="600" y="135" font-size="12" fill="#1f9d55">6칸으로 나눠 천천히 내려감</text>
+    <path d="M560,150 L560,70" stroke="#c77700" stroke-width="2" marker-end="url(#arO)" fill="none"/>
+    <text x="570" y="90" font-size="12" fill="#c77700">④ 4 cm씩 6번 들어 올림</text>
+  </g>
+</svg>
+</figure>
+<p>잡는 순간 한 자세만 보면 안 됩니다. 실제로는 <b>위 자세 → 접근 대기 → 천천히 내려가기(6칸) → 들어 올리기(6칸)</b>의 모든 중간 자세를 하나씩 IK로 풉니다. 각 칸은 바로 앞 칸의 답에서 출발해서 계산하므로, 중간에 팔꿈치가 갑자기 뒤집히는 이상한 동작이 나오지 않습니다. 하나라도 안 풀리면 그 후보는 버립니다.</p>
+
+<h3>4-3. 벽과의 거리 검사</h3>
+<p>각 자세에서 팔 마디, 그리퍼 몸통, <b>활짝 벌린 손가락 끝</b>의 위치를 계산하고, 벽까지 가장 가까운 거리를 잽니다. 자세와 자세 사이도 4칸씩 나눠서 확인합니다.</p>
+<table>
+  <tr><th>벽까지 최소 거리</th><th>판정</th></tr>
+  <tr><td>3 cm 미만</td><td>탈락 (부딪힐 위험)</td></tr>
+  <tr><td>3 ~ 10 cm</td><td>통과하지만 가까울수록 감점 (조심스럽게)</td></tr>
+  <tr><td>10 cm 이상</td><td>감점 없음</td></tr>
+</table>
+<div class="why">벽이 봉투 바로 뒤에 있을 때 집게를 앞뒤 방향으로 오므리면 뒤쪽 손가락이 봉투와 벽 사이로 들어가야 합니다. 좌우 방향으로 오므리면 손가락이 봉투 양옆에 있어서 벽과 멉니다. 이 검사 덕분에 로봇이 스스로 "벽이 있으면 옆에서 잡는다"를 고르게 됩니다. 이번에도 거의 좌우(105°)로 잡았고 벽과 16.9 cm 떨어져 있었습니다.</div>
+
+<h3>4-4. 후보가 없을 때: 조건을 조금씩 풀기</h3>
+<p>봉투 위치가 바뀌면 팔이 잘 안 닿아서 기본 조건으로는 후보가 하나도 없을 수 있습니다. 그러면 바로 포기하지 않고, 조금 덜 이상적인 방법도 허용해서 다시 찾습니다.</p>
+<ul>
+  <li>그리퍼를 수직에서 더 많이 기울여 접근 (±10° → ±30°까지)</li>
+  <li>접근 대기 거리를 15 cm → 10 cm → 6 cm로 줄이기</li>
+  <li>"22 cm 위 자세"에 팔이 안 닿으면 그 단계는 건너뛰기</li>
+  <li>패드 사이 점 기준 40개 → 15개</li>
+</ul>
+<p>이렇게 찾은 것 중 점수가 높은 <b>서로 다른 후보 3개</b>(높이가 4 cm 이상 다르거나 방향이 30° 이상 다른 것)를 골라 둡니다. 그래도 없으면 "위 자세에 안 닿음 34개, 내려가는 길 막힘 12개…"처럼 왜 안 되는지 알려 줍니다.</p>
+
+<h2 id="s5">5단계 · 집기<small>실제로 움직여서 쥐고 들어 올리기</small></h2>
+<ul class="steps">
+  <li><b>그리퍼 활짝 열기</b> (35 cm)</li>
+  <li><b>위 자세 → 접근 대기 → 6칸에 걸쳐 천천히 내려가기</b>. 로봇에게는 "각 관절을 이 각도로"라고만 보냅니다. 시뮬레이션은 매 순간 각 관절을 정해진 속도 이하로 목표에 조금씩 가까이 돌립니다. 모든 관절이 목표에서 0.02 rad(약 1.1°) 안에 들어오면 "도착"입니다.</li>
+  <li><b>끝까지 닫기</b>. 손가락은 봉투에 막혀서 그 폭에서 멈춥니다. 이번에는 16.6 cm에서 멈췄고 손가락 힘은 약 180 N이었습니다.</li>
+  <li><b>4 cm씩 6번 들어 올리기</b> (총 24 cm).</li>
+  <li><b>성공 판정</b>: 시뮬레이터가 알려 주는 봉투의 실제 높이가 <b>10 cm 이상</b> 올라갔으면 성공입니다.</li>
+</ul>
+<div class="note"><b>실패하면?</b> 손을 펴고, 왔던 길로 거슬러 올라가 대기 자세로 돌아온 뒤 두 번째 후보로 다시 합니다. 최대 3번까지 합니다. 다만 실패하면서 봉투가 5 cm 넘게 밀렸으면, 처음 찍은 점군과 봉투 위치가 안 맞으니 거기서 멈춥니다.</div>
+<details><summary>예전 방식에서 들어 올리다 멈췄던 이유</summary>
+<p>기존 프로그램에는 "손가락에 25 N 넘는 힘이 걸리면 어딘가 부딪힌 것으로 보고 멈춘다"는 안전 규칙이 있었습니다. 그런데 봉투를 쥐고 있으면 손가락에 당연히 수백 N이 걸리므로, 들어 올리는 도중 "충돌!"로 착각하고 멈췄습니다. 새 방식은 관절 목표를 직접 보내서 이 문제를 피합니다.</p></details>
+
+<h2 id="s6">6단계 · 옮겨 넣기<small>높이 들고, 몸을 돌려, 바구니 위에서 놓기</small></h2>
+<figure>
+<svg viewBox="0 0 860 300" width="100%" role="img" aria-label="위에서 본 1번 관절 회전">
+  <g font-size="13" fill="#1d2330">
+    <text x="430" y="20" text-anchor="middle" fill="#5b6475" font-size="12">위에서 내려다본 그림</text>
+    <rect x="40" y="90" width="200" height="140" fill="#d7efe0" stroke="#1f9d55"/>
+    <rect x="62" y="112" width="156" height="96" fill="none" stroke="#1f9d55" stroke-dasharray="4 4"/>
+    <text x="140" y="250" text-anchor="middle" font-size="12" fill="#1f9d55">바구니 (점선 = 벽에서 10 cm 안쪽)</text>
+    <rect x="360" y="120" width="110" height="80" fill="#e9ecf1" stroke="#9aa3b2"/>
+    <circle cx="415" cy="160" r="9" fill="#5b6475"/><text x="415" y="215" text-anchor="middle" font-size="12">1번 관절</text>
+    <line x1="415" y1="160" x2="690" y2="160" stroke="#8a93a3" stroke-width="6"/>
+    <circle cx="690" cy="160" r="16" fill="#3b3f46"/><text x="690" y="195" text-anchor="middle" font-size="12">들어 올린 봉투</text>
+    <rect x="790" y="40" width="14" height="240" fill="#d9d4c8" stroke="#a59f90"/><text x="797" y="34" text-anchor="middle" font-size="12">벽</text>
+    <path d="M690,140 A275,275 0 0,0 170,150" fill="none" stroke="#1f9d55" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arG)"/>
+    <text x="430" y="60" text-anchor="middle" fill="#1f9d55" font-size="12.5">10°씩 돌면서 매번 "바구니 위인가?" 확인</text>
+    <circle cx="160" cy="160" r="16" fill="#3b3f46" stroke="#c77700" stroke-width="3"/>
+    <text x="160" y="80" text-anchor="middle" fill="#c77700" font-size="12.5">점선 안에 들어오는 순간 → 멈추고 놓기</text>
+  </g>
+</svg>
+<figcaption>팔을 앞으로 뻗은 모양 그대로 몸통(1번 관절)만 돌리면, 봉투는 같은 거리·같은 높이를 유지한 채 원을 그리며 뒤로 갑니다.</figcaption>
+</figure>
+<ul class="steps">
+  <li><b>얼마나 높이 들어야 하나 계산</b> — 봉투는 손가락 아래로 매달려 있습니다(이번엔 손가락에서 봉투 바닥 쪽까지 약 25 cm). 바구니 벽 높이가 0.83 m이니, <b>봉투 바닥이 0.83 m보다 6 cm 높도록</b> 손 높이를 정합니다. 이번엔 약 1.14 m였습니다.</li>
+  <li><b>제자리에서 수직으로 들어 올리기</b> — 5 cm씩 올립니다. 팔이 너무 뻗어서 안 닿으면 손목을 "봉투가 손가락 사이에 그대로 있는 방향으로만" 기울이거나 돌려서 다시 계산합니다. 그래도 안 되면 몸 쪽으로 조금 당기면서 올립니다.</li>
+  <li><b>1번 관절(몸통)만 돌리기</b> — 사람이 물건을 든 채 허리를 돌려 뒤의 쓰레기통 쪽으로 몸을 트는 것과 같습니다. 다른 관절은 그대로라서 팔 모양이 변하지 않고, 복잡한 계산 없이 각도 하나만 바꾸면 됩니다. 돌리기 전에 <b>도는 길 전체를 미리 벽과의 거리로 검사</b>하고, 벽에 걸리면 반대 방향으로 돕니다.</li>
+  <li><b>바구니 위에 오면 바로 놓기</b> — 10°씩 돌 때마다 손이 바구니 안쪽(벽에서 10 cm 안) 위에 왔는지 확인합니다. 들어오는 순간 멈추고 손을 폅니다. 정확한 한가운데를 노리지 않아도 바구니 안이면 충분하기 때문입니다. 이번엔 178° 돌았습니다.</li>
+  <li><b>들어갔는지 확인</b> — 1.5초 뒤 봉투 위치가 바구니 테두리 안이고 바구니 바닥보다 위에 있으면 "바구니 안 적재 성공"입니다.</li>
+</ul>
+<div class="why">처음에는 바구니 중심을 정확히 노리고 직선으로 옮기려 했는데, 바구니 중심은 팔이 닿기엔 너무 멀어서 계산이 자주 실패했습니다. "높이 들고 → 돌리고 → 위에 오면 놓기"는 단순해서 실패할 곳이 적습니다.</div>
+
+<h2 id="safety">안전장치 모음<small>잘못될 때를 대비한 장치들</small></h2>
+<table>
+  <tr><th>상황</th><th>로봇이 하는 일</th></tr>
+  <tr><td>스캔하러 움직이다 봉투·벽에 부딪힐 것 같음</td><td>그 촬영 위치는 아예 쓰지 않음 (봉투 8 cm, 벽 5 cm 여유)</td></tr>
+  <tr><td>잡는 경로가 벽에 3 cm보다 가까움</td><td>그 후보 탈락. 3~10 cm는 감점</td></tr>
+  <tr><td>잡기 실패</td><td>손 펴고 빠져서 다음 후보 (최대 3개)</td></tr>
+  <tr><td>봉투를 들고 가다 떨어뜨림</td><td>매 단계마다 봉투 높이를 확인. 예상보다 10 cm 이상 낮으면 "봉투 떨어짐(어느 단계)" 알리고 멈춤</td></tr>
+  <tr><td>봉투 들고 빨리 움직이면 흔들려 빠짐</td><td>봉투를 든 동안은 천천히(초당 0.25 rad), 자세가 크게 바뀔 땐 더 천천히(0.15 rad)</td></tr>
+  <tr><td>몸을 돌리다 벽에 걸림</td><td>돌기 전 경로 전체 검사 → 반대 방향 → 둘 다 안 되면 멈춤</td></tr>
+  <tr><td>팔 반동으로 몸체가 밀림</td><td>바퀴 잠금</td></tr>
+</table>
+
+<h2 id="result">실제 결과<small>벽이 봉투 뒤 5 cm에 있을 때</small></h2>
+<div class="kpis">
+  <div class="kpi"><b>1번째</b><span>후보에서 바로 성공</span></div>
+  <div class="kpi"><b>21.6 cm</b><span>봉투가 올라간 높이</span></div>
+  <div class="kpi"><b>192 N</b><span>들고 있는 동안 쥐는 힘</span></div>
+  <div class="kpi"><b>16.9 cm</b><span>팔·손가락과 벽의 최소 거리</span></div>
+  <div class="kpi"><b>178°</b><span>몸통을 돌린 각도</span></div>
+  <div class="kpi"><b>성공</b><span>바구니 안 적재</span></div>
+</div>
+<table>
+  <tr><th>항목</th><th>값</th><th>풀이</th></tr>
+  <tr><td>잡은 높이</td><td class="num">바닥에서 16 cm</td><td>봉투 몸통의 약 절반 높이</td></tr>
+  <tr><td>오므린 방향</td><td class="num">105°</td><td>거의 좌우 방향 → 손가락이 벽 쪽으로 안 감</td></tr>
+  <tr><td>점군으로 잰 폭 → 실제 닫힌 폭</td><td class="num">29.0 → 16.6 cm</td><td>봉투가 물렁해서 쥐면서 눌림</td></tr>
+  <tr><td>그리퍼를 위로 물린 거리</td><td class="num">6.0 cm</td><td>몸통 바닥이 봉투를 누르지 않게</td></tr>
+  <tr><td>패드 사이 봉투 점</td><td class="num">1,600개</td><td>패드가 봉투를 제대로 감싼다는 근거</td></tr>
+  <tr><td>봉투 최종 위치</td><td class="num">바구니 테두리 안</td><td>바구니 앞쪽 벽에서 약 23 cm 안쪽에 떨어짐</td></tr>
+</table>
+
+<h3>얼마나 정확한가</h3>
+<table>
+  <tr><th>항목</th><th>크기</th><th>쉽게 말하면</th></tr>
+  <tr><td>관절 각도 계산(IK)의 오차</td><td class="num">2 mm 이하</td><td>계산 자체는 매우 정확</td></tr>
+  <tr><td>"도착했다"고 보는 관절 오차</td><td class="num">약 1.1°</td><td>팔 끝에서는 최대 1~2 cm 차이가 날 수 있음</td></tr>
+  <tr><td>몸체 밀림</td><td class="num">0.1 mm</td><td>바퀴 잠금 덕분에 사실상 0</td></tr>
+  <tr><td>봉투 눌림</td><td class="num">최대 약 4 cm</td><td>물렁함 때문. 손가락이 더 오므라드는 쪽이라 쥐는 데는 유리</td></tr>
+  <tr><td>안 보이는 뒷면</td><td class="num">—</td><td>가장 큰 불확실성. 그래서 세 방향에서 찍고, 양쪽 면이 보인 후보에 점수를 더 줌</td></tr>
+</table>
+
+<h2 id="limits">아직 못 하는 것<small>실제 로봇에 옮기기 전에 알아 둘 점</small></h2>
+<ul>
+  <li><b>"어디가 봉투인지"는 시뮬레이터가 알려 줍니다.</b> 실제 세상에는 이런 정답이 없으니, YOLO 같은 인공지능 영상 인식으로 봉투 영역을 찾아야 합니다. 그 뒤의 과정(점군 → 고르기 → 길 찾기 → 집기 → 넣기)은 그대로 쓸 수 있습니다.</li>
+  <li><b>처음 자세에서 카메라에 봉투가 보여야</b> 시작할 수 있습니다. 화면 밖에 있으면 점이 0개라 아무것도 못 합니다.</li>
+  <li><b>부딪힘 검사는 벽만</b> 합니다. 팔과 자기 몸체·트레이 로봇, 매달린 봉투와 주변 물체는 "충분히 높이 들기" 같은 규칙으로만 피합니다.</li>
+  <li><b>실패 후 다시 찍지 않습니다.</b> 다음 후보도 처음 찍은 점군을 씁니다. 봉투가 많이 밀리면 멈추고, 사람이 다시 실행해야 합니다.</li>
+  <li>봉투가 손가락 아래로 얼마나 늘어지는지는 "봉투 기준점이 바닥 근처"라는 가정으로 계산합니다. 다른 모양의 봉투라면 다시 확인해야 합니다.</li>
+</ul>
+
+<h2 id="tech">기술 부록<small>개발자용 요약 — 비전공자는 건너뛰어도 됩니다</small></h2>
+<details><summary>픽셀 → 3D 점 계산식</summary>
+<pre>z = depth[v, u]
+x_cam = (u − cx)·z / fx,   y_cam = (v − cy)·z / fy   (fy = fx, 정사각 픽셀)
+p_base = R_base_cam·[x_cam, y_cam, z] + t_base_cam</pre></details>
+<details><summary>단면 폭과 점수</summary>
+<pre>pr = 단면 점의 닫힘축(cosθ, sinθ) 투영,  pp = 수직축 투영
+폭 w = P98(pr) − P2(pr),  중심 = 닫힘축 (lo+hi)/2 + 수직축 median(pp)
+점수 = 2.0·(0.30 − w)/(0.30 − 0.12) + 1.5·(높이 30~60% ? 1 : 0.3)
+     + 1.5·min(1, 양면 관측 점/10) − 3.0·|중심 − 몸통 중심|
+최종 = 점수 − 15·max(0, 0.10 − 벽거리) − 0.02·|기울기°| − (위 자세 생략 ? 0.5 : 0)</pre></details>
+<details><summary>목표 자세(p_goal)와 IK</summary>
+<pre>appr = (uₓ·sinα, u_y·sinα, −cosα),  cl = (cosθ, sinθ, 0),  R = [appr | cl | appr×cl]
+TCP = (중심, 단면높이) − appr·backoff
+p_goal = TCP − R·(0.295, 0, 0)          ← IK 목표는 하우징 원점 (TCP는 접근축 0.295 m 앞)
+대기 = p_goal − 0.15·appr,  위 = 대기 + (0,0,0.22),  들기 = p_goal + (0,0,0.04k)
+
+감쇠 최소제곱 IK:  Δq = Jᵀ(JJᵀ + 0.001I)⁻¹[ep; 0.3·ew],  q = clip(q + Δq)
+수렴: |ep| &lt; 2 mm, 방향 ≈ 1.1°.  초기값 = 직전 단계 해.  기구학 = 원격 USD 관절 구조</pre></details>
+<details><summary>주요 파라미터</summary>
+<table>
+  <tr><td><code>W_MIN, W_MAX</code></td><td>0.12, 0.30 m</td><td><code>SLICE_M</code></td><td>0.02 m</td></tr>
+  <tr><td><code>TILT_DEG</code></td><td>10°</td><td><code>PRE_M, HOVER_M</code></td><td>0.15, 0.22 m</td></tr>
+  <tr><td><code>LIFT_STEP/TOTAL/OK</code></td><td>0.04/0.24/0.10 m</td><td><code>HOUSING_GAP, PAD_MIN_PTS</code></td><td>0.03 m, 40</td></tr>
+  <tr><td><code>SOFT_STIFF/DAMP/FRICTION</code></td><td>5000/150/0.8</td><td><code>WALL_HARD/SOFT, W_WALL</code></td><td>0.03/0.10 m, 15</td></tr>
+  <tr><td><code>MAX_TRIES</code></td><td>3</td><td><code>PLACE_CLEAR_M</code></td><td>0.06 m</td></tr>
+  <tr><td><code>ROT_STEP_DEG, OVER_MARGIN</code></td><td>10°, 0.10 m</td><td><code>CARRY_VMAX, DROP_M</code></td><td>0.25 rad/s, 0.10 m</td></tr>
+</table></details>
+<details><summary>실행 방법</summary>
+<pre>cd ~/echo_trash_closedloop
+./run_remote.sh stop &amp;&amp; ./run_remote.sh play
+python3 src/part3_perception/closed_loop_grasp/wrist_surface_grasp.py --host 10.10.0.1 --wall 0.05 --place --keep
+
+# changro_pjt 브랜치에서는
+python3 changro_dec_01_jumgun/changro_dec_01_jumgun.py --host 10.10.0.1 --wall 0.05 --place --keep</pre>
+<p><code>--place</code> 바구니 적재 · <code>--wall 0.05</code> 벽(있으면 유지) · <code>--wall-reset</code> 벽 다시 세움 · <code>--wall off</code> 벽 제거 · <code>--tray-xy X Y</code> 트레이 이동 · <code>--keep</code> 실패해도 장면 유지. 결과는 <code>logs/wrist_grasp/result.json</code>.</p></details>
+
+<footer>echo_trash · Part3 perception · <code>wrist_surface_grasp.py</code> · changro_pjt <code>changro_dec_01_jumgun/</code> · 2026-12-01</footer>
+</main>
+</body>
+</html>

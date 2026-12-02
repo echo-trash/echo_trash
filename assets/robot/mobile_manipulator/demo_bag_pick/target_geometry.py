@@ -148,13 +148,23 @@ class PointCloudGeometryProvider(TargetGeometryProvider):
     def update_cloud_in_base_link(self, target_name: str, pts_base: np.ndarray) -> None:
         self._latest_clouds_base[target_name] = _voxel_downsample(pts_base, self._voxel_size_m, MAX_SAMPLE_POINTS)
 
+    def update_cloud_in_world(self, target_name: str, pts_world: np.ndarray) -> None:
+        """[12-01 jhk] 손목 카메라 점군(pc_scan.py)을 월드 좌표로 저장.
+        재배치 후보 계산은 '차를 여기로 옮기면?' 가상 base_link 로 점군을 다시 물어봄 → 찍은 순간 차체 기준으로만 두면 틀어짐."""
+        self._latest_clouds_world = getattr(self, "_latest_clouds_world", {})
+        self._latest_clouds_world[target_name] = _voxel_downsample(np.asarray(pts_world, dtype=float), self._voxel_size_m, MAX_SAMPLE_POINTS)
+
     def get_points_in_base_link(
         self,
         target_name: str,
         T_world_base: np.ndarray,
         floor_z_in_base: float = 0.0,
     ) -> np.ndarray:
-        pts = self._latest_clouds_base.get(target_name)
+        pw = getattr(self, "_latest_clouds_world", {}).get(target_name)
+        if pw is not None and len(pw):
+            pts = (np.linalg.inv(T_world_base) @ np.c_[pw, np.ones(len(pw))].T).T[:, :3]   # 월드 → 요청한 base_link
+        else:
+            pts = self._latest_clouds_base.get(target_name)
         if pts is None or len(pts) == 0:
             return np.zeros((0, 3), dtype=float)
         return pts[pts[:, 2] > (floor_z_in_base + self._floor_margin_m)]

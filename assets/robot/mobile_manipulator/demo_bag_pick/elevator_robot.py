@@ -25,6 +25,7 @@
 """
 import builtins
 import importlib.util
+import json
 import math
 from pathlib import Path
 
@@ -68,6 +69,9 @@ TILT_DUMP_DEG = -65.0         # 음수 = 앞이 들림 (바구니 바닥 마찰 
 TILT_SPEED_DEG_S = 15.0
 TILT_HOLD_S = 4.0             # 다 기운 채로 기다림 (봉투가 미끄러져 떨어질 시간)
 TILT_SETTLE_S = 2.0           # 원위치 후 봉투가 쓰레기통 안에서 멈출 시간
+# ROS 2 (12-01): 소켓 대신 ICD 서비스로 배출 요청을 받음 (다른 PC 의 Part 2 상태머신도 부를 수 있게)
+SRV_UNLOAD_TRAY = "/echo_trash/unload_tray"     # ICD: std_srvs/Trigger, Part 2 → Part 1/4
+ROS_NODE_NAME = "tray_unload_server"
 DUMP_DROP_Z_M = 0.35          # 쓰레기통 윗면에서 이만큼 위에서 떨어뜨림
 DUMP_SPREAD_M = 0.15          # 봉투 여러 개면 옆으로 벌림
 
@@ -602,6 +606,59 @@ class ArmPresser:
                 self.segs = []
 
 
+class RosServices:
+    """Isaac 안의 ROS 2 서비스 서버. 매 프레임 spin_once(0) 로 돌림 (Isaac 메인 스레드를 막지 않음).
+    unload_tray 는 배출이 끝날 때 대답함 (약 15 s): 콜백을 async 로 만들어 배출 완료 Future 를 기다림.
+    Trigger 는 '하라 → 됐다/안 됐다' 한 번 대답이라 진행 로그는 Isaac 콘솔, 결과 요약은 응답 message 로."""
+
+    def __init__(self, ctrl):
+        import rclpy
+        from rclpy.executors import SingleThreadedExecutor
+        from std_srvs.srv import Trigger
+        if not rclpy.ok():
+            rclpy.init()
+        self.ctrl, self.pending = ctrl, None
+        self.node = rclpy.create_node(ROS_NODE_NAME)
+        self.node.create_service(Trigger, SRV_UNLOAD_TRAY, self._on_unload)
+        self.ex = SingleThreadedExecutor()
+        self.ex.add_node(self.node)
+        print(f"[ElevRobot][ROS] 서비스 준비: {SRV_UNLOAD_TRAY} (std_srvs/Trigger)")
+
+    async def _on_unload(self, req, resp):
+        from rclpy.task import Future
+        if self.pending is not None:
+            resp.success, resp.message = False, "이미 배출 중"
+            return resp
+        if not omni.timeline.get_timeline_interface().is_playing():
+            resp.success, resp.message = False, "시뮬레이션이 멈춰 있음 (Play 필요)"
+            return resp
+        print("[ElevRobot][ROS] unload_tray 요청 받음 → 덤프 배출")
+        self.pending = Future()
+        self.ctrl.tray_dump()
+        d = await self.pending                      # update() 가 배출 끝나면 채움
+        self.pending = None
+        res = d.get("results", {})
+        ok = sum(1 for v in res.values() if v == "투입 성공")
+        resp.success = d.get("phase") == "done" and ok == d.get("n", 0)
+        resp.message = json.dumps({"ok": ok, "n": d.get("n", 0), "results": res, "log": d.get("log", [])[-6:]}, ensure_ascii=False)
+        print(f"[ElevRobot][ROS] unload_tray 응답: success={resp.success} ({ok}/{d.get('n', 0)})")
+        return resp
+
+    def update(self):
+        if self.pending is not None and not self.pending.done():
+            d = getattr(builtins, "_elev_dump", {}) or {}
+            if d.get("phase") in ("done", "failed"):
+                self.pending.set_result(dict(d))
+        self.ex.spin_once(timeout_sec=0.0)
+
+    def close(self):
+        try:
+            self.ex.remove_node(self.node)
+            self.node.destroy_node()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def attach():
     st = omni.usd.get_context().get_stage()
     # 팀원 자동 FSM 이 붙어 있으면 뗌 (3.5 s 자동 닫힘이 로봇을 끼움)
@@ -615,6 +672,15 @@ def attach():
     if old is not None:
         old.unsubscribe()
     ctrl = RobotElevator(st)
+    old_ros = getattr(builtins, "_elev_ros", None)
+    if old_ros is not None:
+        old_ros.close()
+    try:
+        ros = RosServices(ctrl)
+    except Exception as e:  # noqa: BLE001   (Isaac 을 isaac_sim_env.sh 없이 켜면 rclpy 가 없음)
+        ros = None
+        print(f"[ElevRobot][ROS] 서비스 시작 실패 ({e}) → ROS 없이 동작 (소켓 명령만)")
+    builtins._elev_ros = ros
 
     def _on_update(evt):
         # 장면을 새로 열면(setup_scene) 예전 stage 가 닫힘 → 이 구독이 매 프레임 에러를 냄 (12-01 Isaac 콘솔 8796번) → 스스로 해제
@@ -623,10 +689,15 @@ def attach():
             if sub is not None:
                 sub.unsubscribe()
                 builtins._elev_robot_sub, builtins._elev_robot = None, None
+            if ros is not None:
+                ros.close()
+                builtins._elev_ros = None
             print("[ElevRobot] 장면이 바뀜 → 엘리베이터 제어기 해제 (미션이 새 장면에서 다시 붙임)")
             return
         if omni.timeline.get_timeline_interface().is_playing():
             ctrl.forward(float(evt.payload.get("dt", 1.0 / 60.0)))
+        if ros is not None:
+            ros.update()
 
     builtins._elev_robot_sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(_on_update, name="echo_elev_robot")
     builtins._elev_robot = ctrl

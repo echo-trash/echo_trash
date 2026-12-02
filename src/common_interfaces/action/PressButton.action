@@ -1,0 +1,8 @@
+# Part 2 → Part 4 : /echo_trash/press_button  — 엘리베이터 버튼을 로봇팔로 누름 (12-01 추가)
+# 엘리베이터 호출·이동은 버튼이 눌리면 엘리베이터가 스스로 함 (ROS 연결 없음). 도착은 로봇 라이다로 판단.
+string button      # "hall_upper" (2층 호출) | "hall_lower" (B1 호출) | "car" (카 안 버튼)
+---
+bool success
+string message
+---
+string phase       # 진행 단계 (approach / push / retreat / home …)

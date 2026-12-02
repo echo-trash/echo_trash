@@ -5,8 +5,11 @@
   1) Isaac 장면 준비   setup_scene.py → nav_spawn_bag.py (봉투 배치) → Play
   2) Nav2 두 벌 띄우기  nav2_dual.launch.py (Arm / Tray), 두 로봇 AMCL 위치가 나올 때까지 대기
   3) 미션             mission_runner.py --doors 3 2 1
-                      3→2→1 수거(Nav2) → 시작 자리 → 엘리베이터(팔로 버튼) → B1 팔 투입 → 2층 시작 자리
+                      3→2→1 수거(Nav2) → 시작 자리 → 엘리베이터(팔로 버튼) → B1 덤프 배출 → 2층 시작 자리
+     RViz 는 기본으로 안 띄움 (필요하면 --rviz combined | both | arm | tray)
   4) 끝나면(또는 Ctrl+C) Nav2 끄기. Isaac 은 그대로 둠 (화면 확인용)
+  + isaac_sim_adapter.py (ICD 인식·파지·버튼 ROS 서버) 를 미션 전에 같이 띄움 → 미션은 ROS 로만 일을 시킴
+    (common_interfaces 가 필요: 저장소 루트에서 colcon build --symlink-install && source install/setup.bash)
 
 실행 (저장소 루트, ROS 2 Jazzy 환경, Isaac 은 `source scripts/isaac_sim_env.sh 87` 로 켜 둔 상태):
   source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=87
@@ -15,6 +18,12 @@
   python3 isaac_sim/nav2_test/run_full_scenario.py --elevator-only    # 수거 없이 엘리베이터 → B1 → 2층만
   python3 isaac_sim/nav2_test/run_full_scenario.py --skip-setup       # 장면 다시 안 만들고 지금 상태에서 (이미 Play 중)
   python3 isaac_sim/nav2_test/run_full_scenario.py --nav2-running     # Nav2 를 이미 따로 띄워 둔 경우
+  python3 isaac_sim/nav2_test/run_full_scenario.py --rviz combined    # RViz 한 창에 두 대 (기본은 RViz 안 띄움)
+  python3 isaac_sim/nav2_test/run_full_scenario.py --pick classic     # 파지 = 우리 nav_pick_bag, 봉투 점군 = 3D 모델(USD 메시)
+  python3 isaac_sim/nav2_test/run_full_scenario.py --pick pointcloud  # 파지 = changro 점군 파지 전체 (pc_pick)
+                                                                      # 기본 camera = 손목 카메라 촬영(changro 촬영 부분) + 우리 파지 (12-01)
+  python3 isaac_sim/nav2_test/run_full_scenario.py --rviz both        # 예전 Nav2 화면 (nav2_test.rviz, 로봇마다 창: 전역/지역 costmap·경로)
+                                                                      #   --rviz arm | tray = 한 대만
   그 밖의 옵션(--no-elevator, --teleport-dump …)은 mission_runner 에 그대로 넘김
 """
 from __future__ import annotations
@@ -88,7 +97,7 @@ def check_isaac() -> None:
                  "(Isaac 은 `source scripts/isaac_sim_env.sh 87` 로 켜야 함)")
 
 
-def setup_scene() -> None:
+def setup_scene(pick_mode: str = "camera") -> None:
     for fp in SETUP_SCRIPTS:
         say(f"Isaac: {fp.name} 실행 …")
         out = send_file(fp)
@@ -96,6 +105,13 @@ def setup_scene() -> None:
         if "Traceback" in out or out.startswith("error"):
             sys.exit(f"{fp.name} 실패:\n{out[-1500:]}")
         print(tail, flush=True)
+    if pick_mode in ("pointcloud", "camera"):   # camera 도 손목 카메라 마스크('trash_bag' 라벨)가 필요 → 같은 봉투 설정
+        # changro 점군 파지 시험(changro_world_dec_01, 전 코스 정상) 때와 같은 봉투: 균일 스케일 0.24×0.24×0.36 m, 2.5 kg, 유연 접촉
+        sys.path.insert(0, str(ROOT / "changro_integration"))
+        import bags_like_test  # noqa: E402
+        from closed_loop_grasp.isaac_adapter import IsaacRemoteSession  # noqa: E402
+        r = bags_like_test.apply(IsaacRemoteSession(host=ISAAC_HOST, port=ISAAC_PORT, timeout=90), str(ROOT), str(ROOT))
+        say(f"Isaac: 점군 파지 시험 봉투 설정 {len(r['bags'])}개 (0.24×0.24×0.36 m, {bags_like_test.MASS} kg, 유연 접촉)")
     say("Isaac: Play")
     send_code("import omni.timeline\nomni.timeline.get_timeline_interface().play()\n", timeout=30)
     time.sleep(PLAY_SETTLE_S)
@@ -128,11 +144,11 @@ def nav2_leftovers() -> list:
     return out
 
 
-def start_nav2(log_path: Path) -> subprocess.Popen:
-    say(f"Nav2 두 벌 띄우기 (로그: {log_path})")
+def start_nav2(log_path: Path, rviz: str = "combined") -> subprocess.Popen:
+    say(f"Nav2 두 벌 띄우기{'' if rviz == 'none' else ' + RViz ' + rviz} (로그: {log_path})")
     logf = open(log_path, "w", encoding="utf-8")
     # 새 프로세스 그룹 → 끝날 때 런치가 띄운 노드까지 한 번에 정리
-    return subprocess.Popen(["ros2", "launch", str(LAUNCH)], cwd=str(ROOT), stdout=logf, stderr=subprocess.STDOUT,
+    return subprocess.Popen(["ros2", "launch", str(LAUNCH)] + [f"rviz:={rviz}"], cwd=str(ROOT), stdout=logf, stderr=subprocess.STDOUT,
                             start_new_session=True)
 
 
@@ -207,11 +223,50 @@ def stop_nav2(proc: subprocess.Popen | None) -> None:
         say(f"⚠ 꺼지지 않고 남은 Nav2 노드 {left} → 다음 실행 전에 `kill {' '.join(str(p) for p, _ in left)}`")
 
 
+ADAPTER = HERE / "isaac_sim_adapter.py"
+
+
+def start_adapter(log_path: Path) -> subprocess.Popen | None:
+    """ICD 인식·파지·버튼 ROS 서버 (Isaac 이 도는 이 PC 에서). --socket-cmd 면 안 띄움"""
+    try:
+        import common_interfaces.srv  # noqa: F401
+    except ImportError:
+        sys.exit("common_interfaces 를 못 찾음 → 저장소 루트에서:\n"
+                 "  colcon build --symlink-install --packages-select common_interfaces && source install/setup.bash\n"
+                 "  (예전 소켓 방식으로 돌리려면 --socket-cmd)")
+    say(f"Isaac 어댑터 띄우기 (detect_trash / pick_and_load[{os.environ.get('ECHO_PICK')}] / press_button, 로그: {log_path})")
+    return subprocess.Popen([sys.executable, str(ADAPTER)], cwd=str(ROOT), stdout=open(log_path, "w", encoding="utf-8"),
+                            stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def stop_proc(proc: subprocess.Popen | None):
+    if proc is None or proc.poll() is not None:
+        return
+    for sig, wait in ((signal.SIGINT, 5), (signal.SIGTERM, 3), (signal.SIGKILL, 2)):
+        try:
+            os.killpg(proc.pid, sig)
+            proc.wait(timeout=wait)
+            return
+        except (subprocess.TimeoutExpired, ProcessLookupError):
+            continue
+
+
 def main() -> int:
     args = sys.argv[1:]
     skip_setup = "--skip-setup" in args
     nav2_running = "--nav2-running" in args
-    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running")]
+    pick_mode = args[args.index("--pick") + 1] if "--pick" in args else os.environ.get("ECHO_PICK", "camera")
+    if pick_mode not in ("camera", "pointcloud", "classic"):
+        sys.exit(f"--pick {pick_mode}: camera | pointcloud | classic 중 하나")
+    os.environ["ECHO_PICK"] = pick_mode            # 어댑터가 읽음
+    rviz = "none" if "--no-rviz" in args else (args[args.index("--rviz") + 1] if "--rviz" in args else "none")   # 12-01 사용자: 기본 RViz 끔
+    if rviz not in ("none", "combined", "arm", "tray", "both"):
+        sys.exit(f"--rviz {rviz}: none | combined | arm | tray | both 중 하나")
+    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running", "--no-rviz")]
+    if "--pick" in mission_args:
+        i = mission_args.index("--pick"); del mission_args[i:i + 2]
+    if "--rviz" in mission_args:
+        i = mission_args.index("--rviz"); del mission_args[i:i + 2]
     if "--doors" not in mission_args and "--elevator-only" not in mission_args:
         mission_args = ["--doors", *DEFAULT_DOORS] + mission_args
 
@@ -227,9 +282,9 @@ def main() -> int:
         sys.exit(f"이전 실행에서 꺼지지 않고 남은 Nav2 노드 {left} → 같은 이름이 겹쳐 기동이 꼬임.\n"
                  f"  먼저 정리: kill {' '.join(str(p) for p, _ in left)}   (안 꺼지면 kill -9)")
     if not skip_setup:
-        setup_scene()
+        setup_scene(pick_mode)
     log_dir = Path(tempfile.mkdtemp(prefix="echo_full_scenario_"))
-    nav2 = None
+    nav2 = adapter = None
     rc = 1
     try:
         if nav2_running:
@@ -237,7 +292,7 @@ def main() -> int:
                 sys.exit("떠 있는 Nav2 가 활성이 아님 → 그 런치를 껐다가 이 파일로 다시 실행")
         else:
             for k in range(1, NAV2_LAUNCH_TRIES + 1):
-                nav2 = start_nav2(log_dir / f"nav2_dual_{k}.log")
+                nav2 = start_nav2(log_dir / f"nav2_dual_{k}.log", rviz)
                 if wait_nav2_ready(nav2):
                     break
                 stop_nav2(nav2)
@@ -245,14 +300,17 @@ def main() -> int:
                 if k == NAV2_LAUNCH_TRIES:
                     sys.exit(f"Nav2 기동 {k}회 실패 → 로그 확인: {log_dir}")
                 say(f"Nav2 기동 실패 → 껐다가 다시 띄움 ({k + 1}/{NAV2_LAUNCH_TRIES}) — Isaac 은 계속 Play 중이라 이번엔 TF 가 바로 있음")
+        if "--socket-cmd" not in mission_args:
+            adapter = start_adapter(log_dir / "isaac_sim_adapter.log")
         say(f"미션 시작: mission_runner.py {' '.join(mission_args)}")
         rc = subprocess.call([sys.executable, str(MISSION), *mission_args], cwd=str(ROOT))
         say(f"미션 종료 (코드 {rc})")
     except KeyboardInterrupt:
         say("Ctrl+C → 정리")
     finally:
+        stop_proc(adapter)
         stop_nav2(nav2)
-        say(f"Nav2 로그: {log_dir}")
+        say(f"Nav2·어댑터 로그: {log_dir}")
     return rc
 
 

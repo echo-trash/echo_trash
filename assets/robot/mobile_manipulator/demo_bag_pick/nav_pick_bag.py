@@ -35,6 +35,16 @@ DROP_SLOTS = [(0.15, 0.105, DROP_STACK_Z_M), (0.15, -0.105, DROP_STACK_Z_M), (0.
 #   닿는지는 pick_place_bags 가 실제 투입 경로(carry→above→drop→retreat)를 풀어 보고 고름. 끄려면 builtins._drop_far_first = False
 BASKET_SLOTS_FAR_FIRST = [(-0.09, 0.15), (-0.09, -0.15), (0.15, 0.105), (0.15, -0.105), (0.12, 0.0)]
 SLOT_OCCUPIED_R_M = 0.16                 # 다른 봉투 중심이 칸 중심에서 이 거리 안이면 찬 칸
+# 12-01 (WORKLOG 61, 사용자 A안): 고정 칸 5개 → 바구니 안 격자에서 '기존 봉투와 가장 먼 자리' 순 후보.
+#   문 1 실패: 앞서 넣은 두 봉투가 떨어진 뒤 가운데로 미끄러져 고정 칸 4개가 '찬 칸' → 남은 1칸이 팔 먼 쪽(1.16 m)이라 못 닿음
+#   (재배치 15곳도 전부 drop_unreachable/keepout). 칸이 아니라 실제 빈 공간 기준으로 고르고, 닿는지는 pick_place_bags 가 경로를 풀어 판단.
+FREE_GRID_A_M = (-0.09, 0.15)            # Arm 쪽 거리 범위 (예전 칸 범위와 같음: 먼 줄 -0.09 ~ 앞 0.15)
+FREE_GRID_L_M = (-0.15, 0.15)            # 옆 거리 범위
+FREE_GRID_STEP_M = 0.03
+FREE_SCORE_CAP_M = 0.30                  # 기존 봉투와 이만큼 떨어지면 더 멀어도 같은 점수 (빈 바구니에선 '안쪽 먼저' 가 이김)
+FREE_FAR_BONUS = 0.20                    # 안쪽(먼 쪽) 가산: 점수 += -a x 이 값 (예전 '안쪽부터 채우기' 유지)
+FREE_MAX_CANDS = 12                      # 경로를 풀어 볼 후보 수 (하나 확인 ~수십 ms)
+FREE_MIN_SPACING_M = 0.05                # 후보끼리 최소 간격 (비슷한 자리만 줄줄이 시도하지 않게)
 BASKET_HALF_AL_M = (0.30, 0.40)          # 바구니 안에 든 봉투 판정 (Arm 방향, 옆 방향 반폭 + 여유)
 
 
@@ -114,12 +124,26 @@ if getattr(builtins, "_drop_far_first", True):
         _rel = _bp[:2] - basket_c
         if _bp[2] > RIM_Z - 0.35 and abs(float(_rel @ to_arm)) < BASKET_HALF_AL_M[0] and abs(float(_rel @ to_left)) < BASKET_HALF_AL_M[1]:
             _in_basket.append(_bp[:2])
-    for _a, _l in BASKET_SLOTS_FAR_FIRST:
-        _xy = basket_c + to_arm * _a + to_left * _l
-        if any(float(np.linalg.norm(_xy - _b)) < SLOT_OCCUPIED_R_M for _b in _in_basket):
-            continue
-        _drop_cands.append(np.array([_xy[0], _xy[1], _drop_z]))
-    print(f"[nav_pick] 바구니 안 봉투 {len(_in_basket)}개 → 빈 칸 {len(_drop_cands)}개 (안쪽부터 시도)")
+    # 격자 후보: 기존 봉투까지 최소 거리(상한 FREE_SCORE_CAP_M) + 안쪽 가산 점수 순. 16 cm 넘게 떨어진 자리를 먼저,
+    #   그런 자리가 팔에 안 닿으면 덜 떨어진 자리(봉투끼리 살짝 겹쳐 얹힘, 투입 높이에 DROP_STACK_Z_M 여유 있음)도 차례로
+    _grid = []
+    for _a in np.arange(FREE_GRID_A_M[0], FREE_GRID_A_M[1] + 1e-6, FREE_GRID_STEP_M):
+        for _l in np.arange(FREE_GRID_L_M[0], FREE_GRID_L_M[1] + 1e-6, FREE_GRID_STEP_M):
+            _xy = basket_c + to_arm * _a + to_left * _l
+            _dmin = min([float(np.linalg.norm(_xy - _b)) for _b in _in_basket] or [9.0])
+            _sc = min(_dmin, FREE_SCORE_CAP_M) - FREE_FAR_BONUS * _a
+            _grid.append((_dmin >= SLOT_OCCUPIED_R_M, _sc, _dmin, float(_a), float(_l), _xy))
+    _grid.sort(key=lambda g: (not g[0], -g[1]))
+    _picked = []
+    for _ok, _sc, _dmin, _a, _l, _xy in _grid:
+        if all(float(np.linalg.norm(_xy - _p[5])) >= FREE_MIN_SPACING_M for _p in _picked):
+            _picked.append((_ok, _sc, _dmin, _a, _l, _xy))
+        if len(_picked) >= FREE_MAX_CANDS:
+            break
+    _drop_cands = [np.array([g[5][0], g[5][1], _drop_z]) for g in _picked]
+    print(f"[nav_pick] 바구니 안 봉투 {len(_in_basket)}개 → 빈 자리 후보 {len(_drop_cands)}개 "
+          f"(16 cm 이상 떨어짐 {sum(g[0] for g in _picked)}개). 앞 3개 (Arm쪽, 옆, 봉투까지) "
+          + ", ".join(f"({g[3]:+.2f}, {g[4]:+.2f}, {min(g[2], 9):.2f})" for g in _picked[:3]))
 if not _drop_cands:   # 끔 또는 칸이 다 참 → 예전 방식 (mission_runner 가 준 번호의 칸)
     _drop_cands = [np.array([drop_xy[0], drop_xy[1], RIM_Z + DROP_CLEAR_M + size[2] / 2 + _slot[2]])]
 

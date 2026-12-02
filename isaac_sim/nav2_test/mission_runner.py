@@ -40,6 +40,12 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, Float32, Int32, String
+from std_srvs.srv import Trigger
+try:   # 저장소 루트에서 colcon build 후 source install/setup.bash 해야 보임
+    from common_interfaces.action import PressButton
+    from common_interfaces.srv import DetectTrash, PickTrash
+except ImportError:
+    PressButton = DetectTrash = PickTrash = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from go_to_bag import (DOCK_GAP_M, DOCK_GAP_TOL_M, DOCK_STILL_S, DOCK_STILL_V, ISAAC_HOST, ISAAC_PORT, MAP_FRAME,  # noqa: E402
@@ -94,6 +100,32 @@ TRAY_B1_FINAL = (-3.855, 2.780, 90.0)
 TRAY_B1_DUMP = (-3.800, 1.850, 180.0)
 ARM_B1_PARK = (-3.800, 3.050, 180.0)
 ARM_DUMP = "--arm-dump" in sys.argv      # 예전 방식(팀원 팔 투입)으로 시험할 때만
+# 12-01: 덤프 배출은 ROS 서비스로 요청 (ICD /echo_trash/unload_tray, std_srvs/Trigger). 서버 = Isaac 안 elevator_robot.RosServices
+SRV_UNLOAD_TRAY = "/echo_trash/unload_tray"
+UNLOAD_SRV_WAIT_S = 15.0       # 서비스 서버가 안 보이면 이만큼 기다린 뒤 정지
+DUMP_SOCKET = "--dump-socket" in sys.argv
+# 12-01: 엘리베이터 도착 = Arm 라이다(/arm_robot/scan)로 '문이 열렸는지' 직접 봄 (엘리베이터 내부 상태를 소켓으로 읽지 않음)
+#   실제 건물처럼 엘리베이터와 통신 없이 버튼만 누르고, 로봇이 자기 센서로 판단.
+#   문 면(y DOOR_Y) 위 안쪽 구간 [DOOR_X0, DOOR_X1] 을 향하는 빔이 문 면보다 DOOR_PASS_M 넘게 멀리 가면 '뚫림'
+#   (문 0.90 m 중 안쪽 0.78 m: 차체 길이 0.80 m 가 지나가려면 거의 다 열려야 함)
+DOOR_Y = 3.995                 # 2층·B1 승강장 문 면 (두께 3.977~4.013)
+DOOR_X0, DOOR_X1 = -6.357, -5.577
+DOOR_PASS_M = 0.15
+DOOR_OPEN_RATIO = 0.90
+DOOR_CLOSED_RATIO = 0.20
+DOOR_MIN_BEAMS = 20
+DOOR_OPEN_HOLD_S = 1.0         # 열림이 이만큼 유지돼야 도착 (열리는 중 반쯤 열린 문으로 출발 방지)
+ELEV_SOCKET = "--elev-socket" in sys.argv
+# 12-01: 인식·파지·버튼 누르기 = ICD ROS 인터페이스 (common_interfaces). 서버 = isaac_sim_adapter.py (Isaac PC 에서 실행)
+#   → 미션은 Isaac 소켓 없이 ROS 만으로 일을 시킴 (다른 PC 에서도 동작). 예전 소켓 방식은 --socket-cmd
+SRV_DETECT = "/echo_trash/detect_trash"
+SRV_PICK = "/echo_trash/pick_and_load"
+ACT_PRESS = "/echo_trash/press_button"
+SOCKET_CMD = "--socket-cmd" in sys.argv or DetectTrash is None
+ROS_SRV_WAIT_S = 15.0          # 서버가 안 보이면 이만큼 기다린 뒤 실패 처리
+# Arm 접근 자세 = 봉투에서 복도 쪽으로 APPROACH_DIST_M (nav_spawn_bag 과 같은 규칙). 방향 = 문마다 복도 쪽 → 봉투 (월드 yaw)
+APPROACH_DIST_M = 0.765
+DOOR_APPROACH_YAW_DEG = {1: 90.0, 2: -90.0, 3: 180.0}   # 예비: 예전처럼 엘리베이터 상태를 소켓으로 읽음   # 예비: 예전처럼 소켓으로 덤프 (ROS 안 될 때)
 GOTO_V_MAX = 0.25              # cmd_vel 이동 명령 최대 (Tray 실제는 ~절반)
 GOTO_W_MAX = 0.40
 GOTO_WP_TOL_M = 0.04           # 중간 점
@@ -112,6 +144,10 @@ GOTO_YAW_GATE = GOTO_ROT_ENTER    # (예전 이름, 다른 곳에서 안 씀)
 # 12-01 시험 5: B1 에서 Arm 이 5° 문턱에 걸려 '조금 가다(옆걸음 중 방향이 밀림) → 멈춰 회전 → 다시' 반복, 40 s 에 2 cm.
 #   → 문턱 10° (그 안에서는 이동하면서 비례 회전으로 계속 보정), 비례 게인 1.5. 10° 틀어진 차 폭 0.88 m (문 0.90 m, 문 통과는 중간 점마다 2° 로 맞춘 뒤라 실제론 작음)
 GOTO_W_MIN = 0.15
+# 이동 중 방향 보정 (12-01): 예전엔 이동 중 wz=0 → 방향이 4° 벗어나면 제자리 회전 ↔ 이동을 오감.
+#   4륜 조향은 모드가 바뀔 때마다 바퀴 각도를 크게 다시 돌리고(제자리 회전 ±54°/±127° ↔ 대각선 146°) 정렬 전엔 안 굴러감
+#   → B1 대각선 구간(쓰레기통 앞)에서 Tray 가 90 s 동안 2.7 m 를 못 가고 시간 초과. 이동하면서 작은 wz 로 방향을 붙잡아 모드 전환 자체를 막음
+GOTO_W_TRIM = 0.10             # 이동 중 방향 보정 최대 (rad/s)
 GOTO_K_YAW = 1.5
 GOTO_TIMEOUT_S = 90.0          # 이동 한 단계 최대 (시뮬)
 ELEV_TIMEOUT_S = 120.0
@@ -298,6 +334,7 @@ class Mission(Node):
         self.create_subscription(Odometry, "/arm_robot/odom", lambda m: self._on_odom("arm", m), qos_profile_sensor_data)
         self.create_subscription(Odometry, "/tray_robot/odom", lambda m: self._on_odom("tray", m), qos_profile_sensor_data)
         self.create_subscription(LaserScan, "/arm_robot/scan", lambda m: setattr(self, "arm_scan", m), qos_profile_sensor_data)
+        self.arm_scan = None
         self.pub_arm = self.create_publisher(Twist, "/arm_robot/cmd_vel", 10)
         self.create_subscription(Float32, TOPIC_BIN_WEIGHT, lambda m: setattr(self, "weight", float(m.data)), 10)
         self.create_subscription(Bool, TOPIC_BIN_FULL, lambda m: setattr(self, "full", bool(m.data)), 10)
@@ -323,6 +360,11 @@ class Mission(Node):
         self.elevator_only = elevator_only     # 수거 없이 엘리베이터 → B1 → 2층만 시험 (로봇이 2층 시작 자리에 있을 때)
         self.eseq, self.ei, self.e_t0, self.e_wp, self._e_poll = [], 0, 0.0, 0, 0.0
         self._goto_rot = {}
+        self.cli_unload = self.create_client(Trigger, SRV_UNLOAD_TRAY)
+        if not SOCKET_CMD:
+            self.cli_detect = self.create_client(DetectTrash, SRV_DETECT)
+            self.cli_pick = self.create_client(PickTrash, SRV_PICK)
+            self.act_press = ActionClient(self, PressButton, ACT_PRESS)
         self.pub_init = {k: self.create_publisher(PoseWithCovarianceStamped, f"/{k}_robot/initialpose", 10) for k in ("arm", "tray")}
         self.create_timer(1.0 / CTRL_HZ, self._tick)
         self.pub_mode.publish(String(data="off"))     # 혹시 켜져 있는 tray_follower 가 cmd_vel 을 못 보내게
@@ -354,7 +396,7 @@ class Mission(Node):
         if door not in DOOR_NAMES:
             self.get_logger().warn(f"호출 {raw}: 모르는 문"); return
         self._load_targets()
-        if door not in self.targets:
+        if SOCKET_CMD and door not in self.targets:     # ROS 방식은 봉투 유무를 detect_trash 로 현장에서 확인
             self.get_logger().warn(f"호출 문{door}: 봉투 없음 (nav_spawn_bag 로 놓은 문 {sorted(self.targets)})"); return
         if door == self.cur or door in self.queue:
             return
@@ -385,13 +427,50 @@ class Mission(Node):
             return False
         self.cur = self.queue.pop(0)
         self.repos_n = 0
+        if not SOCKET_CMD:                    # 봉투 위치를 ROS 로 물어봄 (ICD detect_trash) → 답 오면 _drive_to_bag
+            self._detect_fut, self._detect_t0 = None, self._now()
+            self._set("DETECTING")
+            return True
+        self._drive_to_bag()
+        return True
+
+    def _drive_to_bag(self):
         g = self.targets[self.cur]["arm_goal_world"]
         self.nav_retry["arm"] = 0
         self.navs["arm"].send(g["x"], g["y"], math.radians(g["yaw_deg"]))
         # Tray 목표 = Arm '목표' 자세 옆 일렬 자리. 동시 출발, 간격 유지는 _follow_tick
         self._follow_set("arm", self._dock_pose((g["x"], g["y"], math.radians(g["yaw_deg"]))))
         self._set("DRIVING")
-        return True
+
+    def _detect_tick(self, now):
+        """/echo_trash/detect_trash (map) → 봉투 월드 좌표 → Arm 접근 자세 계산 → 출발"""
+        if self._detect_fut is None:
+            if not self.cli_detect.service_is_ready():
+                if now - self._detect_t0 > ROS_SRV_WAIT_S:
+                    self.get_logger().error(f"[ADMIN_ALERT] {SRV_DETECT} 서비스가 안 보임 (isaac_sim_adapter.py 확인) → 정지")
+                    self._set("HALT")
+                else:
+                    self._log(f"{SRV_DETECT} 서비스 대기 중")
+                return
+            self._detect_fut = self.cli_detect.call_async(DetectTrash.Request(room_number=int(self.cur), target_frame=MAP_FRAME))
+            return
+        if not self._detect_fut.done():
+            return
+        r = self._detect_fut.result()
+        if not r.detected:
+            self.get_logger().warn(f"문{self.cur}: 봉투 감지 안 됨 ({r.message})")
+            self._after_door(False, "no_bag"); return
+        mx, my, mz = r.target.point.x, r.target.point.y, r.target.point.z
+        sx, sy, syaw = self.arm_sp
+        c, s_ = math.cos(math.radians(syaw)), math.sin(math.radians(syaw))
+        wx, wy = sx + c * mx - s_ * my, sy + s_ * mx + c * my          # map → 월드
+        yaw = DOOR_APPROACH_YAW_DEG[self.cur]
+        gx, gy = wx - APPROACH_DIST_M * math.cos(math.radians(yaw)), wy - APPROACH_DIST_M * math.sin(math.radians(yaw))
+        self.targets[self.cur] = {"bag": {"center": [wx, wy, mz]}, "bag_map": (mx, my, mz),
+                                  "arm_goal_world": {"x": gx, "y": gy, "yaw_deg": yaw}}
+        self.get_logger().info(f"문{self.cur}: 봉투 감지 map ({mx:.3f}, {my:.3f}) = 월드 ({wx:.3f}, {wy:.3f}) [{r.message}] "
+                               f"→ Arm 접근 ({gx:.3f}, {gy:.3f}, {yaw:.0f}°)")
+        self._drive_to_bag()
 
     # --- 따라가기 (Nav2) -------------------------------------------------------
     def _follow_set(self, leader, goal, fine=None):
@@ -535,6 +614,9 @@ class Mission(Node):
             elif self.queue:
                 self._log("Nav2 액션 서버 대기 중 (/arm_robot, /tray_robot navigate_to_pose) — nav2_dual.launch.py 켜졌는지 확인")
 
+        elif st == "DETECTING":
+            self._detect_tick(now)
+
         elif st == "DRIVING":
             nav = self.navs["arm"]
             s_ = nav.poll()
@@ -566,6 +648,19 @@ class Mission(Node):
                 self.get_logger().error("Tray 정렬 시간 초과 → 그대로 파지 시도")
                 self._start_pick(-1.0)
 
+        elif st == "PICKING" and not SOCKET_CMD:
+            if self._pick_fut.done():
+                r = self._pick_fut.result()
+                try:
+                    res = json.loads(r.message)
+                except ValueError:
+                    res = {"success": r.success, "message": r.message}
+                self._pick_done(res)
+            elif now - self.t_state > PICK_TIMEOUT_S * 6:     # 어댑터가 자체 시간 초과(점군 1200 s)로 먼저 대답함. 이건 마지막 안전장치
+                self._after_door(False, "pick_no_response")
+            else:
+                self._log(f"문{self.cur} 파지 중 ({SRV_PICK} 응답 대기)")
+
         elif st == "PICKING":
             if now - getattr(self, "_last_poll", 0.0) < PICK_POLL_S:
                 return
@@ -578,27 +673,7 @@ class Mission(Node):
             except Exception as e:  # noqa: BLE001
                 self.get_logger().warn(f"파지 상태 확인 실패 ({e})"); return
             if info["done"]:
-                res = info.get("result") or {}
-                if res.get("arm_not_stowed"):
-                    # 팔을 못 접은 채 멈춤 → 주행하면 팔이 부딪힘. 미션 정지, 사람 확인 필요
-                    self.get_logger().error(f"[ADMIN_ALERT] 문{self.cur}: 팔이 접히지 않은 채 정지 ({res.get('message')}) → 미션 정지, 확인 필요")
-                    self._set("HALT"); return
-                sp = res.get("suggested_base_pose")
-                if res.get("need_reposition") and sp and self.repos_n < MAX_REPOS:
-                    self.repos_n += 1
-                    self.repos_goal = (float(sp["x"]), float(sp["y"]))
-                    a = self.pose["arm"]
-                    self.get_logger().warn(f"문{self.cur} 재배치 {self.repos_n}/{MAX_REPOS} ({res.get('reposition_reason')}): "
-                                           f"Arm ({a[0]:.3f}, {a[1]:.3f}) → ({sp['x']:.3f}, {sp['y']:.3f}), 회전 없이 이동")
-                    self._follow_set("arm", None)       # 옮기는 동안 Tray 는 그대로, 도착 후 새 일렬 자리로 (Nav2)
-                    self._set("REPOSITION"); return
-                if res.get("need_reposition"):
-                    self.get_logger().error(f"문{self.cur} 재배치 {MAX_REPOS}회 넘음")
-                gained = self.weight - self.w_before
-                ok = gained > LOAD_OK_DELTA_KG
-                msg = (info.get("result") or {}).get("message", "")
-                self.get_logger().info(f"문{self.cur} 파지 끝: 무게 {self.w_before:.2f} → {self.weight:.2f} kg ({'성공' if ok else '실패'}) {msg}")
-                self._after_door(ok, msg)
+                self._pick_done(info.get("result") or {})
             elif now - self.t_state > PICK_TIMEOUT_S:
                 self._stop_pick()   # 팔이 움직이는 중에 로봇을 출발시키지 않게 먼저 파지 정지
                 self._after_door(False, f"pick_timeout (phase {info.get('phase')})")
@@ -620,13 +695,42 @@ class Mission(Node):
         elif st == "ELEVATOR":
             self._elev_tick(now)
 
+    def _pick_done(self, res):
+        """파지 결과 처리 (ROS 응답 / 소켓 상태 공통). res = PickTrash 응답 확장안 dict"""
+        if res.get("arm_not_stowed"):
+            # 팔을 못 접은 채 멈춤 → 주행하면 팔이 부딪힘. 미션 정지, 사람 확인 필요
+            self.get_logger().error(f"[ADMIN_ALERT] 문{self.cur}: 팔이 접히지 않은 채 정지 ({res.get('message')}) → 미션 정지, 확인 필요")
+            self._set("HALT"); return
+        sp = res.get("suggested_base_pose")
+        if res.get("need_reposition") and sp and self.repos_n < MAX_REPOS:
+            self.repos_n += 1
+            # yaw_deg 가 오면 방향도 되돌림 (12-01: pick_guard 정지 시 팔이 차체를 돌려 놓았을 수 있음 → 처음 방향으로)
+            #   예전 파지(classic) 재배치는 그대로 '회전 없이' (guard 응답에만 방향 복귀)
+            self.repos_goal = (float(sp["x"]), float(sp["y"]),
+                               math.radians(float(sp["yaw_deg"])) if res.get("guard") and sp.get("yaw_deg") is not None else None)
+            a = self.pose["arm"]
+            self.get_logger().warn(f"문{self.cur} 재배치 {self.repos_n}/{MAX_REPOS} ({res.get('reposition_reason')}): "
+                                   f"Arm ({a[0]:.3f}, {a[1]:.3f}, {math.degrees(a[2]):.1f}°) → ({sp['x']:.3f}, {sp['y']:.3f}"
+                                   + (", 회전 없이 이동)" if self.repos_goal[2] is None else f", {math.degrees(self.repos_goal[2]):.1f}° 방향 복귀)"))
+            self._follow_set("arm", None)       # 옮기는 동안 Tray 는 그대로, 도착 후 새 일렬 자리로 (Nav2)
+            self._set("REPOSITION"); return
+        if res.get("need_reposition"):
+            self.get_logger().error(f"문{self.cur} 재배치 {MAX_REPOS}회 넘음")
+        gained = self.weight - self.w_before
+        ok = gained > LOAD_OK_DELTA_KG
+        msg = res.get("message", "")
+        self.get_logger().info(f"문{self.cur} 파지 끝: 무게 {self.w_before:.2f} → {self.weight:.2f} kg ({'성공' if ok else '실패'}) {msg}")
+        self._after_door(ok, msg)
+
     def _drive_reposition(self, now):
         a = self.pose["arm"]
         if a is None:
             return
         ex, ey = self.repos_goal[0] - a[0], self.repos_goal[1] - a[1]
         dist = math.hypot(ex, ey)
-        if dist < REPOS_TOL_M or now - self.t_state > REPOS_TIMEOUT_S:
+        gyaw = self.repos_goal[2] if len(self.repos_goal) > 2 else None
+        yaw_ok = gyaw is None or abs(_wrap(gyaw - a[2])) < GOTO_END_YAW_TOL
+        if (dist < REPOS_TOL_M and yaw_ok) or now - self.t_state > REPOS_TIMEOUT_S:
             self.pub_arm.publish(Twist())
             if dist >= REPOS_TOL_M:
                 self.get_logger().warn(f"재배치 이동 시간 초과 (남은 {dist:.3f} m) → 이 자리에서 재파지")
@@ -637,8 +741,11 @@ class Mission(Node):
         c, s = math.cos(a[2]), math.sin(a[2])
         bx, by = c * ex + s * ey, -s * ex + c * ey        # 몸 기준 (차 방향은 안 바꿈)
         dir_body = math.atan2(by, bx)
-        if self._clear(dir_body, self.arm_scan) < REPOS_FRONT_STOP_M:
+        if dist >= REPOS_TOL_M and self._clear(dir_body, self.arm_scan) < REPOS_FRONT_STOP_M:
             self.pub_arm.publish(Twist()); self._log("재배치: 진행 방향 장애물 → 정지"); return
+        if gyaw is not None:                              # 자리 + 방향 (홀로노믹, 이동 중 방향 보정)
+            self._goto("arm", self.repos_goal[0], self.repos_goal[1], gyaw, True)
+            return
         sp = max(0.03, min(REPOS_V, 0.8 * dist))
         cmd = Twist()
         cmd.linear.x, cmd.linear.y = sp * bx / dist, sp * by / dist
@@ -659,6 +766,18 @@ class Mission(Node):
         self.w_before = self.weight
         door = DOOR_NAMES[self.cur]
         self.get_logger().info(f"문{self.cur} 싣기 시작 (Tray 간격 {gap:.3f} m, 투입 자리 {self.loaded})")
+        if not SOCKET_CMD:                    # ICD pick_and_load (끝날 때 대답, 수 분)
+            if not self.cli_pick.wait_for_service(timeout_sec=ROS_SRV_WAIT_S):
+                self.get_logger().error(f"{SRV_PICK} 서비스가 안 보임 (isaac_sim_adapter.py 확인)")
+                self._after_door(False, "pick_service_missing"); return
+            req = PickTrash.Request(current_load_count=int(self.loaded))
+            mx, my, mz = self.targets[self.cur].get("bag_map") or world_to_map(*self.targets[self.cur]["bag"]["center"][:2], 0.0, self.arm_sp)[:2] + (0.0,)
+            req.target.header.frame_id = MAP_FRAME
+            req.target.header.stamp = self.get_clock().now().to_msg()
+            req.target.point.x, req.target.point.y, req.target.point.z = float(mx), float(my), float(mz)
+            self._pick_fut = self.cli_pick.call_async(req)
+            self.get_logger().info(f"  {SRV_PICK} 요청 (map {mx:.3f}, {my:.3f}, 적재 {self.loaded}개)")
+            self._set("PICKING"); return
         fp = str(PICK_SCRIPT.resolve())
         code = (f"import builtins\nbuiltins._nav_pick_door = {door!r}\nbuiltins._nav_drop_slot = {self.loaded}\n"
                 f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n")
@@ -765,23 +884,24 @@ class Mission(Node):
             ("drive", "arm", [(ARM_HALL_X, a2[1], 180.0), (ARM_HALL_X, ARM_HALL_Y, 180.0)]),
             ("press", "hall_upper"),
             ("drive", "arm", [(ARM_HALL_X, a2[1], 180.0)]),
-            ("elev", "upper"),
+            # 승강장 호출: 카가 이미 2층에 있으면 버튼 누르는 동안 문이 열려 버림 → '닫힘 먼저' 없이 열림만 봄 (12-01)
+            ("elev", "upper", False),
             # 탑승: Tray(안쪽 자리) 먼저 → Arm. 차 방향 180 그대로 옆으로 들어감 (4륜 조향, 차체 0.80 m 가 문 0.90 m 폭 방향)
             ("drive", "tray", [(ELEV_X, t2[1], 180.0), (ELEV_X, TRAY_IN_CAR_Y, 180.0)]),
             ("drive", "arm", [(ELEV_X, a2[1], 180.0), (ELEV_X, ARM_IN_CAR_Y, 180.0), (ARM_PRESS_X, ARM_IN_CAR_Y, 180.0)]),
             ("press", "car"),                                  # 카 안 '내려가는' 버튼 → 문 닫히고 B1 로
-            ("elev", "lower"),
+            ("elev", "lower", True),                           # 카 안 버튼 직후엔 문이 아직 열림 → 닫힘을 본 뒤 다시 열림 = 도착
             # 하차: 문 쪽(Arm) 먼저 → 쓰레기통 앞, 그다음 Tray 가 Arm 북쪽에
             ("drive", "arm", [(ELEV_X, ARM_IN_CAR_Y, 180.0), (ELEV_X, CAR_EXIT_Y, 180.0), ARM_B1_FINAL if ARM_DUMP else ARM_B1_PARK]),
             ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), TRAY_B1_FINAL if ARM_DUMP else TRAY_B1_DUMP]),
             # 배출: Arm 팔로 바구니 봉투를 하나씩 쓰레기통에 (팀원 nov_30 ArmPickPlace). 봉투가 멀면 Tray 180° 회전 요청이 옴
             *([("isaac", "import builtins\nbuiltins._elev_robot.dump_basket_to_bin()\n"), ("wait", DUMP_WAIT_S)]
-              if TELEPORT_DUMP else [("armdump",)] if ARM_DUMP else [("traydump",)]),
+              if TELEPORT_DUMP else [("armdump",)] if ARM_DUMP else [("traydump",)] if DUMP_SOCKET else [("unload",)]),
             # 다시 탑승: Tray(안쪽) 먼저 → Arm
             ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), (ELEV_X, TRAY_IN_CAR_Y, 180.0)]),
             ("drive", "arm", [(ELEV_X, CAR_EXIT_Y, 180.0), (ELEV_X, ARM_IN_CAR_Y, 180.0), (ARM_PRESS_X, ARM_IN_CAR_Y, 180.0)]),
             ("press", "car"),                                  # 카 안 버튼 → 문 닫히고 2층으로
-            ("elev", "upper"),
+            ("elev", "upper", True),
             # 2층 하차: 문 쪽(Arm) 먼저 → 시작 자리, 그다음 Tray
             ("drive", "arm", [(ELEV_X, ARM_IN_CAR_Y, 180.0), (ELEV_X, a2[1], 180.0), (a2[0], a2[1], a2[2])]),
             ("drive", "tray", [(ELEV_X, t2[1], 180.0), (t2[0], t2[1], t2[2])]),
@@ -790,7 +910,7 @@ class Mission(Node):
         ]
         self.ei, self.e_t0, self.e_wp = 0, self._now(), 0
         if RESUME_DUMP:      # 이미 B1 쓰레기통 앞에 있음 (엘리베이터 제어기도 붙어 있음) → 팔 투입부터 이어서
-            self.ei = next(i for i, st in enumerate(self.eseq) if st[0] in ("armdump", "traydump", "wait"))
+            self.ei = next(i for i, st in enumerate(self.eseq) if st[0] in ("armdump", "traydump", "unload", "wait"))
             if TELEPORT_DUMP:
                 self.ei -= 1
             self.get_logger().info(f"--resume-dump: 엘리베이터 순서 {self.ei + 1}/{len(self.eseq)} (B1 배출) 부터 이어서")
@@ -805,10 +925,11 @@ class Mission(Node):
             st = self.eseq[self.ei]
             # 12-01 버그: dict 안 f-string 은 전부 미리 계산됨 → 인자 없는 ("armdump",) 에서 st[1] IndexError 로 미션이 죽음
             arg = st[1] if len(st) > 1 else ""
-            desc = {"isaac": "Isaac 명령", "elev": f"엘리베이터 {arg} 문 열림 대기", "wait": "대기", "amcl": "AMCL 위치 다시 잡기",
-                    "press": f"Arm 팔로 버튼 누르기 ({arg})",
+            desc = {"isaac": "Isaac 명령", "elev": f"엘리베이터 {arg} 문 열림 대기" + ("" if ELEV_SOCKET else " (Arm 라이다로 판단)"), "wait": "대기", "amcl": "AMCL 위치 다시 잡기",
+                    "press": f"Arm 팔로 버튼 누르기 ({arg})" + ("" if SOCKET_CMD else f" — ROS 액션 {ACT_PRESS}"),
                     "armdump": "Arm 팔로 바구니 봉투 → 쓰레기통 투입",
-                    "traydump": "Tray 바구니 기울여 쓰레기통에 쏟기 (덤프)"}.get(st[0], st[0])
+                    "traydump": "Tray 바구니 기울여 쓰레기통에 쏟기 (덤프, 소켓)",
+                    "unload": f"Tray 덤프 배출 요청 (ROS 서비스 {SRV_UNLOAD_TRAY})"}.get(st[0], st[0])
             if st[0] == "drive":
                 desc = f"{st[1]} cmd_vel → " + " → ".join(f"({x:.2f}, {y:.2f}, {yw:.0f}°)" for x, y, yw in st[2])
             elif st[0] == "isaac":
@@ -837,6 +958,8 @@ class Mission(Node):
                 if line.startswith("[ElevRobot]"):
                     self.get_logger().info("    " + line)
             self._elev_next()
+        elif kind == "elev" and not ELEV_SOCKET:
+            self._door_tick(now, step[1], step[2] if len(step) > 2 else True)
         elif kind == "elev":
             if now - self._e_poll < ELEV_POLL_S:
                 return
@@ -856,8 +979,12 @@ class Mission(Node):
         elif kind == "wait":
             if now - self.e_t0 >= step[1]:
                 self._elev_next()
+        elif kind == "unload":
+            self._unload_tick(now)
         elif kind in ("armdump", "traydump"):
             self._armdump_tick(now, "tray_dump" if kind == "traydump" else "arm_dump")
+        elif kind == "press" and not SOCKET_CMD:
+            self._press_tick(now, step[1])
         elif kind == "press":
             if self.e_wp == 0:                       # 처음: 누르기 시작 명령
                 try:
@@ -904,6 +1031,130 @@ class Mission(Node):
                     self._elev_next()
                 else:
                     self.e_wp += 1
+
+    def _press_tick(self, now, which):
+        """ICD 액션 /echo_trash/press_button. e_wp: 0 = 서버 대기·목표 보냄, 1 = 수락 대기, 2 = 결과 대기"""
+        if self.e_wp == 0:
+            if not self.act_press.server_is_ready():
+                if now - self.e_t0 > ROS_SRV_WAIT_S:
+                    self.get_logger().error(f"[ADMIN_ALERT] {ACT_PRESS} 액션 서버가 안 보임 (isaac_sim_adapter.py 확인) → 정지")
+                    self._set("HALT")
+                else:
+                    self._log(f"{ACT_PRESS} 액션 서버 대기 중")
+                return
+            self._press_goal_fut = self.act_press.send_goal_async(
+                PressButton.Goal(button=which),
+                feedback_callback=lambda fb: self.get_logger().info(f"    [버튼] {fb.feedback.phase}"))
+            self.e_wp = 1
+            return
+        if self.e_wp == 1:
+            if not self._press_goal_fut.done():
+                return
+            gh = self._press_goal_fut.result()
+            if not gh.accepted:
+                self.get_logger().error(f"[ADMIN_ALERT] 버튼 {which} 목표 거절 → 정지"); self._set("HALT"); return
+            self._press_res_fut = gh.get_result_async()
+            self.e_wp = 2
+            return
+        if not self._press_res_fut.done():
+            if now - self.e_t0 > PRESS_TIMEOUT_S * 3:
+                self.get_logger().error(f"[ADMIN_ALERT] 버튼 {which} 결과 응답 없음 → 정지"); self._set("HALT")
+            return
+        r = self._press_res_fut.result().result
+        if r.success:
+            self.get_logger().info(f"    버튼 {which}: {r.message} ({now - self.e_t0:.1f} s)")
+            self._elev_next()
+        else:
+            self.get_logger().error(f"[ADMIN_ALERT] 버튼 {which} 누르기 실패: {r.message} → 정지"); self._set("HALT")
+
+    def _door_open_ratio(self, who="arm"):
+        """라이다 빔 중 승강장 문 구간을 향하는 것의 '뚫림' 비율 (0 = 닫힘, 1 = 열림). 판단 못 하면 (None, 빔 수)"""
+        scan, p = self.arm_scan, self.pose[who]
+        if scan is None or p is None:
+            return None, 0
+        x, y, yaw = p[0], p[1], p[2]
+        n_hit = n_pass = 0
+        for i, r in enumerate(scan.ranges):
+            th = yaw + scan.angle_min + i * scan.angle_increment     # 빔 월드 방향 (라이다 축 = 차체 축)
+            sy = math.sin(th)
+            if abs(sy) < 1e-3:
+                continue
+            t = (DOOR_Y - y) / sy                                  # 문 면까지 빔 길이
+            if t <= 0.0:
+                continue
+            hx = x + t * math.cos(th)
+            if not DOOR_X0 <= hx <= DOOR_X1:
+                continue
+            # inf/nan = '모름' 으로 뺌: 라이다가 ±45°·±135° 에 10° 씩 항상 inf (차체 모서리 조향 기둥 가림, 12-01 확인)
+            #   → 예전엔 inf 를 '뚫림' 으로 세서 닫힌 문이 57% 열림으로 나옴. 열린 문 너머엔 카 벽/방 벽이 있어 거리가 나옴
+            if not math.isfinite(r) or r < scan.range_min or r > scan.range_max:
+                continue
+            n_hit += 1
+            if r > t + DOOR_PASS_M:
+                n_pass += 1
+        return (n_pass / n_hit if n_hit >= DOOR_MIN_BEAMS else None), n_hit
+
+    def _door_tick(self, now, floor, need_closed=True):
+        """엘리베이터 도착 대기 (라이다). 닫힘을 먼저 본 뒤 열림이 DOOR_OPEN_HOLD_S 유지되면 다음 단계.
+        (카 안 버튼 직후엔 문이 아직 열려 있음 → '닫혔다가 다시 열림' 을 봐야 도착)
+        need_closed=False: 승강장 호출 — 카가 이미 그 층이면 버튼 누르는 사이 문이 열려 닫힘을 영영 못 봄
+          (12-01 시험: 문 99% 열림인데 '닫힘 봄=False' 로 대기 → Tray 출발 안 함) → 열림 1 s 유지만 봄"""
+        if self.e_wp == 0:
+            self._door_closed_seen, self._door_open_t = not need_closed, None
+            self.e_wp = 1
+        ratio, n = self._door_open_ratio()
+        if ratio is None:
+            self._log(f"문 판단 불가 (문 쪽 빔 {n}개)")
+        elif ratio <= DOOR_CLOSED_RATIO:
+            if not self._door_closed_seen:
+                self.get_logger().info(f"    [라이다] 엘리베이터 문 닫힘 확인 (뚫림 {ratio:.0%}, 빔 {n}개) → {floor} 도착 기다림")
+            self._door_closed_seen, self._door_open_t = True, None
+        elif ratio >= DOOR_OPEN_RATIO and self._door_closed_seen:
+            if self._door_open_t is None:
+                self._door_open_t = now
+            elif now - self._door_open_t >= DOOR_OPEN_HOLD_S:
+                self.get_logger().info(f"    [라이다] 엘리베이터 {floor} 문 열림 (뚫림 {ratio:.0%}, 빔 {n}개, {now - self.e_t0:.1f} s)")
+                self._elev_next()
+                return
+        else:
+            self._door_open_t = None
+        self._log(f"문 뚫림 {ratio if ratio is None else round(ratio, 2)} (빔 {n}개), 닫힘 봄={self._door_closed_seen}")
+        if now - self.e_t0 > ELEV_TIMEOUT_S:
+            self.get_logger().error(f"[ADMIN_ALERT] 엘리베이터 {floor} 문 열림을 라이다로 못 봄 (뚫림 {ratio}, 빔 {n}개) → 정지. "
+                                    "예비: --elev-socket"); self._set("HALT")
+
+    def _unload_tick(self, now):
+        """ROS 서비스로 덤프 배출. e_wp: 0 = 서버 대기·요청, 1 = 응답 대기 (배출 끝나야 대답, 약 15 s)"""
+        if self.e_wp == 0:
+            if not self.cli_unload.service_is_ready():
+                if now - self.e_t0 > UNLOAD_SRV_WAIT_S:
+                    self.get_logger().error(f"[ADMIN_ALERT] {SRV_UNLOAD_TRAY} 서비스가 안 보임 (Isaac 쪽 elevator_robot ROS 서비스 확인, "
+                                            "ROS_DOMAIN_ID/RMW 일치 확인) → 정지. 예비: --dump-socket")
+                    self._set("HALT")
+                else:
+                    self._log(f"{SRV_UNLOAD_TRAY} 서비스 대기 중")
+                return
+            self._unload_fut = self.cli_unload.call_async(Trigger.Request())
+            self.get_logger().info(f"    {SRV_UNLOAD_TRAY} 요청 보냄 → 배출 끝나면 응답")
+            self.e_wp = 1
+            return
+        if not self._unload_fut.done():
+            if now - self.e_t0 > DUMP_TIMEOUT_S:
+                self.get_logger().error("[ADMIN_ALERT] 배출 응답 시간 초과 → 정지"); self._set("HALT")
+            return
+        r = self._unload_fut.result()
+        try:
+            info = json.loads(r.message)
+        except ValueError:
+            info = {"message": r.message}
+        for line in info.get("log", []):
+            self.get_logger().info("    [배출] " + line)
+        self.get_logger().info(f"    배출 응답: success={r.success}, {info.get('ok')}/{info.get('n')} {info.get('results', info.get('message'))} "
+                               f"({now - self.e_t0:.0f} s)")
+        if not r.success and not DUMP_CONTINUE:
+            self.get_logger().error("[ADMIN_ALERT] 배출 실패 → 쓰레기통 앞에서 정지 (확인 후 --resume-dump, 그냥 진행은 --dump-continue)")
+            self._set("HALT"); return
+        self._elev_next()
 
     def _armdump_tick(self, now, fn="arm_dump"):
         """e_wp: 0 = 시작 명령, 1 = 진행 감시, 2 = Tray 180° 회전 중"""
@@ -995,6 +1246,7 @@ class Mission(Node):
             bx, by = c * ex + s * ey, -s * ex + c * ey
             sp = max(FINE_V_MIN, min(GOTO_V_MAX, 0.8 * dist if final else GOTO_V_MAX))
             cmd.linear.x, cmd.linear.y = sp * bx / dist, sp * by / dist
+            cmd.angular.z = max(-GOTO_W_TRIM, min(GOTO_W_TRIM, GOTO_K_YAW * yerr))   # 가면서 방향 유지
         (self.pub_arm if who == "arm" else self.pub_tray).publish(cmd)
         self._log(f"{who} cmd_vel: 남은 {dist:.2f} m, {math.degrees(yerr):.1f}°")
         return False

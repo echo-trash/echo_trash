@@ -15,7 +15,8 @@ map 프레임 = Arm 시작 자세(mm_config.SPAWN_ELEVATOR) 기준 (지도를 �
 
 실행 (Isaac 과 같은 ROS_DOMAIN_ID, 저장소 루트):
   ros2 launch isaac_sim/nav2_test/nav2_dual.launch.py map:=maps/corridor.yaml
-  rviz 는 기본으로 안 띄움 (Nav2 동작과 무관). 화면이 필요할 때만 rviz:=arm | tray | both
+  rviz 는 기본으로 안 띄움 (Nav2 동작과 무관). 화면이 필요할 때만 rviz:=combined | arm | tray | both
+    combined = 한 창에 두 로봇 (nav2_dual.rviz: 지도·차체 외곽·AMCL 입자·라이다·전역/지역 경로, 주황 Arm / 파랑 Tray) ← 발표용
 ⚠ tray_follower.py 는 같이 켜지 말 것 (Tray cmd_vel 을 두 군데서 보내 싸움)
 """
 import importlib.util
@@ -80,7 +81,6 @@ def _robot_files(robot: str, nav2_params: str, out_dir: Path):
     rviz = (HERE / "nav2_test.rviz").read_text(encoding="utf-8").replace(BASE_NAME, robot)
     for t in RVIZ_NS_TOPICS:
         rviz = rviz.replace(f"Value: {t}", f"Value: /{robot}{t}")
-    # (rviz 'Nav2 Goal' 버튼은 네임스페이스 없는 액션으로 보냄 → 수동 목표는 mission_runner/CLI 로)
     return (_write(amcl, "amcl_params.yaml", out_dir), _write(nav, nav2_params, out_dir),
             _write(rviz, "nav2_test.rviz", out_dir), (ix, iy, iyaw))
 
@@ -113,8 +113,15 @@ def _setup(context):
                 launch_arguments={**common, "params_file": nav_f}.items()),
         ]))
         if rviz_sel in ("both", robot.split("_")[0]):
-            acts.append(Node(package="rviz2", executable="rviz2", name=f"rviz_{robot}", arguments=["-d", rviz_f],
-                             parameters=[{"use_sim_time": True}], output="screen"))
+            # 12-01: rviz 를 로봇 네임스페이스에 띄움 → Nav2 패널이 /<robot>/lifecycle_manager_* 에 상태를 물어 'active' 로 표시
+            #   (네임스페이스 없이 띄우면 /lifecycle_manager_navigation 을 찾다가 'unknown' — Nav2 는 실제로 active 인데)
+            #   패널의 Nav2 Goal 도 /<robot>/navigate_to_pose 로 감. /tf 는 Isaac 것 그대로 (위 ⚠)
+            acts.append(Node(package="rviz2", executable="rviz2", name=f"rviz_{robot}", namespace=robot, arguments=["-d", rviz_f],
+                             parameters=[{"use_sim_time": True}], output="screen",
+                             remappings=[("/tf", "/tf"), ("/tf_static", "/tf_static"), ("tf", "/tf"), ("tf_static", "/tf_static")]))
+    if rviz_sel == "combined":
+        acts.append(Node(package="rviz2", executable="rviz2", name="rviz_dual", arguments=["-d", str(HERE / "nav2_dual.rviz")],
+                         parameters=[{"use_sim_time": True}], output="screen"))
     return acts
 
 
@@ -122,6 +129,6 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("map", default_value="maps/corridor.yaml", description="저장된 지도 yaml (이 폴더 기준 또는 절대경로)"),
         DeclareLaunchArgument("nav2_params", default_value="nav2_params_omni.yaml", description="이 폴더의 Nav2 설정 (옆 이동 허용판)"),
-        DeclareLaunchArgument("rviz", default_value="none", description="none(기본) | arm | tray | both"),
+        DeclareLaunchArgument("rviz", default_value="none", description="none(기본) | combined(한 창에 두 대) | arm | tray | both"),
         OpaqueFunction(function=_setup),
     ])
