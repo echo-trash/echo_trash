@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -280,11 +281,13 @@ def _footprint_free(grid, mx, my, myaw) -> bool:
 
 
 class Mission(Node):
-    def __init__(self, initial_doors, use_elevator=True, elevator_only=False):
+    def __init__(self, initial_doors, use_elevator=True, elevator_only=False, use_vision=False, vision_model="v6"):
         super().__init__("mission_runner", parameter_overrides=[
             rclpy.parameter.Parameter("use_sim_time", rclpy.parameter.Parameter.Type.BOOL, True)])
+        self.use_vision = bool(use_vision)
+        self.vision_model = str(vision_model)
         self.host = self.declare_parameter("isaac_host", ISAAC_HOST).value
-        self.port = int(self.declare_parameter("isaac_port", ISAAC_PORT).value)
+        self.port = int(self.declare_parameter("isaac_port", int(os.environ.get("ECHO_ISAAC_PORT", str(ISAAC_PORT)))).value)
         self.arm_sp = _spawn("assets/robot/mobile_manipulator/mm_config.py")
         self.tray_sp = _spawn("assets/robot/tray_amr/tray_config.py")
         self.targets = {}
@@ -658,6 +661,20 @@ class Mission(Node):
         self.pub_tray.publish(Twist())
         self.w_before = self.weight
         door = DOOR_NAMES[self.cur]
+        if self.use_vision:
+            self.get_logger().info(f"문{self.cur} [VISION_PICK 풀 알고리즘] YOLO({self.vision_model})+Lock+촉각하강+Tray적재 시작...")
+            _repo_root = str(Path(__file__).resolve().parents[2])
+            if _repo_root not in sys.path:
+                sys.path.insert(0, _repo_root)
+            from src.part3_perception.vision_pick.nav_vision_bridge import run_full_vision_pick_and_load
+            vres = run_full_vision_pick_and_load(self.host, self.port, door, slot_idx=self.loaded, model_name=self.vision_model)
+            if not vres.get("ok"):
+                self.get_logger().error(f"문{self.cur} [VISION_PICK] 실패: {vres}")
+                self._after_door(False, f"vp_{vres.get('reason', 'failed')}"); return
+            self.get_logger().info(
+                f"문{self.cur} [VISION_PICK] 파지·적재 성공! (frames={vres['n_frames']}, grip={vres['grip_why']}, clr={vres['min_clr_cm']}cm)"
+            )
+            self._after_door(True, "vision_pick_ok"); return
         self.get_logger().info(f"문{self.cur} 싣기 시작 (Tray 간격 {gap:.3f} m, 투입 자리 {self.loaded})")
         fp = str(PICK_SCRIPT.resolve())
         code = (f"import builtins\nbuiltins._nav_pick_door = {door!r}\nbuiltins._nav_drop_slot = {self.loaded}\n"
@@ -1035,8 +1052,20 @@ def main():
     doors = []
     if "--doors" in sys.argv:
         doors = [int(x) for x in sys.argv[sys.argv.index("--doors") + 1:] if x.isdigit()]
+    use_vision = "--vision" in sys.argv
+    vision_model = "v6"
+    if "--vision-model" in sys.argv:
+        vm_i = sys.argv.index("--vision-model") + 1
+        if vm_i < len(sys.argv):
+            vision_model = sys.argv[vm_i]
     rclpy.init()
-    n = Mission(doors, use_elevator="--no-elevator" not in sys.argv, elevator_only="--elevator-only" in sys.argv or RESUME_DUMP or ELEV_FROM > 1)
+    n = Mission(
+        doors,
+        use_elevator="--no-elevator" not in sys.argv,
+        elevator_only="--elevator-only" in sys.argv or RESUME_DUMP or ELEV_FROM > 1,
+        use_vision=use_vision,
+        vision_model=vision_model,
+    )
     try:
         while rclpy.ok() and n.state != "DONE":
             rclpy.spin_once(n, timeout_sec=0.1)
