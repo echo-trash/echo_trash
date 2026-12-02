@@ -499,6 +499,7 @@ def main() -> None:
     ap.add_argument("--model", default="v6", help="YOLO 모델 (v6, v2 또는 .pt 경로)")
     ap.add_argument("--physics", default="rigid", choices=["rigid", "soft"], help="봉투 물리 모델 (rigid=Tier1 강체, soft=Tier3 FEM 연체)")
     ap.add_argument("--dry-run", action="store_true", help="PRE_GRASP 정렬까지만 수행 (하강/파지 생략)")
+    ap.add_argument("--wrist-cam-view", action="store_true", help="시작 시 Isaac Sim 뷰포트를 로봇팔 손목 D455 카메라 시점으로 전환")
     args = ap.parse_args()
 
     model_map = {
@@ -526,6 +527,17 @@ def main() -> None:
     _sync_all_pkg(args.host, args.port)
     setup_base_scene(args.host, args.port)
     spawn_bag_and_observe(args.host, args.port, args.bag, bag_x=args.bag_x, bag_yaw_deg=args.bag_yaw_deg, physics_mode=args.physics)
+    if args.wrist_cam_view:
+        exec_remote(
+            f"""
+import omni.usd
+from omni.kit.viewport.utility import get_active_viewport
+vp = get_active_viewport()
+if vp is not None and omni.usd.get_context().get_stage().GetPrimAtPath({cfg.camera.color_prim_path!r}).IsValid():
+    vp.set_active_camera({cfg.camera.color_prim_path!r})
+""",
+            host=args.host, port=args.port, timeout=10.0,
+        )
 
     perceptor = YoloSegPerceptor(cfg.perception)
     perceptor.load()

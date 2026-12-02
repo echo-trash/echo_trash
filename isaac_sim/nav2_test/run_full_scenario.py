@@ -40,6 +40,7 @@ ROBOT_NS = ("arm_robot", "tray_robot")
 
 ISAAC_HOST = "127.0.0.1"
 ISAAC_PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8227"))   # 우리 Isaac 코드 소켓 (팀원 인스턴스는 8226 — 건드리지 않음)
+WRIST_CAM_PRIM = "/World/arm_amr/m0609_2fgp20/Tool_2FGP20/Housing/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
 PLAY_SETTLE_S = 8.0           # Play 후 센서·TF 가 나오기까지 (12-01: 4 s 로는 Tray TF 가 늦어 Tray Nav2 기동 실패)
 NAV2_READY_TIMEOUT_S = 60.0   # 한 번 띄운 Nav2 가 '활성'이 될 때까지 대기
 NAV2_LAUNCH_TRIES = 2         # 기동 실패(활성 안 됨) 시 껐다가 다시 띄우는 횟수 포함 총 시도
@@ -207,11 +208,29 @@ def stop_nav2(proc: subprocess.Popen | None) -> None:
         say(f"⚠ 꺼지지 않고 남은 Nav2 노드 {left} → 다음 실행 전에 `kill {' '.join(str(p) for p, _ in left)}`")
 
 
+def set_viewport_to_wrist_camera(cam_prim: str = WRIST_CAM_PRIM) -> None:
+    """Isaac Sim 활성 뷰포트 카메라를 로봇팔 손목 D455 카메라로 전환."""
+    code = f"""
+import omni.usd
+from omni.kit.viewport.utility import get_active_viewport
+st = omni.usd.get_context().get_stage()
+vp = get_active_viewport()
+if vp is not None and st.GetPrimAtPath({cam_prim!r}).IsValid():
+    vp.set_active_camera({cam_prim!r})
+    print("VIEWPORT_CAM_OK:", {cam_prim!r})
+else:
+    print("VIEWPORT_CAM_SKIP: prim or viewport missing")
+"""
+    out = send_code(code, timeout=15.0)
+    say(f"손목 카메라 뷰포트 전환: {out.strip()}")
+
+
 def main() -> int:
     args = sys.argv[1:]
     skip_setup = "--skip-setup" in args
     nav2_running = "--nav2-running" in args
-    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running")]
+    wrist_cam_view = "--wrist-cam-view" in args
+    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running", "--wrist-cam-view")]
     if "--doors" not in mission_args and "--elevator-only" not in mission_args:
         mission_args = ["--doors", *DEFAULT_DOORS] + mission_args
 
@@ -228,6 +247,8 @@ def main() -> int:
                  f"  먼저 정리: kill {' '.join(str(p) for p, _ in left)}   (안 꺼지면 kill -9)")
     if not skip_setup:
         setup_scene()
+    if wrist_cam_view:
+        set_viewport_to_wrist_camera()
     log_dir = Path(tempfile.mkdtemp(prefix="echo_full_scenario_"))
     nav2 = None
     rc = 1
