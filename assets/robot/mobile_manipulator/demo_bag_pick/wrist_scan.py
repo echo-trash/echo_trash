@@ -2,6 +2,7 @@
 
 봉투 위치(정답)는 쓰지 않음: 문 위치(지도에 있는 정보) + 문 앞 BAG_ZONE_FROM_DOOR_M 지점을 바라봄.
 문 선택: builtins._scan_door (예 "Door_3_West") — mission_runner / yolo_detect 가 지정.
+구역 중심: builtins._scan_zone_xy = (x, y) 가 있으면 그 점 (12-02, 점선 구역 중심), 없으면 문 앞 BAG_ZONE_FROM_DOOR_M.
 끝나면 builtins._m13_state = {"phase": "scan_look", "done": True}. 그다음 YOLO 가 /arm_robot/wrist_camera/... 영상으로 인식.
 """
 import builtins
@@ -27,6 +28,11 @@ lo, hi = np.array(r.GetMin()), np.array(r.GetMax())
 n = np.array(DOOR_TO_CORRIDOR[door] + (0.0,))
 half = abs(float(np.dot(hi - lo, n))) / 2
 zone = (lo + hi) / 2 + n * (half + BAG_ZONE_FROM_DOOR_M)
+# 12-02: 점선 구역 중심(nav_spawn_bag 의 zone_center, 지도 정보)을 주면 그곳을 봄 (BAG_XY_OVERRIDE 로 옮긴 구역은 문 기준 계산과 다름)
+_zxy = getattr(builtins, "_scan_zone_xy", None)
+if _zxy is not None:
+    zone[0], zone[1] = float(_zxy[0]), float(_zxy[1])
+    builtins._scan_zone_xy = None
 zone[2] = BAG_ZONE_Z_M
 
 # 앞 동작 구독 정리 + 팔 스캔 자세 (pick_place_bags 의 FK/IK·ready 자세 함수 재사용, 파지 계획은 안 함)

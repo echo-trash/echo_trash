@@ -239,6 +239,10 @@ VMAX = 0.85                          # 빈손 관절 이동 최대 속도 (rad/s
 #  결과(S["result"]) = PickTrash.srv 응답 확장안: success / message / need_reposition / suggested_base_pose / reposition_reason
 #  실제 이동은 코디네이터(Part 2 역할, pick_with_reposition.py)가 /arm_robot/cmd_vel 로 수행한 뒤 이 스크립트를 다시 실행
 REPOSITION_MODE = bool(getattr(builtins, "_reposition_mode", False))
+# 자리 미리 고르기 (12-02, WORKLOG 62, 사용자): YOLO 로 봉투를 찾은 직후, 다가가기 전에 '지금 자리에서 잡히는지' 계획만 세워 봄.
+#   잡히면 result = {success, plan_only, need_reposition False} → 그대로 파지 / 안 잡히면 기존 재배치 계산으로 갈 자리 제안.
+#   팔은 안 움직임 (nav_pick_bag 의 홈 되돌리기만). 점군 = YOLO 마스크 + depth (builtins._pc_scan, source 'yolo')
+PLAN_ONLY = bool(getattr(builtins, "_plan_only", False))
 TRAY_KEEPOUT_M = 0.80                 # Tray 차체 중심에서 이 반경 안 정차 금지 (두 차체 길이 0.752 m + 여유 5 cm)
 
 ARMJ = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
@@ -817,6 +821,8 @@ def request_reposition(bname: str, q_cur: np.ndarray, reason: str, prefer_closer
     """현재 위치에서 못 잡을 때: 봉투 둘레 정차 후보를 플래너로 미리 평가해 PickTrash 응답 형태로 반환."""
     Tw_b = link_T(v.get_link_transforms().reshape(len(lnk), 7), "base_link")
     bag_xy = bag_views[bname].get_transforms().reshape(-1)[:2].astype(float)
+    if (_pcs or {}).get("source") == "yolo" and GEOM_SOURCE.startswith("camera"):
+        bag_xy = np.asarray(_pcs.get("center_xy") or np.median(np.asarray(_pcs["pts_world"])[:, :2], axis=0), dtype=float)   # 12-02: 정답 대신 YOLO 위치
     # 충돌 금지 구역 = Tray 차체 중심 기준 (spawn_bags 가 builtins._tray_xy 지정, 없으면 투입 지점)
     tray_xy = np.asarray(getattr(builtins, "_tray_xy", builtins._bags[0]["drop"][:2]), dtype=float)[:2]
     res = _gp_mod.search_reposition_base_pose(
@@ -1063,6 +1069,16 @@ if not plan_ok and not S.get("done"):
     else:
         S["result"] = {"success": False, "need_reposition": False, "message": _why}
     S["done"] = True
+
+if PLAN_ONLY and not S.get("done"):
+    # 12-02 자리 미리 고르기: 여기까지 왔으면 지금 자리에서 파지·투입 계획이 섬 → 움직이지 않고 '여기서 됨' 으로 끝
+    S["result"] = {"success": True, "plan_only": True, "need_reposition": False, "message": "plan_ok_here",
+                   "geom": GEOM_SOURCE}
+    S["done"] = True
+    plan_ok = False
+    print(f"[pick] 자리 미리 고르기: 지금 자리에서 파지·투입 계획 OK (점군 {GEOM_SOURCE}) → 이동 없이 파지", flush=True)
+elif PLAN_ONLY:
+    print(f"[pick] 자리 미리 고르기: 지금 자리에서 안 됨 → 제안 {(S.get('result') or {}).get('suggested_base_pose')}", flush=True)
 
 if plan_ok:
     _b0 = builtins._bags[0]["name"]

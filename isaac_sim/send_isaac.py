@@ -1,14 +1,14 @@
 """Isaac Sim VS Code 익스텐션 소켓으로 파이썬 파일을 실행시키는 전송기.
-사용: python3 send_isaac.py <script.py> [--port 8227] [--host 127.0.0.1]
+사용: python3 send_isaac.py <script.py> [--port 8226] [--host 127.0.0.1]
 __file__ 을 실제 경로로 넣어 exec 하므로 스크립트가 자기 폴더 기준 경로를 찾을 수 있음.
 """
-import argparse, json, socket
+import argparse, json, os, socket
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
 ap.add_argument("script")
 ap.add_argument("--host", default="127.0.0.1")
-ap.add_argument("--port", type=int, default=8227)
+ap.add_argument("--port", type=int, default=int(os.environ.get("ECHO_ISAAC_PORT", "8226")))
 a = ap.parse_args()
 fp = str(Path(a.script).resolve())
 

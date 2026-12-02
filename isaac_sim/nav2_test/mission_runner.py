@@ -13,7 +13,7 @@
 이동 중인 문보다 번호가 큰 문이 호출되면 Nav2 목표를 바꿔 그 문부터 감 (정차해서 집는 중이면 끝까지 마침).
 
 필요한 것 (모두 같은 ROS_DOMAIN_ID):
-  Isaac(8227): setup_scene.py → nav_spawn_bag.py (봉투 3개) → Play
+  Isaac(8226): setup_scene.py → nav_spawn_bag.py (봉투 3개) → Play
   ros2 launch isaac_sim/nav2_test/nav2_dual.launch.py map:=maps/corridor.yaml   (Nav2 두 벌: /arm_robot, /tray_robot)
   ⚠ tray_follower.py 는 켜지 않음 (Tray 를 Nav2 가 몲)
   복귀 후 엘리베이터 → B1 쓰레기실 배출 → 2층 시작 자리 (12-01, 끄려면 --no-elevator, 이것만 시험: --elevator-only):
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -123,6 +124,19 @@ SRV_PICK = "/echo_trash/pick_and_load"
 ACT_PRESS = "/echo_trash/press_button"
 SOCKET_CMD = "--socket-cmd" in sys.argv or DetectTrash is None
 ROS_SRV_WAIT_S = 15.0          # 서버가 안 보이면 이만큼 기다린 뒤 실패 처리
+# 12-02 (WORKLOG 62): 봉투 위치를 YOLO(손목 D455)로 찾음. 봉투는 점선 구역 안 어디든 있을 수 있음
+#   → ① 구역 중심 기준 접근 자리로 이동 ② Tray 붙으면 detect_trash (YOLO + 지금 자리에서 잡히는지 계획)
+#   ③ 안 잡히면 어댑터가 준 자리로 짧게 이동(재배치 이동 재사용, 재배치 횟수엔 안 셈) ④ 파지
+#   truth = 예전처럼 출발 전에 정답 위치를 물어 바로 봉투 앞으로. (run_full_scenario --detect, 환경변수 ECHO_DETECT)
+# 12-02: 호출 버튼 UI(call_button_ui.py) 운영 — 한 바퀴(수거 → B1 배출 → 2층) 끝나도 종료하지 않고 다음 호출 대기.
+#   복귀·엘리베이터 중 들어온 호출은 모아 뒀다가 2층 시작 자리에 오면 바로 출동 (run_full_scenario --ui 가 붙임)
+WAIT_CALLS = "--wait-calls" in sys.argv
+# 12-02 (WORKLOG 64, ros2 launch): Nav2 가 '정말 활성' 인지 미션이 직접 확인한 뒤 출동 (예전엔 run_full_scenario 가 확인).
+#   액션 서버만 보면 안 됨 — 12-01: Tray 플래너 기동 실패로 비활성인데 액션 서버는 보여서 목표가 전부 즉시 실패
+NAV2_LIFECYCLE = ("lifecycle_manager_localization", "lifecycle_manager_navigation")
+NAV2_CHECK_S = 1.0             # 확인 주기 (시뮬)
+NAV2_SETTLE_S = 3.0            # 둘 다 활성 뒤 플래너·컨트롤러 여유
+DETECT_MODE = sys.argv[sys.argv.index("--detect") + 1] if "--detect" in sys.argv else os.environ.get("ECHO_DETECT", "yolo")
 # Arm 접근 자세 = 봉투에서 복도 쪽으로 APPROACH_DIST_M (nav_spawn_bag 과 같은 규칙). 방향 = 문마다 복도 쪽 → 봉투 (월드 yaw)
 APPROACH_DIST_M = 0.765
 DOOR_APPROACH_YAW_DEG = {1: 90.0, 2: -90.0, 3: 180.0}   # 예비: 예전처럼 엘리베이터 상태를 소켓으로 읽음   # 예비: 예전처럼 소켓으로 덤프 (ROS 안 될 때)
@@ -342,6 +356,11 @@ class Mission(Node):
         self.pose = {"arm": None, "tray": None}     # (x, y, yaw, v)
         self.weight, self.full, self.arm_scan = 0.0, False, None
         self.repos_n, self.repos_goal = 0, None
+        self.detect_after_dock = False              # YOLO: 구역 앞 도착·도킹 뒤 인식
+        self.deferred: list[int] = []               # --wait-calls: 복귀·엘리베이터 중 들어온 호출 (다음 출동)
+        self.nav2_cli = {(ns, lm): self.create_client(Trigger, f"/{ns}_robot/{lm}/is_active") for ns in ("arm", "tray") for lm in NAV2_LIFECYCLE}
+        self.nav2_active = {k: False for k in self.nav2_cli}
+        self.nav2_fut, self.nav2_t, self.nav2_ok_t = {}, -1e9, None
         # 따라가기: leader 가 가는 동안 follower 는 간격 유지하며 goal 로 (Nav2). goal=None 이면 follower 는 가만히
         self.follow = {"leader": "arm", "goal": None, "leader_done": False}
         self.nav_retry = {"arm": 0, "tray": 0}
@@ -375,7 +394,10 @@ class Mission(Node):
         if TARGET_JSON.is_file():
             t = json.loads(TARGET_JSON.read_text(encoding="utf-8"))
             for name, v in t.get("doors", {t["door"]: t}).items():
-                self.targets[int(v.get("door_num", name.split("_")[1]))] = v
+                n = int(v.get("door_num", name.split("_")[1]))
+                if n == getattr(self, "cur", None) and n in self.targets:
+                    continue      # 12-02: 처리 중인 문은 덮어쓰지 않음 (인식한 봉투 위치·접근 자리 유지, 이동 중 새 호출 때)
+                self.targets[n] = v
 
     def _now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -401,7 +423,13 @@ class Mission(Node):
         if door == self.cur or door in self.queue:
             return
         if self.state in ("RETURN", "ELEVATOR", "DONE"):
-            self.get_logger().warn(f"호출 문{door}: 복귀 중이라 다음 출동 때 처리"); return
+            if WAIT_CALLS:
+                if door not in self.deferred:
+                    self.deferred.append(door)
+                self.get_logger().info(f"호출 문{door}: 복귀·배출 중 → 2층 시작 자리에 오면 출동 (대기 {sorted(self.deferred, reverse=True)})")
+            else:
+                self.get_logger().warn(f"호출 문{door}: 복귀 중이라 이번엔 처리 안 함 (계속 받으려면 --wait-calls)")
+            return
         self.queue = sorted(set(self.queue + [door]), reverse=True)     # 내림차순 = 엘리베이터에서 가까운 순
         self.get_logger().info(f"호출 문{door} → 큐 {self.queue} (지금 {self.cur})")
         # 이동 중인데 더 큰 번호(= 먼저 가야 할 문)가 들어오면 목표 변경
@@ -427,6 +455,18 @@ class Mission(Node):
             return False
         self.cur = self.queue.pop(0)
         self.repos_n = 0
+        self.detect_after_dock = False
+        zone = (self.targets.get(self.cur) or {}).get("zone_center")
+        if not SOCKET_CMD and DETECT_MODE == "yolo" and zone:
+            # 구역 중심을 봉투 자리로 보고 같은 규칙(APPROACH_DIST_M, 문 방향)으로 접근 자리 → 도착 후 손목 카메라로 실제 위치
+            yaw = DOOR_APPROACH_YAW_DEG[self.cur]
+            gx, gy = zone[0] - APPROACH_DIST_M * math.cos(math.radians(yaw)), zone[1] - APPROACH_DIST_M * math.sin(math.radians(yaw))
+            self.targets[self.cur] = dict(self.targets[self.cur], arm_goal_world={"x": gx, "y": gy, "yaw_deg": yaw})
+            self.targets[self.cur].pop("bag_map", None)
+            self.detect_after_dock = True
+            self.get_logger().info(f"문{self.cur}: 점선 구역 중심 ({zone[0]:.3f}, {zone[1]:.3f}) 앞 ({gx:.3f}, {gy:.3f}, {yaw:.0f}°) 로 → 도착 후 YOLO 인식")
+            self._drive_to_bag()
+            return True
         if not SOCKET_CMD:                    # 봉투 위치를 ROS 로 물어봄 (ICD detect_trash) → 답 오면 _drive_to_bag
             self._detect_fut, self._detect_t0 = None, self._now()
             self._set("DETECTING")
@@ -460,6 +500,12 @@ class Mission(Node):
         if not r.detected:
             self.get_logger().warn(f"문{self.cur}: 봉투 감지 안 됨 ({r.message})")
             self._after_door(False, "no_bag"); return
+        try:
+            info = json.loads(r.message)
+        except ValueError:
+            info = {}
+        if info.get("source") == "yolo":
+            self._yolo_detected(r, info); return
         mx, my, mz = r.target.point.x, r.target.point.y, r.target.point.z
         sx, sy, syaw = self.arm_sp
         c, s_ = math.cos(math.radians(syaw)), math.sin(math.radians(syaw))
@@ -471,6 +517,29 @@ class Mission(Node):
         self.get_logger().info(f"문{self.cur}: 봉투 감지 map ({mx:.3f}, {my:.3f}) = 월드 ({wx:.3f}, {wy:.3f}) [{r.message}] "
                                f"→ Arm 접근 ({gx:.3f}, {gy:.3f}, {yaw:.0f}°)")
         self._drive_to_bag()
+
+    def _yolo_detected(self, r, info):
+        """YOLO 결과: 봉투 위치 기록 → 지금 자리에서 잡히면 바로 파지, 아니면 제안 자리로 짧게 이동 뒤 파지 (12-02)"""
+        mx, my, mz = r.target.point.x, r.target.point.y, r.target.point.z
+        sx, sy, syaw = self.arm_sp
+        c, s_ = math.cos(math.radians(syaw)), math.sin(math.radians(syaw))
+        wx, wy = sx + c * mx - s_ * my, sy + s_ * mx + c * my
+        self.targets[self.cur] = dict(self.targets[self.cur], bag_map=(mx, my, mz))
+        self.targets[self.cur]["bag"] = dict(self.targets[self.cur].get("bag") or {}, center=[wx, wy, mz])
+        self.get_logger().info(f"문{self.cur}: YOLO 봉투 월드 ({wx:.3f}, {wy:.3f}) 신뢰도 {info.get('conf')}, 구역 중심에서 {info.get('from_zone_cm')} cm "
+                               f"(정답 대비 {info.get('err_cm')} cm, 화면 {info.get('image')})")
+        sp, plan = info.get("suggested_base_pose"), info.get("plan")
+        a = self.pose["arm"]
+        if plan == "reposition" and sp and a:
+            self.repos_goal = (float(sp["x"]), float(sp["y"]), None)       # 차 방향 유지 (Tray 가 회전 없이 다시 붙게)
+            self.get_logger().info(f"문{self.cur}: 이 자리에선 잡기 어려움 ({info.get('plan_message')}) → Arm ({a[0]:.3f}, {a[1]:.3f}) → "
+                                   f"({sp['x']:.3f}, {sp['y']:.3f}) 로 옮긴 뒤 파지 (예상 {info.get('expected')})")
+            self._follow_set("arm", None)
+            self._set("REPOSITION"); return
+        if plan != "ok_here":
+            self.get_logger().warn(f"문{self.cur}: 자리 미리 고르기 결과 {plan} ({info.get('plan_message')}) → 이 자리에서 파지 시도 (실패하면 기존 재배치)")
+        t = self.pose["tray"]
+        self._start_pick(math.hypot(a[0] - t[0], a[1] - t[1]) if a and t else -1.0)
 
     # --- 따라가기 (Nav2) -------------------------------------------------------
     def _follow_set(self, leader, goal, fine=None):
@@ -602,6 +671,9 @@ class Mission(Node):
         if st not in ("PICKING", "HALT", "DONE"):
             self._follow_tick(now)
 
+        if st == "IDLE" and not self._nav2_ready(now):
+            return
+
         if st == "IDLE" and self.elevator_only:
             if self.pose["arm"] and self.pose["tray"]:
                 self.get_logger().info("엘리베이터만 시험 (--elevator-only)")
@@ -643,10 +715,10 @@ class Mission(Node):
                     ok = abs(gap - DOCK_GAP_M) < DOCK_GAP_TOL_M and t[3] < DOCK_STILL_V and not self.navs["tray"].busy()
                 self.still_since = (self.still_since or now) if ok else None
                 if self.still_since is not None and now - self.still_since >= DOCK_STILL_S:
-                    self._start_pick(gap); return
+                    self._docked(gap); return
             if now - self.t_state > DOCK_TIMEOUT_S:
-                self.get_logger().error("Tray 정렬 시간 초과 → 그대로 파지 시도")
-                self._start_pick(-1.0)
+                self.get_logger().error("Tray 정렬 시간 초과 → 그대로 다음 단계")
+                self._docked(-1.0)
 
         elif st == "PICKING" and not SOCKET_CMD:
             if self._pick_fut.done():
@@ -694,6 +766,26 @@ class Mission(Node):
 
         elif st == "ELEVATOR":
             self._elev_tick(now)
+
+    def _nav2_ready(self, now) -> bool:
+        """두 로봇 Nav2 lifecycle(위치 추정·주행) 모두 활성 + 여유 시간 → True. 한 번 되면 계속 True"""
+        if self.nav2_ok_t is not None:
+            return now - self.nav2_ok_t >= NAV2_SETTLE_S
+        for k, f in list(self.nav2_fut.items()):
+            if f.done():
+                self.nav2_active[k] = bool(f.result() and f.result().success)
+                del self.nav2_fut[k]
+        if all(self.nav2_active.values()):
+            self.nav2_ok_t = now
+            self.get_logger().info(f"Nav2 준비 완료 (두 로봇 위치 추정·주행 활성) → {NAV2_SETTLE_S:.0f} s 뒤 출동 가능")
+            return False
+        if now - self.nav2_t >= NAV2_CHECK_S:
+            self.nav2_t = now
+            for k, c in self.nav2_cli.items():
+                if not self.nav2_active[k] and k not in self.nav2_fut and c.service_is_ready():
+                    self.nav2_fut[k] = c.call_async(Trigger.Request())
+            self._log(f"Nav2 준비 대기 — 활성 {sum(self.nav2_active.values())}/{len(self.nav2_active)}")
+        return False
 
     def _pick_done(self, res):
         """파지 결과 처리 (ROS 응답 / 소켓 상태 공통). res = PickTrash 응답 확장안 dict"""
@@ -757,6 +849,14 @@ class Mission(Node):
             a = self.pose["arm"]
             self._follow_set("arm", self._dock_pose(a[:3]))
             self.follow["leader_done"] = True
+
+    def _docked(self, gap):
+        """도킹 끝: YOLO 모드 첫 도착이면 인식부터 (Tray 위치가 정해져야 투입 경로까지 계획 가능), 아니면 파지"""
+        if self.detect_after_dock:
+            self.detect_after_dock = False
+            self._detect_fut, self._detect_t0 = None, self._now()
+            self._set("DETECTING"); return
+        self._start_pick(gap)
 
     def _start_pick(self, gap):
         # 파지·운반·투입 동안 Tray 고정 (바구니가 움직이면 봉투가 떨어짐)
@@ -866,9 +966,19 @@ class Mission(Node):
                 self._start_elevator()
             else:
                 self.get_logger().info(f"시작 위치 도착 (둘 다) → 미션 끝. 적재 {self.weight:.2f} kg, 기록 {self.history}")
-                self._set("DONE")
+                self._trip_done()
         else:
             self._log(f"복귀 중: 앞장 {ld} {nav.status}, 따라옴 {fol.name} {fol.status}")
+
+    def _trip_done(self):
+        """한 바퀴 끝. --wait-calls 면 바구니 비운 상태로 다음 호출 대기 (모아 둔 호출이 있으면 바로 출동), 아니면 종료"""
+        if not WAIT_CALLS:
+            self._set("DONE"); return
+        self.loaded, self.cur, self.elevator_only = 0, None, False
+        self.queue = sorted(set(self.queue + self.deferred), reverse=True)
+        self.deferred = []
+        self.get_logger().info(f"한 바퀴 끝 → 호출 대기 (모아 둔 호출 {self.queue or '없음'})")
+        self._set("IDLE")
 
     # --- 엘리베이터 → B1 배출 → 2층 (12-01) ------------------------------------------
     def _start_elevator(self):
@@ -941,7 +1051,7 @@ class Mission(Node):
         self.e_t0, self.e_wp = self._now(), 0
         if self.ei >= len(self.eseq):
             self.get_logger().info(f"엘리베이터 → B1 배출 → 2층 시작 자리 완료 → 미션 끝. 기록 {self.history}")
-            self._set("DONE"); return
+            self._trip_done(); return
         self._elev_announce()
 
     def _elev_tick(self, now):
@@ -1287,7 +1397,10 @@ def main():
     doors = []
     if "--doors" in sys.argv:
         doors = [int(x) for x in sys.argv[sys.argv.index("--doors") + 1:] if x.isdigit()]
-    rclpy.init()
+    # 12-02: ros2 launch 의 Ctrl+C(SIGINT) 때 rclpy 기본 처리는 연결부터 끊음 → 아래 '정지 명령(cmd_vel 0)' 발행이 실패했음.
+    #   → rclpy 신호 처리 끄고 KeyboardInterrupt 로 받아, 정지 명령을 보낸 뒤 연결 종료
+    from rclpy.signals import SignalHandlerOptions
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     n = Mission(doors, use_elevator="--no-elevator" not in sys.argv, elevator_only="--elevator-only" in sys.argv or RESUME_DUMP or ELEV_FROM > 1)
     try:
         while rclpy.ok() and n.state != "DONE":

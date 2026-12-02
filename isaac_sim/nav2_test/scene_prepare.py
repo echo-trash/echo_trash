@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Echo Trash — 장면 준비 한 번 (echo_trash.launch.py 의 첫 단계, 12-02 jhk, WORKLOG 64)
+
+Isaac 장면 준비는 ROS 노드가 아니라 Isaac 안에서 도는 스크립트(코드 소켓으로 보냄)라서,
+launch 가 이 파일을 먼저 한 번 실행하고 '성공(코드 0)' 하면 Nav2·어댑터·미션·화면 노드를 띄운다.
+
+하는 일 (run_full_scenario.py 의 같은 함수 재사용):
+  1) Isaac 코드 소켓 연결 + ROS_DOMAIN_ID 가 Isaac 과 같은지
+  2) 이미 떠 있는 Nav2 런치 / 남은 Nav2 노드가 없는지 (같은 이름이 겹치면 Nav2 목표가 전부 실패 — 12-01 겪음)
+  3) 장면 준비: setup_scene.py → nav_spawn_bag.py (봉투·점선 구역) → 봉투 설정 → Play   (--skip-setup 이면 생략)
+  4) YOLO 인식이면 손목 카메라 ROS 발행 그래프 (wrist_cam_ros.py)
+
+실행 (보통은 launch 가 부름):
+  python3 isaac_sim/nav2_test/scene_prepare.py --pick camera --detect yolo [--skip-setup] [--nav2-running]
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_full_scenario as R  # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pick", default="camera", choices=("camera", "pointcloud", "classic"))
+    ap.add_argument("--detect", default="yolo", choices=("yolo", "truth"))
+    ap.add_argument("--skip-setup", action="store_true", help="장면을 다시 안 만들고 지금 상태(Play 중)에서")
+    ap.add_argument("--nav2-running", action="store_true", help="Nav2 를 따로 띄워 둠 (중복 검사 생략)")
+    a = ap.parse_args()
+
+    R.check_isaac()                                   # 안 맞으면 sys.exit (코드 1) → launch 가 나머지를 안 띄움
+    running = R.nav2_already_running()
+    if running and not a.nav2_running:
+        R.say(f"Nav2 런치가 이미 떠 있음 (pid {running}) → 두 벌이 겹치면 모든 Nav2 목표가 실패. 그쪽을 끄고 다시 (또는 nav2_running:=true)")
+        return 1
+    left = [] if running else R.nav2_leftovers()
+    if left:
+        R.say(f"이전 실행에서 남은 Nav2 노드 {left} → 먼저 정리: kill {' '.join(str(p) for p, _ in left)}")
+        return 1
+    if not a.skip_setup:
+        R.setup_scene(a.pick)
+    if a.detect == "yolo":
+        R.start_wrist_cam()
+    R.say("장면 준비 끝 → Nav2·어댑터·미션 시작")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

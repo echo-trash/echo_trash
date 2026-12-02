@@ -9,8 +9,8 @@ set -eo pipefail
 cd "$(dirname "$0")/.."
 source /opt/ros/jazzy/setup.bash
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-123}"      # 원격 Isaac 과 같은 값 (확인: 123)
-export ECHO_PICK=pointcloud ECHO_ISAAC_PORT=8227
-if ! (exec 3<>/dev/tcp/127.0.0.1/8227) 2>/dev/null; then
+export ECHO_PICK=pointcloud ECHO_ISAAC_PORT=${ECHO_ISAAC_PORT:-8226}
+if ! (exec 3<>/dev/tcp/127.0.0.1/$ECHO_ISAAC_PORT) 2>/dev/null; then
   python3 changro_integration/isaac_proxy.py > /tmp/echo_isaac_proxy.log 2>&1 &
   sleep 1; echo "[run] 중계기 시작 (로그 /tmp/echo_isaac_proxy.log)"
 fi

@@ -8,7 +8,10 @@
     실제 로봇이라면 이 자리에 팔 드라이버(Part 4)·인식(Part 3) 노드가 옴.
 
 제공 (전부 ICD / common_interfaces 이름):
-  /echo_trash/detect_trash   Service  common_interfaces/DetectTrash  (Part 3 대역: 봉투 위치를 Isaac 장면에서 직접 읽음 = 정답 인식)
+  /echo_trash/detect_trash   Service  common_interfaces/DetectTrash  (Part 3 대역)
+      ECHO_DETECT=yolo (기본, 12-02): 손목 D455 로 점선 구역을 보고 YOLO v9 마스크 + depth → 봉투 월드 위치,
+        이어서 그 점군으로 '지금 자리에서 잡히는지' 계획만 세워 봄 → 안 되면 갈 자리 제안 (message JSON 의 suggested_base_pose)
+      ECHO_DETECT=truth: 예전처럼 봉투 위치를 Isaac 장면에서 직접 읽음 (정답 인식)
   /echo_trash/pick_and_load  Service  common_interfaces/PickTrash    (Part 4: 팔로 봉투 집어 Tray 바구니에 투입)
   /echo_trash/press_button   Action   common_interfaces/PressButton  (Part 4: 엘리베이터 버튼을 팔로 누름)
   (/echo_trash/unload_tray 는 표준 타입이라 Isaac 안 elevator_robot.RosServices 가 직접 제공)
@@ -70,6 +73,12 @@ REPOS_AWAY_M = 0.06             # 재배치: 처음 차체 자리에서 '닿은 
 STOW_VMAX = 0.4                 # 빼기 속도 (rad/s)
 FOLD_VMAX = 0.8                 # 빈손 접기 속도 (팀원 pc_pick 과 같음)
 STOW_STEP_TIMEOUT_S = 30.0      # 12-01: 15 s 로는 6축 240° 회전을 못 끝내 '미접힘' → 미션 HALT
+# YOLO 인식 (12-02, WORKLOG 62): yolo_detect.py 를 YOLO 가상환경 파이썬으로 실행 (torch·ultralytics 는 시스템 ROS 파이썬에 없음)
+YOLO_PY = os.environ.get("ECHO_YOLO_PY", str(Path.home() / "venvs/yolo/bin/python"))
+YOLO_SCRIPT = REPO_ROOT / "isaac_sim/nav2_test/yolo_detect.py"
+YOLO_TIMEOUT_S = 120.0          # 스캔 자세 이동 + 모델 준비 + 추론
+YOLO_MAX_RANGE_M = 1.6          # Arm 차체 중심 ~ 구역 중심이 이보다 멀면 손목 카메라로 못 봄 → 먼저 구역 앞으로
+PLAN_ONLY_TIMEOUT_S = 180.0     # 자리 미리 고르기 (팔 홈 되돌리기 3 s + 계획, 안 되면 재배치 후보 15곳 계산)
 
 
 def _map_to_world(mx, my, sp):
@@ -90,7 +99,8 @@ class IsaacSimAdapter(Node):
         ActionServer(self, PressButton, ACT_PRESS, execute_callback=self._on_press, goal_callback=self._press_goal, callback_group=cb)
         self.picking = False
         self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "camera")).value
-        self.get_logger().info(f"파지 방식: {self.pick_mode}")
+        self.detect_mode = self.declare_parameter("detect_mode", os.environ.get("ECHO_DETECT", "yolo")).value
+        self.get_logger().info(f"파지 방식: {self.pick_mode}, 인식 방식: {self.detect_mode}")
         self.get_logger().info(f"준비: {SRV_DETECT}, {SRV_PICK} (Service), {ACT_PRESS} (Action) → Isaac {self.host}:{self.port}")
 
     # --- 공통 ------------------------------------------------------------------
@@ -133,6 +143,8 @@ class IsaacSimAdapter(Node):
         if frame not in ("map", "world"):
             resp.detected, resp.message = False, f"시뮬 어댑터는 map / world 만 지원 (요청 {frame})"
             return resp
+        if self.detect_mode == "yolo":
+            return self._detect_yolo(door, frame, resp)
         try:
             b = self._bags().get(door)
         except Exception as e:  # noqa: BLE001
@@ -150,6 +162,115 @@ class IsaacSimAdapter(Node):
         resp.message = f"{b['door']} {b['path'].split('/')[3]} (시뮬 정답 위치)"
         self.get_logger().info(f"[detect] 호수 {req.room_number} → {frame} ({x:.3f}, {y:.3f}, {z:.3f}) {resp.message}")
         return resp
+
+    def _detect_yolo(self, door, frame, resp):
+        """손목 D455 + YOLO v9 → 봉투 위치 → 그 점군으로 지금 자리에서 잡히는지 계획만 (12-02, WORKLOG 62)"""
+        def fail(msg, **kw):
+            resp.detected = False
+            resp.message = json.dumps({"source": "yolo", "message": msg, **kw}, ensure_ascii=False, default=str)
+            self.get_logger().warn(f"[detect] 문{door} YOLO: {msg}")
+            return resp
+        if door not in DOOR_NAMES:
+            return fail("모르는 문")
+        dname = DOOR_NAMES[door]
+        t = json.loads(TARGET_JSON.read_text(encoding="utf-8")) if TARGET_JSON.is_file() else {}
+        tdoors = t.get("doors", {})
+        d = tdoors.get(dname) or {}
+        zone = d.get("zone_center") or (d.get("bag", {}).get("center") or [None, None])[:2]
+        if zone[0] is None:
+            return fail(f"{dname} 점선 구역 정보 없음 (nav_spawn_bag 확인)")
+        if self.picking:
+            return fail("파지 중이라 인식 못 함")
+        try:
+            a = self._isaac_json("__import__('numpy').round(__import__('isaacsim.core.prims', fromlist=['SingleXFormPrim'])"
+                                 ".SingleXFormPrim('/World/arm_amr/base_link').get_world_pose()[0], 3).tolist()")
+        except Exception as e:  # noqa: BLE001
+            return fail(f"Isaac 연결 실패 ({e})")
+        far = math.hypot(a[0] - zone[0], a[1] - zone[1])
+        if far > YOLO_MAX_RANGE_M:
+            return fail(f"Arm 이 구역에서 {far:.2f} m (> {YOLO_MAX_RANGE_M}) → 먼저 구역 앞으로")
+        self.picking = True
+        try:
+            cmd = [YOLO_PY, str(YOLO_SCRIPT), "--door", str(door), "--json", "--zone", f"{zone[0]},{zone[1]}",
+                   "--host", str(self.host), "--port", str(self.port)]
+            self.get_logger().info(f"[detect] 문{door} 손목 카메라로 구역 {zone} 인식 (YOLO v9)")
+            try:
+                r = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=YOLO_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                return fail(f"YOLO 시간 초과 ({YOLO_TIMEOUT_S:.0f} s)")
+            except FileNotFoundError:
+                return fail(f"YOLO 파이썬 없음: {YOLO_PY} (ECHO_YOLO_PY 로 지정)")
+            for ln in r.stderr.splitlines()[-12:]:
+                if ln.strip():
+                    self.get_logger().info(f"  [yolo] {ln}")
+            line = next((ln for ln in r.stdout.splitlines() if ln.startswith("@@")), None)
+            if line is None:
+                return fail(f"YOLO 결과 없음 (코드 {r.returncode}): {r.stderr[-300:]}")
+            Y = json.loads(line[2:])
+            info = {k: Y.get(k) for k in ("conf", "world_xy", "center_xy", "width_m", "top_z", "err_cm", "from_zone_cm", "image", "others", "infer_ms")}
+            if not Y.get("found"):
+                return fail(Y.get("message", "봉투 감지 없음"), **info)
+            wx, wy = Y["world_xy"]
+            # 시뮬 관리용: 찾은 위치의 봉투 prim (파지 스크립트가 봉투 강체를 알아야 함). 위치 판단에는 안 씀
+            bags = self._bags()
+            cand = sorted((math.hypot(b["center"][0] - wx, b["center"][1] - wy), n, b) for n, b in bags.items() if b["center"] is not None)
+            if not cand or cand[0][0] > BAG_MATCH_M:
+                return fail(f"찾은 위치 ({wx:.2f}, {wy:.2f}) 근처 {BAG_MATCH_M} m 안에 봉투 없음 (오인식?)", **info)
+            _, n_b, b = cand[0]
+            bname = next((v["bag"]["name"] for v in tdoors.values() if v["bag"]["path"] == b["path"]), b["path"].split("/")[3])
+            payload = {"door": DOOR_NAMES[n_b], "bag_name": bname, "bag_path": b["path"], "views": ["yolo"],
+                       "n_raw": int(Y.get("mask_px") or 0), "pts_world": Y["pts_world"], "source": "yolo",
+                       "center_xy": Y.get("center_xy"), "t": time.time()}
+            plan = self._plan_here(DOOR_NAMES[n_b], payload)
+            info.update(plan=plan.get("plan"), plan_message=plan.get("message"), suggested_base_pose=plan.get("suggested_base_pose"),
+                        expected=plan.get("expected"), bag=bname)
+            z = 0.5 * float(Y.get("top_z") or 0.36)
+            x, y = (wx, wy)
+            if frame == "map":
+                x, y, _ = world_to_map(wx, wy, 0.0, self.sp)
+            resp.detected = True
+            resp.target.point.x, resp.target.point.y, resp.target.point.z = float(x), float(y), float(z)
+            resp.message = json.dumps({"source": "yolo", "message": f"YOLO 봉투 신뢰도 {Y.get('conf')}", **info}, ensure_ascii=False, default=str)
+            self.get_logger().info(f"[detect] 문{door} → 월드 ({wx:.3f}, {wy:.3f}) 신뢰도 {Y.get('conf')}, 구역 중심에서 {Y.get('from_zone_cm')} cm, "
+                                   f"정답 대비 {Y.get('err_cm')} cm / 자리 판단: {plan.get('plan')} {plan.get('suggested_base_pose') or ''}")
+            return resp
+        finally:
+            self.picking = False
+
+    def _plan_here(self, door_name, payload):
+        """YOLO 점군으로 우리 파지 계획만 세워 봄 (nav_pick_bag + builtins._plan_only). 팔은 홈으로 접기만"""
+        fp = str(PICK_SCRIPT.resolve())
+        try:
+            self._isaac("import builtins, numpy as np\nbuiltins._pc_scan = " + repr(payload)
+                        + "\nbuiltins._pc_scan['pts_world'] = np.array(builtins._pc_scan['pts_world'], dtype=float)"
+                        + "\nbuiltins._plan_only = True\nprint('ok')\n")
+            out = self._isaac(f"import builtins\nbuiltins._nav_pick_door = {door_name!r}\nbuiltins._nav_drop_slot = 0\n"
+                              f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n", timeout=60.0)
+            if "Traceback" in out or out.startswith("error"):
+                return {"plan": "error", "message": out[-300:]}
+            t0 = time.time()
+            while time.time() - t0 < PLAN_ONLY_TIMEOUT_S:
+                time.sleep(POLL_S)
+                S = self._isaac_json("{'done': bool((getattr(builtins, '_m13_state', None) or {}).get('done')), "
+                                     "'result': (getattr(builtins, '_m13_state', None) or {}).get('result')}")
+                if S.get("done"):
+                    res = S.get("result") or {}
+                    if res.get("plan_only") and res.get("success"):
+                        return {"plan": "ok_here", "message": res.get("message")}
+                    if res.get("need_reposition") and res.get("suggested_base_pose"):
+                        return {"plan": "reposition", "message": res.get("reposition_reason") or res.get("message"),
+                                "suggested_base_pose": res["suggested_base_pose"], "expected": res.get("expected")}
+                    return {"plan": "no_pose", "message": res.get("message")}
+            return {"plan": "timeout", "message": f"계획 {PLAN_ONLY_TIMEOUT_S:.0f} s 초과"}
+        except Exception as e:  # noqa: BLE001
+            return {"plan": "error", "message": str(e)}
+        finally:
+            try:   # 다음 진짜 파지는 평소대로 (camera 면 pc_scan 이 새 점군을 넣음, classic 이면 USD 메시)
+                self._isaac("import builtins\nbuiltins._plan_only = False\nbuiltins._pc_scan = None\n"
+                            "for k in ('_pick_sub', '_nav_reset_sub', '_nav_reset_upd'):\n"
+                            "    s_ = getattr(builtins, k, None)\n    if s_ is not None: s_.unsubscribe(); setattr(builtins, k, None)\n")
+            except Exception:  # noqa: BLE001
+                pass
 
     # --- /echo_trash/pick_and_load (Part 4) ------------------------------------
     def _on_pick(self, req, resp):
@@ -412,12 +533,14 @@ class IsaacSimAdapter(Node):
 
 
 def main():
-    rclpy.init()
+    from rclpy.signals import SignalHandlerOptions
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl+C 를 직접 받아 정리 (launch 종료 때 에러 없이)
     node = IsaacSimAdapter()
     ex = MultiThreadedExecutor(num_threads=4)
     ex.add_node(node)
     try:
-        ex.spin()
+        while rclpy.ok():
+            ex.spin_once(timeout_sec=0.2)    # 무한 대기 spin() 이면 rclpy 신호 처리를 끈 상태에서 Ctrl+C 를 못 받음
     except KeyboardInterrupt:
         pass
     finally:

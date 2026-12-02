@@ -1147,3 +1147,53 @@
 - **해결** (nav_pick_bag): 바구니 안 3 cm 격자(Arm 쪽 -0.09~0.15, 옆 ±0.15) → 점수 = min(기존 봉투까지 거리, 0.30) + 안쪽 가산 0.20×(-a).
   16 cm 이상 떨어진 자리 먼저, 그다음 덜 떨어진 자리(살짝 겹쳐 얹힘) 순으로 최대 12개, 후보끼리 5 cm 이상 간격. 닿는지는 pick_place_bags 가 기존대로 투입 경로를 풀어 첫 자리 선택.
 - **오프라인**: 빈 바구니 = 먼 줄부터 (예전 '안쪽부터' 유지). 문 1 상황 = 예전 남은 칸 1개(먼 쪽) → 16 cm 이상 자리 3개(앞쪽 (0.15, 0.06) 포함) + 덜 떨어진 9개.
+
+## 62. 봉투 위치를 YOLO v9 + 손목 D455 Depth 로 찾기 + 다가가기 전 '잡히는 자리' 미리 고르기 + 시연용 YOLO 화면 (12-02, jhkzzinzzinmak)
+- **배경 (사용자·강사님)**: 봉투 위치를 우리가 정해 둠(`BAG_XY_OVERRIDE`, detect_trash = Isaac 정답 위치). 실제로는 빨간 점선 구역 안 가장자리에 있을 수도 있음
+  → 디텍션으로 실제 위치를 찾아야 함. 시연 때 rqt 에 YOLO 동작 화면도 띄움.
+- **사용자 결정**: 모델만 Part 3 최종 v9 로 (팀원 vision_pick 은 v6). **파지 알고리즘·점군 촬영(pc_scan)은 우리 것 그대로.**
+  + 추가 (사용자): 인식 직후 '이 자리에선 잡기 힘들면' 다가가기 전에 AMR 을 옮김 (파지 실패 후 재배치처럼, 단계를 앞당김).
+- **흐름 (ECHO_DETECT=yolo, 기본)**: ① 점선 구역 중심 기준 접근 자리로 Nav2 ② Tray 도킹 ③ detect_trash:
+  손목 스캔 자세(구역 중심을 내려다봄) → YOLO v9 trash_bag 마스크 → depth → 월드 위치 → 그 점군으로 우리 파지 계획만 세워 봄(plan-only)
+  ④ 지금 자리 OK → 바로 파지 / 안 됨 → 기존 재배치 탐색이 준 자리로 짧게 이동(재배치 이동 재사용, 횟수엔 안 셈) → 파지 ⑤ 실패 시 기존 재배치 그대로.
+- **바꾼 곳**:
+  - `yolo_detect.py`: 가중치 v2 → v9 (`git show origin/feat/yolo-dataset-synth:…v9_stationary.pt` → `~/.cache/echo_trash/yolo/`, Part 3 폴더·저장소는 안 바꿈),
+    `--zone x,y`(구역 중심 바라봄), `--json`(어댑터용 결과 @@), `--host/--port`, 한 시점 점군 뒤쪽 반사 채움(`complete_back`, pc_scan mirror 와 같은 가정).
+  - `wrist_scan.py`: `builtins._scan_zone_xy` 가 있으면 그 점을 봄 (문 기준 계산값과 BAG_XY_OVERRIDE 구역 중심이 다름).
+  - `nav_spawn_bag.py`: JSON 에 `zone_center` 기록, 시험용 `ECHO_BAG_OFFSET="3:0.12,0;1:0,-0.10"` (봉투만 옮김, 점선은 구역 중심, 한 방향 최대 0.12 m).
+  - `pick_place_bags.py`: `builtins._plan_only` → 계획 서면 `plan_ok_here` 로 끝(팔 안 움직임), 안 서면 기존 `request_reposition`. YOLO 점군일 때 재배치 후보 중심 = YOLO 위치(정답 대신).
+  - `isaac_sim_adapter.py`: detect_trash 에 yolo 모드 (`_detect_yolo` → yolo_detect 를 ~/venvs/yolo 파이썬으로 실행 → 봉투 prim 매칭(시뮬 관리용) → `_plan_here`).
+    응답 message = JSON (conf, world_xy, 정답 대비 err_cm, 구역 중심에서 from_zone_cm, plan, suggested_base_pose, 이미지 경로). ICD 필드는 그대로.
+  - `mission_runner.py`: yolo 면 구역 앞 → 도킹 → DETECTING → `_yolo_detected` (제안 자리면 REPOSITION 이동 후 DOCKING → 파지). 처리 중인 문은 JSON 재읽기로 안 덮음.
+  - `run_full_scenario.py`: `--detect yolo|truth`, 손목 카메라 발행(`wrist_cam_ros.py`) 자동, 시연 화면 `yolo_view.py` + `rqt_image_view` 자동 (`--no-yolo-view` 로 끔).
+  - `yolo_view.py` (새): 손목 RGB → YOLO v9 결과 그림(4클래스 마스크·신뢰도, 손가락 구역 어둡게, 위 요약 줄) → `/echo_trash/yolo/image_annotated` ⚠ ICD 미기재(화면 전용).
+- **오프라인 확인**:
+  - v9 가중치 자동 준비 OK (클래스 trash_bag / parcel_box / fire_extinguisher / bicycle, v6 와 같음). 전 파일 py_compile·import OK.
+  - 위치 계산식 (Isaac 저장 샘플 `captures/isaac_samples/bag20L_front_cam.npz`, 정답 마스크 사용, 카메라-봉투 0.22 m):
+    보이는 점 중앙값 10.6 cm 오차 → +0.09 m 보정 1.6 cm / 반사 채움 중심 2.5 cm.
+  - ⚠ 같은 샘플에서 v9 는 봉투(화면 가득, 아주 가까움)를 bicycle 0.64·fire_extinguisher 0.57 로 오인식, trash_bag 은 0.33 (기준 0.35 미만).
+    v2 0.52 / v6 0.55. 손목 스캔 시점(약 1 m 위 대각선)과 달라 판단 보류 → Isaac 실제 시점에서 확인 필요. 11-30 저장 사진(door3_rgb)은 봉투 없는 장면이라 시험 불가.
+- **수치**: (Isaac 시험 후 기록 — 문별 conf, 정답 대비 cm, plan 결과, 이동 여부)
+
+## 63. Isaac 소켓 기본 8226 + 호출 버튼 UI 연동(--ui, 계속 호출 대기) (12-02, jhkzzinzzinmak)
+- **소켓 (사용자: "이제 나만 isaac 씀")**: 예전엔 팀원 인스턴스(8226)와 안 겹치게 우리 것을 8227로 따로 띄움 → 기본값 8226 으로.
+  go_to_bag(어댑터·미션이 씀)·run_full_scenario·yolo_detect·pc_scan·send_isaac·run_pc_mission.sh 전부 `ECHO_ISAAC_PORT`(기본 8226) 하나로. 도메인은 bashrc 의 123.
+- **UI (팀원 changro, `UI_changro_zinmak` 71be585 를 fast-forward 로 가져옴)**: `call_button_ui.py` (tkinter) 101/102/103호 버튼 → `/echo_trash/call_room` (Int32),
+  적재량 `/tray_robot/bin_weight`·만차 `/tray_robot/bin_full`·`/echo_trash/arrival_alert` 표시. 우리 mission_runner 이름과 그대로 맞음.
+- **미션 `--wait-calls`**: 예전엔 한 바퀴(수거 → B1 배출 → 2층) 끝나면 종료(DONE), 복귀·엘리베이터 중 호출은 '다음 출동 때 처리' 로그만 찍고 버림
+  → 계속 호출 대기(IDLE), 복귀·배출 중 호출은 모아 뒀다가 2층 시작 자리에 오면 출동, 적재 칸 번호 초기화.
+- **`run_full_scenario --ui`**: 문을 미리 안 정함 + 미션 `--wait-calls` + 호출 버튼 창 자동 실행 (YOLO 화면 rqt 와 같이).
+- **오프라인 확인**: 미션 노드 생성 → RETURN 중 호출 103·101·103 → 모아 둠 [3, 1] (중복 1개) → 한 바퀴 끝 → IDLE, 큐 [3, 1], loaded 0.
+
+## 64. 실행을 ros2 launch 로 (12-02, 사용자: "파이썬으로 실행하는 게 맞아? ROS 로 해야지")
+- **문제**: 부품(미션·어댑터·Nav2·YOLO 화면·UI)은 ROS 노드인데, 띄우는 쪽이 `python3 run_full_scenario.py` (파이썬이 프로세스를 켜고 끔). 옵션도 ROS 인자가 아님.
+- **해결**: `isaac_sim/nav2_test/echo_trash.launch.py`
+  ① `scene_prepare.py` 한 번 실행 (Isaac 연결·도메인 확인, Nav2 중복 검사, 장면 준비·Play, 손목 카메라 발행 — run_full_scenario 함수 재사용) → 실패면 launch 종료
+  ② 성공하면 Nav2 두 벌 + isaac_sim_adapter + mission_runner + (yolo) yolo_view·rqt_image_view + (ui) call_button_ui. 미션 끝나면 전체 종료.
+  인자: ui, detect, pick, doors(auto = ui 면 없음 / 아니면 3 2 1), setup, nav2_running, rviz, yolo_view, elevator, isaac_port.
+  - Nav2 '정말 활성' 확인을 run_full_scenario → 미션 안으로 (`_nav2_ready`: 두 로봇 lifecycle_manager_localization/navigation is_active, 활성 뒤 3 s).
+  - Ctrl+C: rclpy 기본 신호 처리가 연결부터 끊어 미션의 마지막 정지 명령(cmd_vel 0) 발행이 실패(RCLError) → 신호 처리 끄고 직접 받아 정지 명령 뒤 종료.
+    어댑터는 `spin()` 무한 대기라 Ctrl+C 를 못 받아 남음 → `spin_once(0.2)` 반복.
+- **확인 (Isaac 장면 안 건드림)**: 없는 포트 → scene_prepare 코드 1 → 나머지 안 띄우고 종료. 가짜 Isaac 소켓 + 도메인 199 →
+  scene_prepare 성공 → Nav2·어댑터·미션 시작, Ctrl+C → 어댑터·미션 'finished cleanly', 남은 프로세스 0.
+- run_full_scenario.py 는 예비용으로 남김 (Nav2 기동 실패 자동 재시도는 여기만).

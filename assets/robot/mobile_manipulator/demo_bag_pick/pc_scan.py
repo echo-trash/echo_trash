@@ -15,12 +15,13 @@
   ④ 팀원 팔 제어·브레이크 해제 (다음은 우리 nav_pick_bag 이 팔을 잡음)
 
 사용 (어댑터가 자동 실행, --pick camera):
-  python3 assets/robot/mobile_manipulator/demo_bag_pick/pc_scan.py --door Door_1_North --port 8227
+  python3 assets/robot/mobile_manipulator/demo_bag_pick/pc_scan.py --door Door_1_North --port 8226
 종료 코드: 0 = 점군 넘김, 1 = 실패 (결과는 logs/pc_scan/<문>/scan.json)
 """
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import math
 import sys
@@ -127,7 +128,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--door", required=True)
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8227)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("ECHO_ISAAC_PORT", "8226")))
     a = ap.parse_args()
     out = ROOT / "logs/pc_scan" / a.door; out.mkdir(parents=True, exist_ok=True)
     s = IsaacRemoteSession(host=a.host, port=a.port, timeout=90)

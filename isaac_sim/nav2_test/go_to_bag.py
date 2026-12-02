@@ -9,12 +9,13 @@ map 좌표 = Arm 시작 자세(mm_config.SPAWN_ELEVATOR) 기준 (지도를 엘�
   python3 isaac_sim/nav2_test/go_to_bag.py
 (먼저 Isaac 에서 nav_spawn_bag.py 실행 → Play 해야 목표 파일이 생김)
 도착 후 /arm_robot/odom·/tray_robot/odom 으로 Tray 일렬 정렬(간격 0.85 ± 0.08 m, 2 s 정지)을 확인하면
-Isaac 코드 소켓(기본 127.0.0.1:8227)으로 nav_pick_bag.py 를 보내 싣기 시작. 싣기 생략: --no-pick
+Isaac 코드 소켓(기본 127.0.0.1:8226)으로 nav_pick_bag.py 를 보내 싣기 시작. 싣기 생략: --no-pick
 """
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import math
 import socket
 import sys
@@ -34,7 +35,7 @@ TARGET_JSON = ROOT / "assets/robot/mobile_manipulator/test_results/nav_bag_targe
 NAV_ACTION = "navigate_to_pose"   # nav2_test.launch.py 의 bt_navigator (네임스페이스 없음)
 MAP_FRAME = "map"
 PICK_SCRIPT = ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/nav_pick_bag.py"
-ISAAC_HOST, ISAAC_PORT = "127.0.0.1", 8227   # 우리 Isaac 코드 소켓 (ROS 파라미터 isaac_host / isaac_port 로 변경)
+ISAAC_HOST, ISAAC_PORT = "127.0.0.1", int(os.environ.get("ECHO_ISAAC_PORT", "8226"))   # Isaac 코드 소켓 (12-02: 혼자 쓰므로 기본 8226. ECHO_ISAAC_PORT 또는 ROS 파라미터 isaac_port 로 변경)
 DOCK_GAP_M, DOCK_GAP_TOL_M = 0.85, 0.08       # tray_follower DOCK_GAP_M 과 같음
 DOCK_STILL_V, DOCK_STILL_S = 0.02, 2.0        # Tray 가 이 속도 미만으로 이 시간 유지 → 정렬 완료
 DOCK_TIMEOUT_S = 120.0                        # 시뮬 시간

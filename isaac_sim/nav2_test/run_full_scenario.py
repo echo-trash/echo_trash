@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Echo Trash 전체 시나리오 한 번에 실행 (12-01 jhk, Part 1 검증용)
 
+★ 12-02: 기본 실행은 ROS launch 로 →  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py [ui:=true] (WORKLOG 64)
+  이 파일은 예비용 (Nav2 기동 실패 시 자동 재시도는 여기에만 있음). 장면 준비 함수는 launch 의 scene_prepare.py 가 재사용.
+
 예전에는 4개를 따로 입력했음 → 이 파일 하나가 차례로 실행:
   1) Isaac 장면 준비   setup_scene.py → nav_spawn_bag.py (봉투 배치) → Play
   2) Nav2 두 벌 띄우기  nav2_dual.launch.py (Arm / Tray), 두 로봇 AMCL 위치가 나올 때까지 대기
@@ -21,6 +24,11 @@
   python3 isaac_sim/nav2_test/run_full_scenario.py --rviz combined    # RViz 한 창에 두 대 (기본은 RViz 안 띄움)
   python3 isaac_sim/nav2_test/run_full_scenario.py --pick classic     # 파지 = 우리 nav_pick_bag, 봉투 점군 = 3D 모델(USD 메시)
   python3 isaac_sim/nav2_test/run_full_scenario.py --pick pointcloud  # 파지 = changro 점군 파지 전체 (pc_pick)
+  python3 isaac_sim/nav2_test/run_full_scenario.py --detect truth     # 봉투 위치 = 정답 (기본 yolo: 손목 D455 + YOLO v9, 12-02)
+  python3 isaac_sim/nav2_test/run_full_scenario.py --no-yolo-view     # 시연용 YOLO 화면(rqt) 안 띄움
+  python3 isaac_sim/nav2_test/run_full_scenario.py --ui               # 문을 미리 안 정함 → 호출 버튼 창(call_button_ui)으로 101~103호 호출,
+                                                                      #   한 바퀴 끝나도 계속 호출 대기 (창·Ctrl+C 로 끝)
+  ECHO_BAG_OFFSET="3:0.12,0;1:0,-0.10" python3 isaac_sim/nav2_test/run_full_scenario.py   # 봉투를 점선 구역 안에서 옮겨 놓고 시험
                                                                       # 기본 camera = 손목 카메라 촬영(changro 촬영 부분) + 우리 파지 (12-01)
   python3 isaac_sim/nav2_test/run_full_scenario.py --rviz both        # 예전 Nav2 화면 (nav2_test.rviz, 로봇마다 창: 전역/지역 costmap·경로)
                                                                       #   --rviz arm | tray = 한 대만
@@ -48,7 +56,7 @@ DEFAULT_DOORS = ("3", "2", "1")
 ROBOT_NS = ("arm_robot", "tray_robot")
 
 ISAAC_HOST = "127.0.0.1"
-ISAAC_PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8227"))   # 우리 Isaac 코드 소켓 (팀원 인스턴스는 8226 — 건드리지 않음)
+ISAAC_PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8226"))   # Isaac 코드 소켓 (12-02: 혼자 쓰므로 기본 8226, 바꾸려면 ECHO_ISAAC_PORT)
 PLAY_SETTLE_S = 8.0           # Play 후 센서·TF 가 나오기까지 (12-01: 4 s 로는 Tray TF 가 늦어 Tray Nav2 기동 실패)
 NAV2_READY_TIMEOUT_S = 60.0   # 한 번 띄운 Nav2 가 '활성'이 될 때까지 대기
 NAV2_LAUNCH_TRIES = 2         # 기동 실패(활성 안 됨) 시 껐다가 다시 띄우는 횟수 포함 총 시도
@@ -224,6 +232,32 @@ def stop_nav2(proc: subprocess.Popen | None) -> None:
 
 
 ADAPTER = HERE / "isaac_sim_adapter.py"
+# 12-02 (WORKLOG 62): YOLO 인식 — 손목 카메라 ROS 발행(Isaac 세션 레이어 그래프) + 시연용 화면(yolo_view → rqt_image_view)
+WRIST_CAM_SCRIPT = ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/wrist_cam_ros.py"
+YOLO_VIEW = HERE / "yolo_view.py"
+YOLO_PY = os.environ.get("ECHO_YOLO_PY", str(Path.home() / "venvs/yolo/bin/python"))
+YOLO_VIEW_TOPIC = "/echo_trash/yolo/image_annotated"
+CALL_UI = HERE / "call_button_ui.py"           # 세대 호출 버튼 (UI_changro_zinmak, /echo_trash/call_room 발행)
+
+
+def start_wrist_cam() -> None:
+    say("Isaac: 손목 카메라 ROS 발행 (wrist_cam_ros.py → /arm_robot/wrist_camera/...)")
+    out = send_file(WRIST_CAM_SCRIPT)
+    if "Traceback" in out or out.startswith("error"):
+        sys.exit(f"wrist_cam_ros.py 실패:\n{out[-1500:]}")
+
+
+def start_yolo_view(log_dir: Path) -> list:
+    """시연 화면: YOLO 결과 영상 노드 + rqt_image_view 창 (판단에는 안 씀 → 실패해도 미션은 계속)"""
+    if not Path(YOLO_PY).is_file():
+        say(f"⚠ YOLO 파이썬 없음 ({YOLO_PY}) → YOLO 화면 생략"); return []
+    say(f"시연 화면: yolo_view → {YOLO_VIEW_TOPIC} + rqt_image_view")
+    procs = [subprocess.Popen([YOLO_PY, str(YOLO_VIEW)], cwd=str(ROOT), stdout=open(log_dir / "yolo_view.log", "w", encoding="utf-8"),
+                              stderr=subprocess.STDOUT, start_new_session=True)]
+    procs.append(subprocess.Popen(["ros2", "run", "rqt_image_view", "rqt_image_view", YOLO_VIEW_TOPIC], cwd=str(ROOT),
+                                  stdout=open(log_dir / "rqt_image_view.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT,
+                                  start_new_session=True))
+    return procs
 
 
 def start_adapter(log_path: Path) -> subprocess.Popen | None:
@@ -234,7 +268,7 @@ def start_adapter(log_path: Path) -> subprocess.Popen | None:
         sys.exit("common_interfaces 를 못 찾음 → 저장소 루트에서:\n"
                  "  colcon build --symlink-install --packages-select common_interfaces && source install/setup.bash\n"
                  "  (예전 소켓 방식으로 돌리려면 --socket-cmd)")
-    say(f"Isaac 어댑터 띄우기 (detect_trash / pick_and_load[{os.environ.get('ECHO_PICK')}] / press_button, 로그: {log_path})")
+    say(f"Isaac 어댑터 띄우기 (detect_trash[{os.environ.get('ECHO_DETECT')}] / pick_and_load[{os.environ.get('ECHO_PICK')}] / press_button, 로그: {log_path})")
     return subprocess.Popen([sys.executable, str(ADAPTER)], cwd=str(ROOT), stdout=open(log_path, "w", encoding="utf-8"),
                             stderr=subprocess.STDOUT, start_new_session=True)
 
@@ -259,15 +293,27 @@ def main() -> int:
     if pick_mode not in ("camera", "pointcloud", "classic"):
         sys.exit(f"--pick {pick_mode}: camera | pointcloud | classic 중 하나")
     os.environ["ECHO_PICK"] = pick_mode            # 어댑터가 읽음
+    detect_mode = args[args.index("--detect") + 1] if "--detect" in args else os.environ.get("ECHO_DETECT", "yolo")
+    if detect_mode not in ("yolo", "truth"):
+        sys.exit(f"--detect {detect_mode}: yolo | truth 중 하나")
+    os.environ["ECHO_DETECT"] = detect_mode        # 어댑터·미션이 읽음
+    yolo_view = detect_mode == "yolo" and "--no-yolo-view" not in args
+    ui = "--ui" in args
     rviz = "none" if "--no-rviz" in args else (args[args.index("--rviz") + 1] if "--rviz" in args else "none")   # 12-01 사용자: 기본 RViz 끔
     if rviz not in ("none", "combined", "arm", "tray", "both"):
         sys.exit(f"--rviz {rviz}: none | combined | arm | tray | both 중 하나")
-    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running", "--no-rviz")]
+    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running", "--no-rviz", "--no-yolo-view", "--ui")]
+    if "--detect" in mission_args:
+        i = mission_args.index("--detect"); del mission_args[i:i + 2]
     if "--pick" in mission_args:
         i = mission_args.index("--pick"); del mission_args[i:i + 2]
     if "--rviz" in mission_args:
         i = mission_args.index("--rviz"); del mission_args[i:i + 2]
-    if "--doors" not in mission_args and "--elevator-only" not in mission_args:
+    if ui:
+        if "--socket-cmd" in mission_args:
+            sys.exit("--ui 는 ROS 방식 전용 (--socket-cmd 와 같이 못 씀)")
+        mission_args = mission_args + ["--wait-calls"]      # 문은 버튼으로 (--doors 를 같이 주면 그 문부터 하고 이어서 대기)
+    elif "--doors" not in mission_args and "--elevator-only" not in mission_args:
         mission_args = ["--doors", *DEFAULT_DOORS] + mission_args
 
     check_isaac()
@@ -283,8 +329,11 @@ def main() -> int:
                  f"  먼저 정리: kill {' '.join(str(p) for p, _ in left)}   (안 꺼지면 kill -9)")
     if not skip_setup:
         setup_scene(pick_mode)
+    if detect_mode == "yolo":
+        start_wrist_cam()        # 세션 레이어 그래프라 장면을 새로 열면 사라짐 → 매번 (이미 있으면 지우고 다시)
     log_dir = Path(tempfile.mkdtemp(prefix="echo_full_scenario_"))
     nav2 = adapter = None
+    views = []
     rc = 1
     try:
         if nav2_running:
@@ -302,12 +351,20 @@ def main() -> int:
                 say(f"Nav2 기동 실패 → 껐다가 다시 띄움 ({k + 1}/{NAV2_LAUNCH_TRIES}) — Isaac 은 계속 Play 중이라 이번엔 TF 가 바로 있음")
         if "--socket-cmd" not in mission_args:
             adapter = start_adapter(log_dir / "isaac_sim_adapter.log")
+        if yolo_view:
+            views = start_yolo_view(log_dir)
+        if ui:
+            say("호출 버튼 창 (call_button_ui.py) → 101/102/103호 버튼으로 수거 호출")
+            views.append(subprocess.Popen([sys.executable, str(CALL_UI)], cwd=str(ROOT), stdout=open(log_dir / "call_button_ui.log", "w", encoding="utf-8"),
+                                          stderr=subprocess.STDOUT, start_new_session=True))
         say(f"미션 시작: mission_runner.py {' '.join(mission_args)}")
         rc = subprocess.call([sys.executable, str(MISSION), *mission_args], cwd=str(ROOT))
         say(f"미션 종료 (코드 {rc})")
     except KeyboardInterrupt:
         say("Ctrl+C → 정리")
     finally:
+        for v in views:
+            stop_proc(v)
         stop_proc(adapter)
         stop_nav2(nav2)
         say(f"Nav2·어댑터 로그: {log_dir}")

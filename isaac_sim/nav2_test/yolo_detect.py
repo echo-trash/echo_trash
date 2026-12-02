@@ -6,9 +6,16 @@
      → 카메라 3D → 월드 (카메라 월드 자세는 Isaac 소켓으로 그 순간 USD 값을 읽음)
 토픽 (⚠ ICD 미기재): /arm_robot/wrist_camera/{rgb/image_raw, depth/image_rect_raw, camera_info} ← wrist_cam_ros.py 로 발행
 
-실행 (Isaac 8227 에서 wrist_cam_ros.py 먼저, YOLO 가상환경 파이썬):
+12-02 (WORKLOG 62): 모델 v2 → v9 (Part 3 feat/yolo-dataset-synth 최종 'echo_trash_yolov8n_seg_v9_stationary.pt', 4클래스 같음).
+  점선 구역 중심(--zone)을 바라보고 찾음 → 봉투가 구역 가장자리에 있어도 실제 위치로. --json 이면 어댑터(isaac_sim_adapter)가 읽을 결과 한 줄(@@).
+  점군은 한 시점이라 윗면·앞면만 → 앞면을 봉투 중심 기준으로 뒤쪽에 반사해 채움 (pc_scan 의 mirror 와 같은 가정) → 자리 미리 고르기용.
+
+실행 (Isaac 코드 소켓 8226 에서 wrist_cam_ros.py 먼저, YOLO 가상환경 파이썬):
   ~/venvs/yolo/bin/python isaac_sim/nav2_test/yolo_detect.py --door 3           # 지금 자리에서 문3 구역 스캔·인식
   ~/venvs/yolo/bin/python isaac_sim/nav2_test/yolo_detect.py --door 3 --drive   # Nav2 로 문3 앞에 간 다음 (Nav2·tray_follower 필요)
+  ~/venvs/yolo/bin/python isaac_sim/nav2_test/yolo_detect.py --door 3 --json --zone -8.181,-2.353   # 어댑터용
+가중치: ECHO_YOLO_WEIGHTS 가 있으면 그것, 없으면 src/part3_perception/models/ (Part 3 가 main 에 올린 뒤),
+  그것도 없으면 Part 3 브랜치에서 ~/.cache/echo_trash/yolo/ 로 자동으로 꺼냄 (저장소·Part 3 폴더는 안 바꿈)
 """
 from __future__ import annotations
 
@@ -44,11 +51,61 @@ BIAS_CORR_M = 0.09
 SCAN_TIMEOUT_S = 30.0
 SETTLE_S = 1.0                    # 스캔 자세 도착 후 흔들림 가라앉는 시간
 DOOR_NAMES = {1: "Door_1_North", 2: "Door_2_South", 3: "Door_3_West"}
-DEFAULT_WEIGHTS = Path(os.environ["ECHO_YOLO_WEIGHTS"]) if os.environ.get("ECHO_YOLO_WEIGHTS") else \
-    Path("/tmp/claude-1000/-home-rokey-echo-trash/010787c0-cb39-4ad3-a647-dd6c00f30b79/scratchpad/yolo/echo_trash_yolov8n_seg_v2.pt")
+# 가중치 (12-02 v9): Part 3 브랜치의 최종 모델. 보고서(results/v9.md) 기준 봉투 정밀도 90% / 재현율 73%, 검증셋 봉투 신뢰도 기준 0.35 (= CONF_MIN)
+YOLO_BRANCH = "origin/feat/yolo-dataset-synth"
+YOLO_REL = "src/part3_perception/models/echo_trash_yolov8n_seg_v9_stationary.pt"
+YOLO_CACHE = Path.home() / ".cache/echo_trash/yolo"
+# 자리 미리 고르기용 점군 (어댑터로 넘김)
+SEND_VOXEL_M = 0.01               # 넘기는 점 간격 (pc_scan 과 같음)
+MIRROR_BACK = True                # 앞면을 봉투 중심 기준 뒤쪽에 반사해 채움
 SCAN_SCRIPT = ROOT / "assets/robot/mobile_manipulator/demo_bag_pick/wrist_scan.py"
 TARGET_JSON = ROOT / "assets/robot/mobile_manipulator/test_results/nav_bag_target.json"
 OUT_DIR = ROOT / "assets/robot/mobile_manipulator/test_results/yolo"
+
+
+def weights_path() -> Path:
+    """v9 가중치 위치. 없으면 Part 3 브랜치에서 캐시로 꺼냄 (git show, 저장소 파일은 안 바꿈)"""
+    if os.environ.get("ECHO_YOLO_WEIGHTS"):
+        return Path(os.environ["ECHO_YOLO_WEIGHTS"])
+    if (ROOT / YOLO_REL).is_file():
+        return ROOT / YOLO_REL
+    out = YOLO_CACHE / Path(YOLO_REL).name
+    if not out.is_file():
+        import subprocess
+        out.parent.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["git", "-C", str(ROOT), "show", f"{YOLO_BRANCH}:{YOLO_REL}"], capture_output=True)
+        if r.returncode != 0 or len(r.stdout) < 1_000_000:
+            raise RuntimeError(f"YOLO 가중치 못 꺼냄 ({YOLO_BRANCH}:{YOLO_REL}) → `git fetch origin feat/yolo-dataset-synth` 후 다시, "
+                               f"또는 ECHO_YOLO_WEIGHTS 지정: {r.stderr.decode()[-200:]}")
+        tmp = out.with_suffix(".part")
+        tmp.write_bytes(r.stdout)
+        tmp.replace(out)
+    return out
+
+
+DEFAULT_WEIGHTS = weights_path()
+
+
+def complete_back(P: np.ndarray, cam_xy) -> tuple:
+    """한 시점 점군(윗면 + 카메라 쪽 앞면) → 뒤쪽 반사로 채움. 반환 (채운 점군, 추정 중심 xy).
+    카메라 → 봉투 수평 방향 h 로 깊이 = P·h. 중심 깊이 = 앞면 최소 깊이 + 옆 폭/2 (봉투가 대략 둥글다고 봄, pc_scan mirror 와 같은 가정)"""
+    c_med = np.median(P[:, :2], axis=0)
+    h = c_med - np.asarray(cam_xy, dtype=float)[:2]
+    h = h / max(1e-6, float(np.linalg.norm(h)))
+    side = np.array([-h[1], h[0]])
+    dep, lat = P[:, :2] @ h, P[:, :2] @ side
+    w = float(np.percentile(lat, 97) - np.percentile(lat, 3))
+    d_c = float(np.percentile(dep, 3)) + 0.5 * w
+    c_xy = h * d_c + side * float(0.5 * (np.percentile(lat, 97) + np.percentile(lat, 3)))
+    Pm = P.copy()
+    Pm[:, :2] = P[:, :2] - np.outer(2.0 * (dep - d_c), h)
+    return np.vstack([P, Pm]), c_xy, w
+
+
+def voxel(P: np.ndarray, v: float) -> np.ndarray:
+    k = np.floor(P / v).astype(np.int64)
+    _, idx = np.unique(k, axis=0, return_index=True)
+    return P[np.sort(idx)]
 
 
 class BagDetector:
@@ -104,17 +161,24 @@ class BagDetector:
         return out
 
 
-def send_code(code: str, port: int = 8227, timeout: float = 60.0) -> str:
+ISAAC_HOST = "127.0.0.1"           # main() 에서 --host 로 바꿈
+ISAAC_PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8226"))
+
+
+def send_code(code: str, port: int = ISAAC_PORT, timeout: float = 60.0) -> str:
     from mission_runner import send_code as _sc
-    return _sc(code, "127.0.0.1", port, timeout=timeout)
+    return _sc(code, ISAAC_HOST, port, timeout=timeout)
 
 
-def scan_door(door_name: str, port: int = 8227) -> bool:
-    """Isaac 에서 손목 스캔 자세로 팔을 옮기고 도착까지 대기."""
+def scan_door(door_name: str, port: int = ISAAC_PORT, zone_xy=None) -> bool:
+    """Isaac 에서 손목 스캔 자세로 팔을 옮기고 도착까지 대기. zone_xy = 점선 구역 중심 (없으면 wrist_scan 이 문 기준으로 계산)"""
     fp = str(SCAN_SCRIPT)
-    out = send_code(f"import builtins\nbuiltins._scan_door = {door_name!r}\n__file__ = {fp!r}\n"
+    zxy = None if zone_xy is None else tuple(float(v) for v in zone_xy)
+    out = send_code(f"import builtins\nbuiltins._scan_door = {door_name!r}\nbuiltins._scan_zone_xy = {zxy!r}\n__file__ = {fp!r}\n"
                     f"exec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n", port)
-    print("  [isaac]", " / ".join(l for l in out.splitlines() if "[scan]" in l)[:300])
+    print("  [isaac]", " / ".join(l for l in out.splitlines() if "[scan]" in l)[:300], file=sys.stderr)
+    if "Traceback" in out:
+        print("  스캔 자세 실패:", out[-600:], file=sys.stderr); return False
     t0 = time.time()
     while time.time() - t0 < SCAN_TIMEOUT_S:
         o = send_code("import builtins\nS = getattr(builtins, '_m13_state', {}) or {}\n"
@@ -123,10 +187,10 @@ def scan_door(door_name: str, port: int = 8227) -> bool:
         if "scan_look True" in line:
             time.sleep(SETTLE_S); return True
         time.sleep(1.0)
-    print("  스캔 자세 시간 초과"); return False
+    print("  스캔 자세 시간 초과", file=sys.stderr); return False
 
 
-def cam_world_matrix(port: int = 8227):
+def cam_world_matrix(port: int = ISAAC_PORT):
     o = send_code("import omni.usd\nfrom pxr import UsdGeom, Usd\n"
                   f"m = UsdGeom.Xformable(omni.usd.get_context().get_stage().GetPrimAtPath({CAM_PRIM!r}))"
                   ".ComputeLocalToWorldTransform(Usd.TimeCode.Default())\n"
@@ -176,44 +240,80 @@ def drive_to_door(node, target):
     return rf.result().status == 4
 
 
+def _arg(name, default=None):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
 def main():
     import cv2
     import rclpy
-    door = int(sys.argv[sys.argv.index("--door") + 1]) if "--door" in sys.argv else 3
+    global ISAAC_HOST
+    door = int(_arg("--door", 3))
+    port = int(_arg("--port", ISAAC_PORT))
+    ISAAC_HOST = _arg("--host", ISAAC_HOST)
+    as_json = "--json" in sys.argv
+    zone = [float(v) for v in _arg("--zone").split(",")] if _arg("--zone") else None
+    log = (lambda *a: print(*a, file=sys.stderr, flush=True)) if as_json else print   # --json: 사람이 볼 로그는 stderr, 결과는 stdout @@
     dname = DOOR_NAMES[door]
+    res = {"found": False, "door": dname, "weights": DEFAULT_WEIGHTS.name}
+
+    def _out():
+        if as_json:
+            print("@@" + json.dumps(res, ensure_ascii=False), flush=True)
+
     rclpy.init()
     node = rclpy.create_node("yolo_detect")
-    det = BagDetector(DEFAULT_WEIGHTS)
-    t = json.loads(TARGET_JSON.read_text(encoding="utf-8")) if TARGET_JSON.is_file() else {}
-    target = t.get("doors", {}).get(dname)
-    if "--drive" in sys.argv and target:
-        drive_to_door(node, target)
-    print(f"문{door} 구역 손목 스캔")
-    if not scan_door(dname):
-        return
-    data = grab(node)
-    if data is None:
-        print("손목 카메라 토픽 못 받음 → wrist_cam_ros.py 실행 확인"); return
-    M = cam_world_matrix()
-    rgb, depth, K = data
-    t1 = time.time()
-    r = det.detect(rgb, depth, K, M)
-    print(f"추론 {1000 * (time.time() - t1):.0f} ms, 카메라 위치 {np.round(M[3, :3], 3).tolist()}, depth 범위 "
-          f"{float(np.nanmin(depth)):.2f}~{float(np.nanmax(depth)):.2f} m")
-    if r["found"]:
-        print(f"봉투 감지: 신뢰도 {r['conf']}, 월드 {r['world_xy']}, 윗면 z {r['top_z']} m, 거리 {r['depth_m']} m, 마스크 {r['mask_px']} px")
-        if target:
+    try:
+        det = BagDetector(DEFAULT_WEIGHTS)
+        t = json.loads(TARGET_JSON.read_text(encoding="utf-8")) if TARGET_JSON.is_file() else {}
+        target = t.get("doors", {}).get(dname)
+        if "--drive" in sys.argv and target:
+            drive_to_door(node, target)
+        log(f"문{door} 구역 손목 스캔 (구역 중심 {zone}, 가중치 {DEFAULT_WEIGHTS.name})")
+        if not scan_door(dname, port, zone):
+            res["message"] = "스캔 자세 실패"; return _out()
+        data = grab(node)
+        if data is None:
+            res["message"] = "손목 카메라 토픽 못 받음 (wrist_cam_ros.py 실행 확인)"; log(res["message"]); return _out()
+        M = cam_world_matrix(port)
+        rgb, depth, K = data
+        t1 = time.time()
+        r = det.detect(rgb, depth, K, M)
+        res.update(infer_ms=round(1000 * (time.time() - t1)), cam_xyz=np.round(M[3, :3], 3).tolist(), others=r["others"], n_bags=r["n_bags"])
+        log(f"추론 {res['infer_ms']} ms, 카메라 위치 {res['cam_xyz']}, depth 범위 "
+            f"{float(np.nanmin(depth)):.2f}~{float(np.nanmax(depth)):.2f} m")
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(OUT_DIR / f"door{door}_rgb.png"), rgb)
+        cv2.imwrite(str(OUT_DIR / f"door{door}_yolo.png"), r["plot"])
+        res["image"] = str(OUT_DIR / f"door{door}_yolo.png")
+        if r["others"]:
+            log("다른 물체:", r["others"])
+        if not r["found"]:
+            res["message"] = "봉투 감지 없음"; log(res["message"]); return _out()
+        Pw = r["points_world"]
+        Pw = Pw[Pw[:, 2] > 0.02]                       # 바닥 점(마스크 가장자리 섞임) 제외
+        P_full, c_xy, w = complete_back(Pw, M[3, :2]) if MIRROR_BACK and len(Pw) >= 20 else (Pw, np.array(r["world_xy"]), 0.0)
+        Ps = voxel(P_full, SEND_VOXEL_M)
+        res.update(found=True, conf=r["conf"], world_xy=list(r["world_xy"]), center_xy=np.round(c_xy, 3).tolist(),
+                   width_m=round(w, 3), top_z=r["top_z"], depth_m=r["depth_m"], mask_px=r["mask_px"],
+                   n_pts=int(len(Ps)), pts_world=np.round(Ps, 4).tolist(), message="봉투 감지")
+        log(f"봉투 감지: 신뢰도 {r['conf']}, 월드 {r['world_xy']} (반사 채운 중심 {res['center_xy']}, 폭 {w:.2f} m), "
+            f"윗면 z {r['top_z']} m, 거리 {r['depth_m']} m, 마스크 {r['mask_px']} px, 넘길 점 {len(Ps)}")
+        if zone:
+            res["from_zone_cm"] = round(100 * math.hypot(r["world_xy"][0] - zone[0], r["world_xy"][1] - zone[1]), 1)
+            log(f"  구역 중심에서 {res['from_zone_cm']} cm")
+        if target:   # 시뮬 정답(실제 놓인 봉투)과 비교 — 기록용, 판단에는 안 씀
             gt = target["bag"]["center"]
-            print(f"  정답 {gt[:2]} 대비 오차 {100 * math.hypot(r['world_xy'][0] - gt[0], r['world_xy'][1] - gt[1]):.1f} cm")
-    else:
-        print("봉투 감지 없음")
-    if r["others"]:
-        print("다른 물체:", r["others"])
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(OUT_DIR / f"door{door}_rgb.png"), rgb)
-    cv2.imwrite(str(OUT_DIR / f"door{door}_yolo.png"), r["plot"])
-    print("이미지:", OUT_DIR / f"door{door}_yolo.png")
-    node.destroy_node(); rclpy.try_shutdown()
+            res["err_cm"] = round(100 * math.hypot(r["world_xy"][0] - gt[0], r["world_xy"][1] - gt[1]), 1)
+            log(f"  정답 {gt[:2]} 대비 오차 {res['err_cm']} cm")
+        log("이미지:", res["image"])
+        return _out()
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        res["message"] = f"인식 오류: {e}"; return _out()
+    finally:
+        node.destroy_node(); rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

@@ -44,6 +44,15 @@ BAG_XY_OVERRIDE = {
     "Door_2_South": (-3.057, -2.870),
     "Door_3_West": (-8.181, -2.353),
 }
+# 12-02 (WORKLOG 62): 위 좌표 = '봉투 놓는 구역(빨간 점선)' 중심. 봉투는 구역 안 어디든 놓일 수 있음 → YOLO 로 실제 위치를 찾음.
+#   시험용으로 봉투를 구역 중심에서 옮겨 놓기 (월드 dx, dy m, 점선 테두리는 구역 중심 그대로):
+#   builtins._bag_offsets = {"Door_3_West": (0.12, 0.0)} 또는 환경변수 ECHO_BAG_OFFSET="3:0.12,0;1:0,-0.10"
+#   구역 0.5 m 안에 봉투(폭 ~0.27 m)가 들어가려면 한 방향 ±ZONE_OFFSET_MAX_M 까지
+ZONE_OFFSET_MAX_M = 0.12
+BAG_OFFSETS = dict(getattr(builtins, "_bag_offsets", None) or {})
+for _it in filter(None, os.environ.get("ECHO_BAG_OFFSET", "").split(";")):
+    _k, _v = _it.split(":")
+    BAG_OFFSETS[DOOR_NAMES[int(_k)]] = tuple(float(x) for x in _v.split(","))
 # 봉투 놓는 구역 표시 (사용자 11-30): 봉투 중심에 빨간 점선 테두리. 화면 표시 전용 (충돌 없음 → 주행·파지 영향 없음)
 ZONE_ROOT = "/World/bag_zones"
 ZONE_SIZE_M = 0.5            # 한 변 (봉투 바닥 0.27 m + 여유)
@@ -114,6 +123,11 @@ for TARGET_DOOR in TARGET_DOORS:
     bag_xy = dc[:2] + n[:2] * (half_thick + BAG_FROM_DOOR_M)
     if TARGET_DOOR in BAG_XY_OVERRIDE:
         bag_xy = np.array(BAG_XY_OVERRIDE[TARGET_DOOR], dtype=float)
+    zone_xy = bag_xy.copy()                               # 점선 구역 중심 (지도 정보)
+    _off = np.array(BAG_OFFSETS.get(TARGET_DOOR, (0.0, 0.0)), dtype=float)
+    if np.any(np.abs(_off) > ZONE_OFFSET_MAX_M + 1e-9):
+        print(f"[nav_bag] 경고: {TARGET_DOOR} 봉투 옮김 {_off.tolist()} m 가 구역 밖으로 나감 (한 방향 최대 {ZONE_OFFSET_MAX_M} m)")
+    bag_xy = zone_xy + _off
 
     # 2) 봉투 스폰 (spawn_bags.py 와 같은 방식: 원본 모델을 크기에 맞게 스케일). 이름 = bag_d<문번호>
     _, size, mass = BAG
@@ -141,7 +155,7 @@ for TARGET_DOOR in TARGET_DOORS:
         for i in range(n_dash):
             t = (i + 0.5) * step                          # dash 중심
             L = step - ZONE_GAP_M                         # dash 길이 (양끝 빈칸 절반씩)
-            cx, cy = bag_xy[0] + x0 + dx * t, bag_xy[1] + y0 + dy * t
+            cx, cy = zone_xy[0] + x0 + dx * t, zone_xy[1] + y0 + dy * t
             d = UsdGeom.Cube.Define(st, f"{zr}/dash_{k:02d}"); k += 1
             d.CreateSizeAttr(1.0)
             d.CreateDisplayColorAttr([Gf.Vec3f(*ZONE_RGB)])
@@ -164,11 +178,13 @@ for TARGET_DOOR in TARGET_DOORS:
     doors_out[TARGET_DOOR] = {
         "door": TARGET_DOOR, "door_num": int(num),
         "bag": {"name": name, "path": str(b.GetPath()), "center": bag_center.round(4).tolist(), "size": sz.round(4).tolist()},
+        "zone_center": [round(float(zone_xy[0]), 4), round(float(zone_xy[1]), 4)], "zone_size_m": ZONE_SIZE_M,
+        "bag_offset": np.round(_off, 4).tolist(),
         "arm_goal_world": {"x": round(float(arm_xy[0]), 4), "y": round(float(arm_xy[1]), 4), "yaw_deg": round(arm_yaw_deg, 2)},
         "approach_dist_m": APPROACH_DIST_M,
         "side_pick": SIDE_PICK,
     }
-    print(f"[nav_bag] {TARGET_DOOR} 앞 봉투 {np.round(bag_center, 3).tolist()} / Arm 목표 (월드) "
+    print(f"[nav_bag] {TARGET_DOOR} 구역 중심 {np.round(zone_xy, 3).tolist()}, 봉투 {np.round(bag_center, 3).tolist()} (옮김 {_off.tolist()}) / Arm 목표 (월드) "
           f"({arm_xy[0]:.3f}, {arm_xy[1]:.3f}, {arm_yaw_deg:.1f}°)")
 
 # 파일: 문별 목표 + (예전 호환) 첫 문의 값을 맨 위에도
