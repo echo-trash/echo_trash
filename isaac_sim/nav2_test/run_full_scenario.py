@@ -216,8 +216,8 @@ from omni.kit.viewport.utility import get_active_viewport
 st = omni.usd.get_context().get_stage()
 vp = get_active_viewport()
 if vp is not None and st.GetPrimAtPath({cam_prim!r}).IsValid():
-    vp.set_active_camera({cam_prim!r})
-    print("VIEWPORT_CAM_OK:", {cam_prim!r})
+    vp.camera_path = {cam_prim!r}
+    print("VIEWPORT_CAM_OK:", vp.get_active_camera())
 else:
     print("VIEWPORT_CAM_SKIP: prim or viewport missing")
 """
