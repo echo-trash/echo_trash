@@ -10,7 +10,7 @@
 - **로봇 2대 분리 구성에 따른 네임스페이스/프레임 구분 (초안 — 세부 프레임 확정 후 업데이트)**:
   - **공통 전역**: `map` (아파트 복도 전역 고정 좌표계)
   - **팔+주행 로봇 (`Arm AMR`, 네임스페이스 예: `/arm_robot`)**:
-    - `arm_robot/odom` → `arm_robot/base_link` → `arm_base_link` (파지 목표 좌표 기준 프레임) → `camera_color_optical_frame` / `camera_link`
+    - `arm_robot/odom` → `arm_robot/base_link` → `arm_base_link` (파지 목표 좌표 기준 프레임) → 팔 링크 → 손목 카메라 `wrist_camera_color_optical_frame` *(12-02 차체 전방 `camera_link` 제거, 손목 카메라 프레임은 아직 TF 미발행)*
   - **트레이+주행 로봇 (`Tray AMR`, 네임스페이스 예: `/tray_robot`)**:
     - `tray_robot/odom` → `tray_robot/base_link` → `tray_link` → `tray_drop_slot_1..3` (다중 적재 슬롯 기준 프레임 — Part 4가 실시간 TF로 조회해 적재 위치 보정)
 
@@ -31,9 +31,11 @@
 | `/arm_robot/cmd_vel`, `/tray_robot/cmd_vel` | `geometry_msgs/msg/Twist` | Part 2 → Sim | 각 모바일 베이스 속도 명령 |
 | `/arm_robot/joint_states`, `/tray_robot/joint_states` | `sensor_msgs/msg/JointState` | Sim → Part 4 | 로봇팔·그리퍼 및 트레이 틸트 관절 현재 상태 |
 | `/arm_robot/joint_command`, `/tray_robot/joint_command` | `sensor_msgs/msg/JointState` | Part 4 → Sim | 로봇팔·그리퍼 제어 및 2차 트레이 틸트 구동 명령 |
-| `/camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 탐색용 컬러 영상 |
-| `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 탐색용 깊이(Depth) 영상 |
-| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → Part 3 | `Arm AMR` 카메라 내부 파라미터 (`fx, fy, cx, cy`) |
+| `/arm_robot/wrist_camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 손목 D455 컬러 영상 |
+| `/arm_robot/wrist_camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → Part 3 | `Arm AMR` 손목 D455 깊이(Depth) 영상 |
+| `/arm_robot/wrist_camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → Part 3 | `Arm AMR` 손목 D455 내부 파라미터 (`fx, fy, cx, cy`) |
+
+> **12-02 변경**: 차체 전방 카메라(`/camera/*`, `/tray_robot/camera/*`)는 Arm·Tray AMR 모두에서 제거. 비전 입력은 손목 D455 토픽만 사용.
 
 ### B. 시나리오 총괄 및 모듈 간 인터페이스 (Part 1 ~ Part 4 협업 약속)
 

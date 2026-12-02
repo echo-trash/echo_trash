@@ -32,8 +32,7 @@ USD 안의 모든 참조는 **상대 경로**입니다. 폴더째 복사하면 �
 ```
 mobile_manipulator            (Ranger Mini 참조)
 ├─ base_link                  ← Articulation Root (차체, 42 kg)
-│  ├─ lidar_link/rplidar_s2e  ← RTX 2D LiDAR (SLAMTEC RPLIDAR S2E), 스캔 높이 0.37 m
-│  └─ camera_link             ← 전방 하향 RGB-D (0.385, 0, 0.30) m, 30° 아래로
+│  └─ lidar_link/rplidar_s2e  ← RTX 2D LiDAR (SLAMTEC RPLIDAR S2E), 스캔 높이 0.37 m
 ├─ 4 × 조향 링크 + 4 × 바퀴   ← 원본 관절·Drive 그대로
 ├─ arm_mount_link             ← 받침대 (상판 0.35×0.35×0.02 m, 높이 0.35 m, 기둥 4개 0.03×0.03 m)
 │  └─ arm_base_link           ← 팔 장착 기준 (파지 좌표 기준 프레임, ICD)
@@ -53,15 +52,13 @@ mobile_manipulator            (Ranger Mini 참조)
 | `/arm_robot/scan` | `sensor_msgs/msg/LaserScan` | Sim → (10 Hz, 3200빔, 0.26~30 m) |
 | `/arm_robot/scan_points` | `sensor_msgs/msg/PointCloud2` | Sim → (LiDAR 프레임별 원시 점군, ICD 미기재) |
 | `/arm_robot/joint_states` | `sensor_msgs/msg/JointState` | Sim → (20 관절, ICD 미기재) |
-| `/camera/rgb/image_raw` | `sensor_msgs/msg/Image` | Sim → (640×360) |
-| `/camera/depth/image_rect_raw` | `sensor_msgs/msg/Image` | Sim → (32FC1, m) |
-| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Sim → |
-| `/camera/depth/points` | `sensor_msgs/msg/PointCloud2` | Sim → (ICD 미기재) |
+| `/arm_robot/wrist_camera/{rgb/image_raw, depth/image_rect_raw, camera_info}` | Image / CameraInfo | Sim → (손목 D455, 장면 준비 때 `wrist_cam_ros.py` 가 그래프 생성) |
 | `/tf`, `/tf_static`, `/clock` | | Sim → |
 
-TF: `arm_robot/odom → arm_robot/base_link → { arm_robot/lidar_link, camera_link → camera_color_optical_frame, arm_mount_link → arm_base_link, link_1 … link_6, gripper_center … }`
+TF: `arm_robot/odom → arm_robot/base_link → { arm_robot/lidar_link, arm_mount_link → arm_base_link, link_1 … link_6, gripper_center … }`
 - `map → arm_robot/odom` 은 SLAM/AMCL 이 담당 (원본의 `world → odom` 발행은 끔)
 - 이름은 모두 `mm_config.py` 5번 섹션 상수
+- **차체 전방 RGB-D 카메라(`camera_link`, `/camera/*`)는 12-02 제거** (Arm·Tray 모두). `FRONT_CAM_*` 상수는 남아 있으나 사용처 없음
 
 ## 4. 안전 기능 (원본 Ranger 그래프에 노드 추가)
 
@@ -128,7 +125,7 @@ IK 전에는 매번 `ArmKinematics.set_base_pose()` 로 움직이는 팔 base �
 - **joint_2 중력 처짐**: 바닥 근처 목표에서 IK 오차 11.7 mm. `ARM_GAIN_OVERRIDES` 에 `"joint_2": (1.0e6, 4300.0)` 추가 시 0.1 mm 로 개선되나 팔 동작 시 차체 밀림 7.8 → 11.1 mm 증가 (기본값은 원본 유지)
 - **LiDAR 사각지대**: 받침대 기둥 4개 뒤 45°·135°·225°·315° 방향 각 10.7° (합 42.8°). 기둥 자체는 최소 거리(0.26 m) 안쪽이라 장애물로 잡히지 않음. 사각지대 칸은 `inf` → Nav2 obstacle layer `inf_is_valid: false`(기본값) 유지 필요
 - **LiDAR 스캔 조립**: Isaac 5.1 내장 FlatScan 이 S2E 에서 빔을 빠뜨려 프레임별 점군을 직접 조립 (`WORKLOG.md` 8번)
-- **낮은 장애물**: 높이 0.1 m 상자는 LiDAR 평면(0.37 m) 아래라 안 보임 → 전방 카메라 점군으로 감지 (검증됨)
+- **낮은 장애물**: 높이 0.1 m 상자는 LiDAR 평면(0.37 m) 아래라 안 보임 → (12-02 차체 전방 카메라 제거) 주행 중 낮은 장애물은 현재 감지 수단 없음
 - **self-collision 꺼짐**: 두 원본 모두 꺼져 있었고 Ranger 바퀴 충돌체가 차체 박스와 겹쳐 켜면 폭주
 
 ## 7. 라이선스

@@ -28,7 +28,7 @@ RGB-D 카메라 → (YOLO) 봉투 검출·마스크 → Depth로 3D 점군 → b
 1. **RGB-D 캡처**: 같은 봉투를 여러 거리·각도에서 RGB, Depth, 정답 마스크, `CameraInfo`와 함께 저장 (이후 모든 테스트의 기준 데이터).
 2. **Depth → 점군**: 마스크 영역을 `fx, fy, cx, cy`로 3D 복원 → TF로 `base_link` 변환 → 다운샘플(수백 점 규모).
 3. **부분 점군 보정 (핵심 위험)**: 지금까지 검증은 메쉬 전체(360°) 점군 기준이다. 실제 카메라는 **앞면만** 보이므로 중심·Z-슬라이싱이 틀어질 수 있다. 같은 봉투에서 `전체 점군` vs `부분 점군`의 파지 결과를 비교하고, 필요하면 중심 보정 / 타원체 피팅 등을 추가한다.
-4. **ROS 2 노드화**: ICD의 `/camera/rgb/image_raw`, `/camera/depth/image_rect_raw`, `/camera/camera_info`를 입력으로 하는 노드.
+4. **ROS 2 노드화**: ICD의 `/arm_robot/wrist_camera/rgb/image_raw`, `/arm_robot/wrist_camera/depth/image_rect_raw`, `/arm_robot/wrist_camera/camera_info`(손목 D455, 12-02 차체 전방 카메라 제거)를 입력으로 하는 노드.
 
 **완료 기준(안)**: 부분 점군 입력으로도 격리 실험실(`demo_bag_physics_lab`) 기준 파지 성공률이 전체 점군 대비 크게 떨어지지 않을 것.
 
@@ -60,7 +60,7 @@ RGB-D 카메라 → (YOLO) 봉투 검출·마스크 → Depth로 3D 점군 → b
 2. **YOLO 출력 타입 (`Bounding Box` vs `Instance Segmentation`)**: 트랙 A의 점군 복원이 깨끗하려면 단순 박스(`yolov8n.pt` — 배경 바닥/벽 픽셀 혼입)보다 **세그멘테이션 마스크(`yolov8n-seg.pt`)**가 훨씬 유리하다. 트랙 B 라벨링 시 세그멘테이션 폴리곤까지 함께 뽑도록 맞춘다.
 3. **데이터셋·가중치 Git 용량 사고 방지 (`.gitignore`)**: 트랙 B에서 생성할 수천 장의 이미지·라벨과 학습 결과(`datasets/`, `runs/`, `*.pt`, `*.onnx`)가 Git에 커밋되지 않도록 작업 시작 즉시 `.gitignore`에 제외 규칙을 추가하고 대용량 파일은 외장/공유 폴더로 전달한다.
 4. **Gate 4 일정 방어용 Baseline 스위치**: WBS상 `11/30~12/01` 1차 E2E 통합 때 트랙 B(YOLO 학습)가 아직 진행 중이더라도 트랙 A가 멈추지 않도록, **1단계 폴백 검출기(바닥 평면 제거 + 깊이 클러스터링 / 색상 분할 또는 시뮬레이터 마스크)** 스위치를 함께 유지한다.
-5. **멀티 PC 카메라 토픽 대역폭 (`10~15 Hz`)**: 통합 시 `Replicator`가 `60 Hz` 풀프레임으로 `/camera/rgb`·`/depth`를 쏘면 시뮬레이터 FPS와 네트워크가 동시에 느려지므로, 발행 주기를 `10~15 Hz`, 해상도를 `640×480` 수준으로 맞춘다.
+5. **멀티 PC 카메라 토픽 대역폭 (`10~15 Hz`)**: 통합 시 `Replicator`가 `60 Hz` 풀프레임으로 손목 카메라 `rgb`·`depth`를 쏘면 시뮬레이터 FPS와 네트워크가 동시에 느려지므로, 발행 주기를 `10~15 Hz`, 해상도를 `640×480` 수준으로 맞춘다.
 
 ## 4. 내일 시작하는 방법
 ```bash

@@ -25,7 +25,7 @@
 
 ### Part 1 (`assets/`, `isaac_sim/`) — 물리 환경 및 시뮬레이션 입출력 계층
 - **`U1-1. 공간 및 대상물 구성`**: 단층 복도(대기소·호수 문·집하장), 일상 장애물(택배 등), 원점·크기·물리가 정규화된 쓰레기봉투 에셋 준비
-- **`U1-2. 듀얼 로봇 조립 및 ROS 브리지`**: `Arm AMR`(베이스+팔+그리퍼+전방 카메라+LiDAR)과 `Tray AMR`(베이스+적재 트레이+LiDAR)의 구동/센서/TF 브리지 구성
+- **`U1-2. 듀얼 로봇 조립 및 ROS 브리지`**: `Arm AMR`(베이스+팔+그리퍼+손목 카메라+LiDAR)과 `Tray AMR`(베이스+적재 트레이+LiDAR)의 구동/센서/TF 브리지 구성
 - **`U1-3. 시뮬레이션 이벤트 보조`**: 트레이 적재 감지(`/echo_trash/tray_item_added`), 대면 투입용 스폰 유틸, 1차 집하장 디스폰(`/echo_trash/unload_tray`), 필요시 그리퍼 파지 부착 보조
 
 ### Part 2 (`src/part2_nav_coordinator/`) — 기동 제어 및 시나리오 오케스트레이션 계층
@@ -85,7 +85,7 @@ flowchart TB
     U2_NAV -- "/arm_robot/cmd_vel, /tray_robot/cmd_vel" --> U1_SIM
     U1_SIM -- "/clock, /tf, odom, scan" --> U2_NAV
 
-    U1_SIM -- "/camera/rgb, depth, camera_info, /tf" --> U3_PIPE
+    U1_SIM -- "wrist_camera rgb, depth, camera_info, /tf" --> U3_PIPE
     U2_FSM -- "Service: /echo_trash/detect_trash" --> U3_PIPE
 
     U2_FSM -- "Service: /echo_trash/pick_and_load" --> U4_PICK
