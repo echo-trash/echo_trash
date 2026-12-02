@@ -4,8 +4,8 @@
   1) "pitch_fallback" (Track A - 초기 수직 PCA 재사용 + 3단계 접근각 완화, 베이스 재배치 없음)
   2) "pitch_rescan"   (Track A - 경사 진입각 채택 시 해당 각도에서 D455 재스캔·PCA 보정 후 재계획)
   3) "vertical_repos" (Track B - 수직 90° 고정 + M4 베이스 재배치)
-- 모든 실행은 `captures/vision_pick/scenario_runs/<run_id>/`에 RGB/Mask/PCA 시각 자료와
-  `results.json`, 누적 `history.csv`를 자동 저장한다.
+- 모든 실행은 `captures/vision_pick/scenario_runs/<YYYYMMDD_HHMMSS>_<git_sha>_<vp_mode>/`에
+  3-패널 리포트 이미지(RGB+Mask | Depth | XY 2D PCA), 파지 스냅샷, `results.json`, 누적 `history.csv`를 자동 저장한다.
 """
 
 from __future__ import annotations
@@ -23,9 +23,12 @@ if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from isaac_exec import exec_remote  # noqa: E402
+from .report_viz import get_git_run_info, make_run_dir_name  # noqa: E402
 
 HISTORY_FIELDS = [
     "timestamp",
+    "git_sha",
+    "git_subject",
     "run_id",
     "vp_mode",
     "door",
@@ -41,17 +44,29 @@ HISTORY_FIELDS = [
     "grip_why",
     "forces_n",
     "drop_ik_ok",
+    "drop_pitch_deg",
     "elapsed_s",
     "observe_img",
     "rescan_img",
+    "grasp_img",
 ]
 
 
-def _append_run_logs(run_dir: Path, vp_mode: str, door_name: str, payload: Dict[str, Any], elapsed_s: float) -> None:
+def _append_run_logs(
+    run_dir: Path,
+    git_sha: str,
+    git_subject: str,
+    vp_mode: str,
+    door_name: str,
+    payload: Dict[str, Any],
+    elapsed_s: float,
+) -> None:
     """실행 결과를 run_dir/results.json 및 scenario_runs/history.csv에 누적 기록."""
     run_dir.mkdir(parents=True, exist_ok=True)
     record = dict(payload)
     record["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    record["git_sha"] = git_sha
+    record["git_subject"] = git_subject
     record["run_id"] = run_dir.name
     record["vp_mode"] = vp_mode
     record["door"] = door_name
@@ -87,6 +102,7 @@ def run_full_vision_pick_and_load(
 ) -> Dict[str, Any]:
     """Isaac Sim 내부에서 vision_pick 풀 알고리즘(M1~M6)으로 파지 후 Tray AMR 바구니에 적재."""
     t_start = time.perf_counter()
+    git_sha, git_subject = get_git_run_info(REPO_ROOT)
     model_map = {
         "v6": str(REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt"),
         "v2": str(REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt"),
@@ -98,7 +114,7 @@ def run_full_vision_pick_and_load(
         out_dir = Path(run_dir)
     else:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_dir = REPO_ROOT / "captures" / "vision_pick" / "scenario_runs" / f"{ts}_{vp_mode}"
+        out_dir = REPO_ROOT / "captures" / "vision_pick" / "scenario_runs" / make_run_dir_name(ts, git_sha, vp_mode)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_dir_str = str(out_dir)
 
@@ -140,6 +156,7 @@ importlib.invalidate_caches()
 from src.part3_perception.vision_pick.base_positioning import plan_amr_base_goal
 from src.part3_perception.vision_pick.config import VisionPickConfig
 from src.part3_perception.vision_pick.grasp_pose_estimator import (
+    build_pitched_2fgp20_rotation,
     estimate_grasp_single_frame,
     fuse_multiframe_estimates,
 )
@@ -150,6 +167,7 @@ from src.part3_perception.vision_pick.motion_controller import (
     plan_rescan_view_pose,
 )
 from src.part3_perception.vision_pick.perception_yolo import YoloSegPerceptor
+from src.part3_perception.vision_pick.report_viz import save_perception_report
 from src.part3_perception.vision_pick.sensor_interface import IsaacD455SensorInterface
 from src.part3_perception.vision_pick.transforms import invert_se3, physx_pose7_xyzw_to_mat
 
@@ -167,6 +185,7 @@ slot_idx = int({slot_idx})
 vp_mode = {vp_mode!r}
 approach_mode = {approach_mode!r}
 door_name = {door_name!r}
+git_sha = {git_sha!r}
 out_dir = {out_dir_str!r}
 os.makedirs(out_dir, exist_ok=True)
 
@@ -229,30 +248,28 @@ def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0
             return True, False
     return True, False
 
-def _save_scan_overlay(filename, frame, seg, est, header_lines):
+def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5):
+    \"\"\"웨이포인트 간 정지 없이 연속 보간 구동 (LIFT 뚝뚝 끊김 방지).\"\"\"
+    if not q_path:
+        return
+    q_prev = _read_q()
+    for q_wp in q_path:
+        for k in range(1, frames_per_wp + 1):
+            a = k / float(frames_per_wp)
+            _send_arm_grip(q_prev + (q_wp - q_prev) * a, slide_m)
+            app.update()
+        q_prev = np.asarray(q_wp, dtype=np.float64)
+    _move_arm_wait(q_path[-1], slide_m, max_frames=25, tol_rad=0.05)
+
+def _capture_viewport_snap(filename):
     try:
-        import cv2
-        rgb = np.asarray(frame.rgb, dtype=np.uint8)
-        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-        if seg is not None:
-            ov = bgr.copy()
-            ov[seg.valid_depth_mask] = (40, 220, 60)
-            bgr = cv2.addWeighted(bgr, 0.65, ov, 0.35, 0)
-            x1, y1, x2, y2 = seg.bbox_xyxy
-            cv2.rectangle(bgr, (x1, y1), (x2, y2), (0, 220, 255), 1)
-            ys, xs = np.where(seg.valid_depth_mask)
-            if len(xs) > 5:
-                cx, cy = int(np.mean(xs)), int(np.mean(ys))
-                cv2.circle(bgr, (cx, cy), 4, (0, 0, 255), -1)
-        # 확대(2배) 후 상단 텍스트 배너 추가
-        vis = cv2.resize(bgr, (640, 480), interpolation=cv2.INTER_NEAREST)
-        bar_h = 22 * len(header_lines) + 8
-        banner = np.zeros((bar_h, vis.shape[1], 3), dtype=np.uint8)
-        for idx_l, txt in enumerate(header_lines):
-            cv2.putText(banner, txt, (8, 18 + idx_l * 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (235, 245, 255), 1, cv2.LINE_AA)
-        out_img = np.vstack([banner, vis])
+        from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
+        vp = get_active_viewport()
+        if vp is None:
+            return ""
         fpath = os.path.join(out_dir, filename)
-        cv2.imwrite(fpath, out_img)
+        capture_viewport_to_file(vp, fpath)
+        _step_sim(3)
         return fpath
     except Exception:
         return ""
@@ -268,9 +285,10 @@ if model_path not in _cache:
     _cache[model_path] = p
 perceptor = _cache[model_path]
 
-trace = [f"[0/7] MODE={{vp_mode}} (approach={{approach_mode}}, door={{door_name}})"]
+trace = [f"[0/7] MODE={{vp_mode}} (sha={{git_sha}}, approach={{approach_mode}}, door={{door_name}})"]
 observe_img_path = ""
 rescan_img_path = ""
+grasp_img_path = ""
 rescan_applied = False
 rescan_delta_pos_cm = ""
 rescan_delta_yaw_deg = ""
@@ -318,9 +336,9 @@ trace.append(f"[1/7] OBSERVE_REFINE(3f): valid={{len(ests)}}/3 (" + "; ".join(de
 
 if not ests or last_T_world_base is None or last_T_wa is None:
     if obs_f is not None:
-        observe_img_path = _save_scan_overlay(
-            f"{{door_name}}_01_observe_fail.png", obs_f, obs_seg, None,
-            [f"{{door_name}} | {{vp_mode}} | OBSERVE FAILED ({{len(ests)}}/3)"],
+        observe_img_path = save_perception_report(
+            os.path.join(out_dir, f"{{door_name}}_01_observe_fail.png"), obs_f, obs_seg, None,
+            [f"{{door_name}} | sha={{git_sha}} | {{vp_mode}} | OBSERVE FAILED ({{len(ests)}}/3)"],
         )
     print("VP_FULL_RES:" + json.dumps({{
         "ok": False, "reason": "yolo_or_m3_failed",
@@ -339,11 +357,11 @@ else:
         f"std={{float(np.linalg.norm(locked.std_pos_world_m))*100:.2f}}cm"
     )
     if obs_f is not None:
-        observe_img_path = _save_scan_overlay(
-            f"{{door_name}}_01_observe.png", obs_f, obs_seg, locked,
+        observe_img_path = save_perception_report(
+            os.path.join(out_dir, f"{{door_name}}_01_observe_report.png"), obs_f, obs_seg, locked,
             [
-                f"{{door_name}} | {{vp_mode}} | OBSERVE_REFINE (valid={{len(ests)}}/3)",
-                f"base={{np.round(T_base_tcp[:3,3],3).tolist()}} yaw={{np.degrees(locked.yaw_world_rad):.1f}}deg w={{locked.width_minor_m*100:.1f}}cm z={{locked.z_surface_m*100:.1f}}cm",
+                f"{{door_name}} | sha={{git_sha}} | mode={{vp_mode}} | OBSERVE_REFINE (valid={{len(ests)}}/3)",
+                f"base={{np.round(T_base_tcp[:3,3],3).tolist()}} yaw={{np.degrees(locked.yaw_world_rad):.1f}}deg w={{locked.width_minor_m*100:.1f}}cm z_surf={{locked.z_surface_m*100:.1f}}cm",
             ],
         )
 
@@ -375,10 +393,10 @@ else:
                 rescan_delta_pos_cm = round(dpos_cm, 2)
                 rescan_delta_yaw_deg = round(dyaw_deg, 1)
                 if rs_f is not None:
-                    rescan_img_path = _save_scan_overlay(
-                        f"{{door_name}}_02_rescan.png", rs_f, rs_seg, locked2,
+                    rescan_img_path = save_perception_report(
+                        os.path.join(out_dir, f"{{door_name}}_02_rescan_report.png"), rs_f, rs_seg, locked2,
                         [
-                            f"{{door_name}} | RESCAN @ pitch={{plan.used_pitch_deg:.1f}}deg (valid={{len(ests2)}}/2)",
+                            f"{{door_name}} | sha={{git_sha}} | RESCAN @ pitch={{plan.used_pitch_deg:.1f}}deg (valid={{len(ests2)}}/2)",
                             f"dPos={{dpos_cm:.2f}}cm dYaw={{dyaw_deg:+.1f}}deg dW={{dw_cm:+.1f}}cm base={{np.round(T_base_tcp2[:3,3],3).tolist()}}",
                         ],
                     )
@@ -398,9 +416,9 @@ else:
                     )
             else:
                 if rs_f is not None:
-                    rescan_img_path = _save_scan_overlay(
-                        f"{{door_name}}_02_rescan_fail.png", rs_f, rs_seg, None,
-                        [f"{{door_name}} | RESCAN NO DET (" + "; ".join(logs2) + ")"],
+                    rescan_img_path = save_perception_report(
+                        os.path.join(out_dir, f"{{door_name}}_02_rescan_fail.png"), rs_f, rs_seg, None,
+                        [f"{{door_name}} | sha={{git_sha}} | RESCAN NO DET (" + "; ".join(logs2) + ")"],
                     )
                 trace.append("[4/7] RESCAN 미검출(" + "; ".join(logs2) + ") -> 초기 수직 PCA 유지")
 
@@ -518,72 +536,122 @@ else:
                 "trace": trace,
             }}))
         else:
-            # 5) LIFT (+0.30m 또는 fallback 인양, 그리퍼 홀드 유지)
-            for q_wp in plan.q_lift_path:
-                _move_arm_wait(q_wp, hold_slide, max_frames=20, tol_rad=0.06)
+            # 5) LIFT (웨이포인트 간 정지 없이 연속 부드러운 인양, 그리퍼 홀드 유지)
+            _move_arm_trajectory_smooth(plan.q_lift_path, hold_slide, frames_per_wp=5)
+            grasp_img_path = _capture_viewport_snap(f"{{door_name}}_03_grasp_lift.png")
 
-            # 6) TRAY LOAD (Tray AMR 바구니 실시간 위치 -> 상공 -> 투입 -> 개방 -> 복귀)
+            # 6) TRAY LOAD (Arm 쪽 바구니 앞칸 선택 + 경사 투입 IK로 리치 확보)
             xc = UsdGeom.XformCache()
             T_wt = np.array(xc.GetLocalToWorldTransform(st.GetPrimAtPath("/World/tray_amr/base_link")), dtype=float).T
-            slot_offs = [(-0.08, 0.14, 0.62), (-0.08, -0.14, 0.62), (0.08, 0.0, 0.68)]
-            off = slot_offs[slot_idx % len(slot_offs)]
-            p_drop_world = T_wt[:3, 3] + T_wt[:3, :3] @ np.array(off, dtype=float)
-            p_drop_base = (invert_se3(last_T_world_base) @ np.append(p_drop_world, 1.0))[:3]
+            tray_xy = T_wt[:2, 3]
+            tray_fwd = T_wt[:2, 0] / max(1e-6, float(np.linalg.norm(T_wt[:2, 0])))
+            arm_xy = last_T_world_base[:2, 3]
+            basket_c_xy = tray_xy + tray_fwd * (-0.015)
+            to_arm = arm_xy - basket_c_xy
+            to_arm = to_arm / max(1e-6, float(np.linalg.norm(to_arm)))
+            to_left = np.array([-to_arm[1], to_arm[0]])
+            # nav_pick_bag.py 규격과 동일한 Arm 쪽 바구니 슬롯 (거리 ~0.68~0.72m)
+            slot_al = [(0.15, 0.105), (0.15, -0.105), (0.12, 0.0)]
+            a_off, l_off = slot_al[slot_idx % len(slot_al)]
+            drop_xy_w = basket_c_xy + to_arm * a_off + to_left * l_off
 
-            T_drop = np.eye(4, dtype=float)
-            T_drop[:3, :3] = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]], dtype=float)
-            T_drop[:3, 3] = p_drop_base
-            T_above = T_drop.copy()
-            T_above[2, 3] += 0.22
+            T_bw = invert_se3(last_T_world_base)
+            p_drop_base = None
+            q_above, q_drop, drop_pitch = None, None, None
+            for z_w in (0.98, 0.92, 0.86):
+                p_dw = np.array([drop_xy_w[0], drop_xy_w[1], z_w], dtype=float)
+                p_db = (T_bw @ np.append(p_dw, 1.0))[:3]
+                v_xy = np.array([p_db[0] - last_T_base_arm0[0, 3], p_db[1] - last_T_base_arm0[1, 3], 0.0])
+                rn = float(np.linalg.norm(v_xy))
+                out_d = (v_xy / rn) if rn > 1e-6 else np.array([0.0, -1.0, 0.0])
+                u_hz = np.array([-out_d[1], out_d[0], 0.0])
+                for pd in (70.0, 58.0, 48.0, 38.0, 90.0):
+                    pr = np.radians(pd)
+                    ax_d = out_d * float(np.cos(pr)) + np.array([0.0, 0.0, -float(np.sin(pr))])
+                    R_d = build_pitched_2fgp20_rotation(ax_d, u_hz)
+                    if R_d is None:
+                        continue
+                    T_drop = np.eye(4, dtype=float)
+                    T_drop[:3, :3] = R_d
+                    T_drop[:3, 3] = p_db
+                    T_above = T_drop.copy()
+                    T_above[2, 3] += 0.14
+                    qa, _ = kin.solve_ik_tcp_multiseed(last_T_base_arm0, T_above, _read_q(), col_checker=col, min_floor_z_m=0.10, iters=80)
+                    if qa is None:
+                        continue
+                    qd, _ = kin.solve_ik_tcp_multiseed(last_T_base_arm0, T_drop, qa, col_checker=col, min_floor_z_m=0.10, iters=80)
+                    if qd is not None:
+                        p_drop_base, q_above, q_drop, drop_pitch = p_db, qa, qd, pd
+                        break
+                if q_drop is not None:
+                    break
 
-            q_above, _ = kin.solve_ik_tcp_multiseed(last_T_base_arm0, T_above, _read_q(), col_checker=col, min_floor_z_m=0.10, iters=80)
-            q_drop, _ = kin.solve_ik_tcp_multiseed(last_T_base_arm0, T_drop, q_above if q_above is not None else _read_q(), col_checker=col, min_floor_z_m=0.10, iters=80)
             trace.append(
                 f"[7/7] LIFT/TRAY_LOAD: lift_wps={{len(plan.q_lift_path)}} "
-                f"drop_base={{np.round(p_drop_base, 3).tolist()}} "
-                f"q_above={{q_above is not None}} q_drop={{q_drop is not None}}"
+                f"drop_base={{np.round(p_drop_base, 3).tolist() if p_drop_base is not None else None}} "
+                f"drop_pitch={{drop_pitch}} q_above={{q_above is not None}} q_drop={{q_drop is not None}}"
             )
-            if q_above is not None:
+            if q_drop is None or q_above is None:
+                _move_arm_wait(q_obs, 0.0, max_frames=80)
+                print("VP_FULL_RES:" + json.dumps({{
+                    "ok": False,
+                    "reason": "tray_drop_ik_failed",
+                    "used_strategy": plan.used_strategy,
+                    "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                    "repositioned": repositioned,
+                    "rescan_applied": rescan_applied,
+                    "rescan_delta_pos_cm": rescan_delta_pos_cm,
+                    "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
+                    "grip_why": grip_why,
+                    "forces_n": np.round(act_forces, 1).tolist(),
+                    "drop_ik_ok": False,
+                    "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
+                    "observe_img": observe_img_path,
+                    "rescan_img": rescan_img_path,
+                    "grasp_img": grasp_img_path,
+                    "trace": trace,
+                }}))
+            else:
                 _move_arm_wait(q_above, hold_slide, max_frames=90)
-            if q_drop is not None:
                 _move_arm_wait(q_drop, hold_slide, max_frames=60)
-            _send_arm_grip(_read_q(), 0.0)
-            _step_sim(20)
-            if q_above is not None:
+                _send_arm_grip(_read_q(), 0.0)
+                _step_sim(20)
                 _move_arm_wait(q_above, 0.0, max_frames=60)
-            _move_arm_wait(q_obs, 0.0, max_frames=80)
+                _move_arm_wait(q_obs, 0.0, max_frames=80)
 
-            print("VP_FULL_RES:" + json.dumps({{
-                "ok": True,
-                "door": door_name,
-                "used_strategy": plan.used_strategy,
-                "used_pitch_deg": round(plan.used_pitch_deg, 1),
-                "repositioned": repositioned,
-                "rescan_applied": rescan_applied,
-                "rescan_delta_pos_cm": rescan_delta_pos_cm,
-                "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
-                "grip_why": grip_why,
-                "forces_n": np.round(act_forces, 1).tolist(),
-                "n_frames": len(ests),
-                "drop_ik_ok": q_drop is not None,
-                "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
-                "observe_img": observe_img_path,
-                "rescan_img": rescan_img_path,
-                "trace": trace,
-            }}))
+                print("VP_FULL_RES:" + json.dumps({{
+                    "ok": True,
+                    "door": door_name,
+                    "used_strategy": plan.used_strategy,
+                    "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                    "repositioned": repositioned,
+                    "rescan_applied": rescan_applied,
+                    "rescan_delta_pos_cm": rescan_delta_pos_cm,
+                    "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
+                    "grip_why": grip_why,
+                    "forces_n": np.round(act_forces, 1).tolist(),
+                    "n_frames": len(ests),
+                    "drop_ik_ok": True,
+                    "drop_pitch_deg": drop_pitch,
+                    "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
+                    "observe_img": observe_img_path,
+                    "rescan_img": rescan_img_path,
+                    "grasp_img": grasp_img_path,
+                    "trace": trace,
+                }}))
 """
     res = exec_remote(code, host=host, port=port, timeout=140.0)
     elapsed_s = time.perf_counter() - t_start
     if res.get("traceback"):
         out = {"ok": False, "reason": "vp_exec_error", "detail": "\n".join(res["traceback"])}
-        _append_run_logs(out_dir, vp_mode, door_name, out, elapsed_s)
+        _append_run_logs(out_dir, git_sha, git_subject, vp_mode, door_name, out, elapsed_s)
         return out
     lines = [l for l in (res.get("output") or "").splitlines() if l.startswith("VP_FULL_RES:")]
     if not lines:
         out = {"ok": False, "reason": "vp_empty_response", "output": (res.get("output") or "")[-300:]}
-        _append_run_logs(out_dir, vp_mode, door_name, out, elapsed_s)
+        _append_run_logs(out_dir, git_sha, git_subject, vp_mode, door_name, out, elapsed_s)
         return out
     parsed = json.loads(lines[-1][len("VP_FULL_RES:") :])
     parsed["run_dir"] = str(out_dir)
-    _append_run_logs(out_dir, vp_mode, door_name, parsed, elapsed_s)
+    _append_run_logs(out_dir, git_sha, git_subject, vp_mode, door_name, parsed, elapsed_s)
     return parsed

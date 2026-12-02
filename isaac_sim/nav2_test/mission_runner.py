@@ -290,8 +290,13 @@ class Mission(Node):
         self.vp_run_dir = None
         if self.use_vision:
             from datetime import datetime as _dt
+            _repo_root = Path(__file__).resolve().parents[2]
+            if str(_repo_root) not in sys.path:
+                sys.path.insert(0, str(_repo_root))
+            from src.part3_perception.vision_pick.report_viz import get_git_run_info, make_run_dir_name
+            _sha, _ = get_git_run_info(_repo_root)
             _ts = _dt.now().strftime("%Y%m%d_%H%M%S")
-            self.vp_run_dir = str(Path(__file__).resolve().parents[2] / "captures" / "vision_pick" / "scenario_runs" / f"{_ts}_{self.vp_mode}")
+            self.vp_run_dir = str(_repo_root / "captures" / "vision_pick" / "scenario_runs" / make_run_dir_name(_ts, _sha, self.vp_mode))
         self.host = self.declare_parameter("isaac_host", ISAAC_HOST).value
         self.port = int(self.declare_parameter("isaac_port", int(os.environ.get("ECHO_ISAAC_PORT", str(ISAAC_PORT)))).value)
         self.arm_sp = _spawn("assets/robot/mobile_manipulator/mm_config.py")
