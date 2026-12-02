@@ -60,6 +60,8 @@ Visualization Manager:
         Value: true
       arm_robot/lidar_link:
         Value: true
+      camera_link:
+        Value: true
       tool0:
         Value: true
       tray_robot/odom:

@@ -88,7 +88,10 @@ def keep(name):
 
 subs = [
     (LaserScan, f"{ns}/{C.TOPIC_SCAN}", "scan", qos_profile_sensor_data),
-    # (12-02) 차체 전방 카메라 제거 → /camera/... 구독 없음 (아래 7번 카메라 검사는 수신 없으면 건너뜀)
+    (Image, f"{cam}/{C.TOPIC_CAM_RGB}", "rgb", qos_profile_sensor_data),
+    (Image, f"{cam}/{C.TOPIC_CAM_DEPTH}", "depth", qos_profile_sensor_data),
+    (PointCloud2, f"{cam}/{C.TOPIC_CAM_POINTS}", "points", qos_profile_sensor_data),
+    (CameraInfo, f"{cam}/{C.TOPIC_CAM_INFO}", "camera_info", qos_profile_sensor_data),
     (TFMessage, "/tf", "tf", 50), (TFMessage, "/tf_static", "tf_static", 50),
     (Clock, C.TOPIC_CLOCK, "clock", qos_profile_sensor_data),
     (JointState, f"{ns}/{C.TOPIC_JOINT_STATES}", "joint_states", 10),
@@ -227,8 +230,8 @@ if "points" in got:
 # ---------------------------------------------------------------------------
 # 8. TF
 # ---------------------------------------------------------------------------
-need = [(C.FRAME_ODOM, C.FRAME_BASE), (C.FRAME_BASE, C.FRAME_LIDAR),   # (12-02) 전방 카메라 TF 제거
-        (C.FRAME_BASE, C.FRAME_ARM_MOUNT), (C.FRAME_BASE, C.FRAME_ARM_BASE),
+need = [(C.FRAME_ODOM, C.FRAME_BASE), (C.FRAME_BASE, C.FRAME_LIDAR), (C.FRAME_BASE, C.FRAME_FRONT_CAM),
+        (C.FRAME_BASE, C.FRAME_FRONT_CAM_OPTICAL), (C.FRAME_BASE, C.FRAME_ARM_MOUNT), (C.FRAME_BASE, C.FRAME_ARM_BASE),
         (C.FRAME_BASE, "link_6"), (C.FRAME_BASE, "gripper_center")]
 missing = [e for e in need if e not in edges]
 rec.add("8. TF 연결", not missing, f"필수 edge {len(need) - len(missing)}/{len(need)}, 누락 {missing}; 전체 edge {len(edges)}개")

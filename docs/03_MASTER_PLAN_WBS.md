@@ -35,7 +35,7 @@
 - [ ] P2-4: 메인 상태머신(Coordinator) 구현 (`1차 map 스캔` → `접근·도킹` → `2차 arm_base 재스캔` → `pick_and_load` / `대면 알림·타임아웃` → `unload_tray`)
 
 ### Part 3. 비전 인지 (`src/part3_perception/`)
-- [ ] P3-1: `/arm_robot/wrist_camera/rgb/image_raw`, `/arm_robot/wrist_camera/depth/image_rect_raw`, `/arm_robot/wrist_camera/camera_info` (손목 D455) 동기화 구독 파이프라인 구현
+- [ ] P3-1: `/camera/rgb/image_raw`, `/camera/depth/image_rect_raw`, `/camera/camera_info` 동기화 구독 파이프라인 구현
 - [ ] P3-2: 쓰레기봉투 검출 및 비수거 물품(택배 상자 등) 배제 구현 (1단계 색상+Depth 빠른 개통 → 2단계 Replicator 기반 YOLO 고도화)
 - [ ] P3-3: Depth + `CameraInfo` 기반 3D 복원 및 요청된 `target_frame`(`map` 또는 `arm_base_link`)으로의 TF2 변환 구현
 - [ ] P3-4: 호수 현관문 중심 반경(`1.2m`) 가상 ROI 필터링 및 `/echo_trash/detect_trash` 서비스 서버 응답 연결

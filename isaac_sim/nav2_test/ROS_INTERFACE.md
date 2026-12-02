@@ -29,7 +29,8 @@
  │  /clock, /tf, /tf_static                      lidar_scan_assembler ×2         │
  │  /<robot>/odom, joint_states, scan_points     weight_sensor (Tray)            │
  │  /<robot>/cmd_vel 구독 → 조향·바퀴           tray_unload_server (엘리베이터)  │
- │  카메라: /arm_robot/wrist_camera/* (손목 D455만, 차체 전방 카메라 12-02 제거)  │
+ │  카메라: /camera/*, /tray_robot/camera/*,                                     │
+ │          /arm_robot/wrist_camera/*                                            │
  │  ※ 팔·그리퍼·파지·엘리베이터·버튼 = 코드 소켓 8226 으로 실행 (ROS 아님)       │
  └───────────────▲──────────────────────────────────────────▲───────────────────┘
        ROS 2 (DDS, domain 123)                     코드 소켓 8226 (TCP, Python 문자열)
@@ -96,14 +97,17 @@ QoS 표기: **S** = sensor_data (Best Effort, Volatile), **R** = Reliable 기본
 |---|---|---|---|---|---|
 | `/clock` | `rosgraph_msgs/Clock` | OmniGraph `PublishClock` (arm_amr) | 모든 Nav2 노드 | 매 프레임 | ✅ |
 | `/tf` | `tf2_msgs/TFMessage` | OmniGraph: `<robot>/odom→<robot>/base_link`, 팔 링크·트레이 링크 | Nav2, RViz | 매 프레임 | ✅ |
-| `/tf_static` | `tf2_msgs/TFMessage` | OmniGraph: `base_link→lidar_link` | Nav2, RViz | | ✅ |
+| `/tf_static` | `tf2_msgs/TFMessage` | OmniGraph: `base_link→lidar_link / camera_link / camera_color_optical_frame` | Nav2, RViz | | ✅ |
 | `/arm_robot/odom`, `/tray_robot/odom` | `nav_msgs/Odometry` | OmniGraph `PublishOdometry` (frame `<robot>/odom` → `<robot>/base_link`) | Nav2(controller·velocity_smoother·collision_monitor), **mission_runner** (S) | 매 프레임 | ✅ |
 | `/arm_robot/scan_points`, `/tray_robot/scan_points` | `sensor_msgs/PointCloud2` | OmniGraph `RtxLidarHelper` (frame `<robot>/lidar_link`) | lidar_scan_assembler | | ❌ 미기재 (중간 단계) |
 | `/arm_robot/scan`, `/tray_robot/scan` | `sensor_msgs/LaserScan` | `lidar_scan_assembler` (Isaac 안 rclpy) | Nav2(amcl·costmap·collision_monitor), **mission_runner** (Arm 만, 엘리베이터 문 열림 판단, S) | 10 Hz | ✅ |
 | `/arm_robot/joint_states`, `/tray_robot/joint_states` | `sensor_msgs/JointState` | OmniGraph `PublishJointState` | (지금 구독하는 노드 없음) | 매 프레임 | ✅ |
-| `/arm_robot/wrist_camera/rgb/image_raw` | `sensor_msgs/Image` | OmniGraph `WristCamGraph` (손목 D455, `wrist_cam_ros.py` 가 장면 준비 때 만듦, frame `wrist_camera_color_optical_frame`) | `yolo_detect`(어댑터가 실행), `yolo_view` (S) | 렌더 3장에 1장 (~15 Hz) | ✅ (12-02 ICD 반영) |
-| `/arm_robot/wrist_camera/depth/image_rect_raw` | `sensor_msgs/Image` | 위와 같음 | `yolo_detect` (S) | 위와 같음 | ✅ (12-02 ICD 반영) |
-| `/arm_robot/wrist_camera/camera_info` | `sensor_msgs/CameraInfo` | 위와 같음 | `yolo_detect` (S) | 위와 같음 | ✅ (12-02 ICD 반영) |
+| `/camera/rgb/image_raw` | `sensor_msgs/Image` | OmniGraph (Arm **차체 앞** 카메라, frame `camera_color_optical_frame`) | (지금 안 씀) | | ✅ |
+| `/camera/depth/image_rect_raw`, `/camera/depth/points`, `/camera/camera_info` | Image / PointCloud2 / CameraInfo | 위와 같음 | (지금 안 씀) | | ✅ (points 는 ❌) |
+| `/tray_robot/camera/{rgb/image_raw, depth/image_rect_raw, depth/points, camera_info}` | Image / PointCloud2 / CameraInfo | OmniGraph (Tray 앞 카메라, frame `tray_robot/camera_color_optical_frame`) | (지금 안 씀) | | ❌ 미기재 |
+| `/arm_robot/wrist_camera/rgb/image_raw` | `sensor_msgs/Image` | OmniGraph `WristCamGraph` (손목 D455, `wrist_cam_ros.py` 가 장면 준비 때 만듦, frame `wrist_camera_color_optical_frame`) | `yolo_detect`(어댑터가 실행), `yolo_view` (S) | 렌더 3장에 1장 (~15 Hz) | ❌ 미기재 |
+| `/arm_robot/wrist_camera/depth/image_rect_raw` | `sensor_msgs/Image` | 위와 같음 | `yolo_detect` (S) | 위와 같음 | ❌ 미기재 |
+| `/arm_robot/wrist_camera/camera_info` | `sensor_msgs/CameraInfo` | 위와 같음 | `yolo_detect` (S) | 위와 같음 | ❌ 미기재 |
 | `/tray_robot/bin_weight` | `std_msgs/Float32` (kg, 바구니 무게 뺀 순수 쓰레기) | `weight_sensor` | **mission_runner** (파지 성공·만재 판단), call_button_ui | 10 Hz, R | ✅ (12-01 등록) |
 | `/tray_robot/bin_full` | `std_msgs/Bool` | `weight_sensor` (14.0 kg 이상, 히스테리시스 0.5 kg) | **mission_runner**, call_button_ui | 바뀔 때, R-TL | ✅ (12-01 등록) |
 | `/echo_trash/tray_item_added` | `std_msgs/Bool` | `weight_sensor` (안정 무게가 1.0 kg 이상 늘면 true 1회) | (지금 구독하는 노드 없음 — 미션은 bin_weight 로 판단) | 이벤트 | ✅ |
@@ -159,8 +163,10 @@ Nav2 안쪽 속도 흐름 (로봇마다): `controller_server` → `cmd_vel_nav` 
 
 ```
 map ──(AMCL, 로봇마다)──▶ arm_robot/odom ──(Isaac)──▶ arm_robot/base_link ─┬─(static)─▶ arm_robot/lidar_link
+                                                                        ├─(static)─▶ camera_link → camera_color_optical_frame
                                                                         └─(Isaac /tf)─▶ arm_mount_link → arm_base_link → link_1 … link_6 …
 map ──(AMCL)──▶ tray_robot/odom ──(Isaac)──▶ tray_robot/base_link ─┬─(static)─▶ tray_robot/lidar_link
+                                                                  ├─(static)─▶ camera_link → tray_robot/camera_color_optical_frame
                                                                   └─(Isaac /tf)─▶ tray_mount_link, tray_link
 ```
 - Isaac 의 `world → odom` 발행 노드(`TFWorld2Odom`)는 연결이 끊겨 있어 **발행 안 함** (AMCL 의 `map → odom` 과 안 겹침, 12-02 장면에서 확인)
@@ -191,14 +197,14 @@ ICD(`docs/04_ICD_TEMPLATE.md`)는 공용 구역이라 여기서 고치지 않았
 
 | # | 항목 | 지금 구현 | ICD | 제안 |
 |---|---|---|---|---|
-| 1 | 손목 카메라 | `/arm_robot/wrist_camera/{rgb/image_raw, depth/image_rect_raw, camera_info}` 로 봉투 인식 | ✅ 12-02 반영 (차체 앞 `/camera/*` 는 삭제) | 완료 |
+| 1 | 손목 카메라 | `/arm_robot/wrist_camera/{rgb/image_raw, depth/image_rect_raw, camera_info}` 로 봉투 인식 | 없음 (`/camera/*` 차체 앞 카메라만) | 손목 카메라 토픽 추가 (Part 3 인식 입력) |
 | 2 | YOLO 시연 영상 | `/echo_trash/yolo/image_annotated` | 없음 | 추가 (화면용) |
 | 3 | 팔 제어 | 코드 소켓 8226 (ROS 아님) | `/arm_robot/joint_command` (JointState) | 당분간 소켓 유지, 실로봇 이식 시 joint_command 로 |
 | 4 | 도착 알림 | `/echo_trash/arrival_alert` 발행자 없음 | Part 2 발행 | mission_runner 에서 발행 추가 여부 결정 |
 | 5 | 투입 감지 | `/echo_trash/tray_item_added` 발행만, 미션은 `bin_weight` 로 판단 | Part 2 구독 | 둘 중 하나로 통일 |
 | 6 | 라이다 점군 | `/<robot>/scan_points` (PointCloud2, scan 만드는 중간 단계) | 없음 | 내부용으로 표기만 |
-| 7 | Tray 앞 카메라 | 12-02 제거 (Arm 차체 앞 카메라도 제거) | 없음 | 완료 |
-| 8 | 프레임 이름 | 손목 카메라 `wrist_camera_color_optical_frame` (접두어 없음, TF 미발행), Tray 는 `tray_robot/…` 접두어 | Arm 예시 `arm_base_link` 등 접두어 없음 | Arm 쪽도 `arm_robot/` 접두어로 통일할지 |
+| 7 | Tray 앞 카메라 | `/tray_robot/camera/*` | 없음 | 쓸 계획 없으면 끄기 (렌더 부하) |
+| 8 | 프레임 이름 | Arm 카메라 `camera_color_optical_frame` (접두어 없음), Tray 는 `tray_robot/…` 접두어 | Arm 예시 `arm_base_link` 등 접두어 없음 | Arm 쪽도 `arm_robot/` 접두어로 통일할지 |
 | 9 | DetectTrash 응답 | `message` JSON 에 `plan`, `suggested_base_pose`, `arm_not_stowed` 등 | `message` = 디버그 문자열 | JSON 필드 목록을 ICD 에 적기 |
 
 ---
