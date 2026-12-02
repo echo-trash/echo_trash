@@ -19,8 +19,10 @@
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py detect:=truth         # 봉투 위치 = 정답 (YOLO 끔)
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py setup:=false          # 장면 다시 안 만들고 지금 상태(Play 중)에서
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py rviz:=combined        # RViz (한 창에 두 대)
-  ECHO_BAG_OFFSET="3:0.12,0" ros2 launch isaac_sim/nav2_test/echo_trash.launch.py   # 봉투를 점선 구역 가장자리로
-인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port
+  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bag_offset:="3:0.12,0"   # 봉투를 점선 구역 가장자리로
+  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bags:="3:3" bag_kg:=5   # 문 3 구역에 5 kg 봉투 3개 → 만재 → 배출 뒤 나머지 문 (WORKLOG 65)
+인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port,
+      bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), monitor(팔 부하 감시)
 ⚠ 새 이름 /echo_trash/yolo/image_annotated, /arm_robot/wrist_camera/* 는 ICD 미기재 (팀장 합의 필요)
 """
 import os
@@ -56,6 +58,10 @@ def _launch(context):
     if detect not in ("yolo", "truth") or pick not in ("camera", "pointcloud", "classic"):
         return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} (camera|pointcloud|classic)"), EmitEvent(event=Shutdown())]
     env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port")}
+    # 장면 설정 → scene_prepare 가 Isaac 쪽 os.environ 으로 넘김 (run_full_scenario.FORWARD_ENV)
+    for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET")):
+        if g(arg).strip():
+            env[key] = g(arg).strip()
 
     prep = ExecuteProcess(
         name="scene_prepare", output="screen", cwd=str(ROOT), additional_env=env,
@@ -85,6 +91,9 @@ def _launch(context):
             rest.append(ExecuteProcess(name="rqt_image_view", output="log", cmd=["ros2", "run", "rqt_image_view", "rqt_image_view", YOLO_VIEW_TOPIC]))
         else:
             rest.append(LogInfo(msg=f"⚠ YOLO 파이썬 없음 ({YOLO_PY}) → YOLO 화면 생략 (ECHO_YOLO_PY 로 지정)"))
+    if _true(g("monitor")):     # 팔 부하 감시 (읽기만): 5 s 마다 터미널 요약, 끝나면 logs/arm_load/<시각>.csv·png
+        rest.append(ExecuteProcess(name="arm_load_monitor", output="screen", cwd=str(ROOT), additional_env=env,
+                                   sigterm_timeout="15", cmd=[PY, str(HERE / "arm_load_monitor.py")]))
     if ui:
         rest.append(ExecuteProcess(name="call_button_ui", output="log", cwd=str(ROOT), cmd=[PY, str(HERE / "call_button_ui.py")]))
     # 미션이 끝나면 전체 종료 (ui 면 계속 대기라 Ctrl+C 로 끝)
@@ -111,6 +120,10 @@ def generate_launch_description():
         DeclareLaunchArgument("rviz", default_value="none", description="none | combined | arm | tray | both"),
         DeclareLaunchArgument("yolo_view", default_value="true", description="YOLO 시연 화면(rqt_image_view)"),
         DeclareLaunchArgument("elevator", default_value="true", description="false = B1 배출 없이 시작 자리에서 끝"),
+        DeclareLaunchArgument("bags", default_value=os.environ.get("ECHO_BAG_COUNT", ""), description='구역별 봉투 개수 (예 "3:3" = 문 3 에 3개). 비우면 문마다 1개'),
+        DeclareLaunchArgument("bag_kg", default_value=os.environ.get("ECHO_BAG_KG", ""), description="봉투 질량 kg (비우면 2.5, 20 L 기준 시험 = 5)"),
+        DeclareLaunchArgument("bag_offset", default_value=os.environ.get("ECHO_BAG_OFFSET", ""), description='구역 중심에서 봉투 옮김 (예 "3:0.12,0")'),
+        DeclareLaunchArgument("monitor", default_value="false", description="true = 팔 부하 감시 (관절 오차·토크 %·쥐는 힘 → logs/arm_load)"),
         DeclareLaunchArgument("isaac_port", default_value=os.environ.get("ECHO_ISAAC_PORT", "8226"), description="Isaac 코드 소켓 포트"),
         OpaqueFunction(function=_launch),
     ])

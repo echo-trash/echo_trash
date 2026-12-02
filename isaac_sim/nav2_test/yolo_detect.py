@@ -303,7 +303,8 @@ def main():
             res["from_zone_cm"] = round(100 * math.hypot(r["world_xy"][0] - zone[0], r["world_xy"][1] - zone[1]), 1)
             log(f"  구역 중심에서 {res['from_zone_cm']} cm")
         if target:   # 시뮬 정답(실제 놓인 봉투)과 비교 — 기록용, 판단에는 안 씀
-            gt = target["bag"]["center"]
+            gts = [e["center"] for e in (target.get("bags") or [target["bag"]])]     # 구역에 여러 개면 가장 가까운 봉투와 비교
+            gt = min(gts, key=lambda c: math.hypot(r["world_xy"][0] - c[0], r["world_xy"][1] - c[1]))
             res["err_cm"] = round(100 * math.hypot(r["world_xy"][0] - gt[0], r["world_xy"][1] - gt[1]), 1)
             log(f"  정답 {gt[:2]} 대비 오차 {res['err_cm']} cm")
         log("이미지:", res["image"])

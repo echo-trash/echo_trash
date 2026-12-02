@@ -97,6 +97,12 @@ to_left = np.array([-to_arm[1], to_arm[0]])
 drop_xy = basket_c + to_arm * _slot[0] + to_left * _slot[1]
 
 bag = t["bag"]
+# 12-02 (WORKLOG 65): 한 구역에 봉투가 여러 개면 어댑터가 인식한 봉투를 지정 (builtins._nav_pick_bag_path). 없으면 예전처럼 첫 봉투
+_want = getattr(builtins, "_nav_pick_bag_path", None)
+if _want:
+    bag = next((e for e in (t.get("bags") or [t["bag"]]) if e["path"] == _want), bag)
+    if bag["path"] != _want:
+        print(f"[nav_pick] 경고: 지정한 봉투 {_want} 가 {_door} 목록에 없음 → {bag['path']}")
 size = np.array(bag["size"])
 gap = float(np.linalg.norm(arm_xy - tray_xy))
 g = t["arm_goal_world"]
@@ -114,11 +120,12 @@ if getattr(builtins, "_drop_far_first", True):
     from isaacsim.core.simulation_manager import SimulationManager as _SM
     _sv = _SM.get_physics_sim_view()
     _in_basket = []
-    for _dn, _dd in (json.loads(_tj.read_text(encoding="utf-8")).get("doors") or {}).items():
-        if _dd["bag"]["path"] == bag["path"]:
+    _all = [e["path"] for _dd in (json.loads(_tj.read_text(encoding="utf-8")).get("doors") or {}).values() for e in (_dd.get("bags") or [_dd["bag"]])]
+    for _path in dict.fromkeys(_all):                     # 12-02: 구역마다 봉투 여러 개
+        if _path == bag["path"]:
             continue
         try:
-            _bp = _sv.create_rigid_body_view(_dd["bag"]["path"]).get_transforms().reshape(-1)[:3].astype(float)
+            _bp = _sv.create_rigid_body_view(_path).get_transforms().reshape(-1)[:3].astype(float)
         except Exception:  # noqa: BLE001
             continue
         _rel = _bp[:2] - basket_c

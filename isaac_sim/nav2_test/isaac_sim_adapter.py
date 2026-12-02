@@ -72,6 +72,9 @@ GUARD_POLL_S = 0.3              # 트립 확인 주기 (팔 정지는 Isaac 안�
 REPOS_AWAY_M = 0.06             # 재배치: 처음 차체 자리에서 '닿은 곳 반대쪽' 으로 이만큼
 STOW_VMAX = 0.4                 # 빼기 속도 (rad/s)
 FOLD_VMAX = 0.8                 # 빈손 접기 속도 (팀원 pc_pick 과 같음)
+HOME_FOLD_S = 3.0               # 12-02: 스캔 자세 → 홈 한 구간 시간 (wrist_scan 이 홈 → 스캔 자세 갈 때와 같은 3 s)
+HOME_FOLD_TIMEOUT_S = 20.0
+HOME_FOLD_TOL_DEG = 3.0         # 이 안이면 '접힘'
 STOW_STEP_TIMEOUT_S = 30.0      # 12-01: 15 s 로는 6축 240° 회전을 못 끝내 '미접힘' → 미션 HALT
 # YOLO 인식 (12-02, WORKLOG 62): yolo_detect.py 를 YOLO 가상환경 파이썬으로 실행 (torch·ultralytics 는 시스템 ROS 파이썬에 없음)
 YOLO_PY = os.environ.get("ECHO_YOLO_PY", str(Path.home() / "venvs/yolo/bin/python"))
@@ -85,6 +88,55 @@ def _map_to_world(mx, my, sp):
     """map (= Arm 시작 자세 기준) → 월드. world_to_map 의 역변환"""
     c, s = math.cos(math.radians(sp[2])), math.sin(math.radians(sp[2]))
     return sp[0] + c * mx - s * my, sp[1] + s * mx + c * my
+
+
+FOLD_HOME_CODE = r"""
+import builtins, numpy as np, omni.physx, omni.usd, math
+from pxr import UsdPhysics
+from isaacsim.core.simulation_manager import SimulationManager
+old = getattr(builtins, "_pick_sub", None)                # 스캔 자세 유지 콜백(_scan_step)이 매 스텝 목표를 덮어씀 → 먼저 해제
+if old is not None:
+    old.unsubscribe(); builtins._pick_sub = None
+_v = SimulationManager.get_physics_sim_view().create_articulation_view("/World/arm_amr/base_link")
+_n = list(_v.shared_metatype.dof_names)
+_ai = np.array([_n.index(f"joint_{i}") for i in range(1, 7)])
+_st = omni.usd.get_context().get_stage(); _h = {}
+for _pr in _st.Traverse():                                 # 홈 = USD 관절 목표 (pc_pick.HOME_Q_CODE 와 같은 정의)
+    if str(_pr.GetPath()).startswith("/World/arm_amr") and _pr.GetName() in [f"joint_{i}" for i in range(1, 7)] and _pr.IsA(UsdPhysics.RevoluteJoint):
+        _t = UsdPhysics.DriveAPI(_pr, "angular").GetTargetPositionAttr().Get()
+        _h[_pr.GetName()] = math.radians(float(_t or 0.0))
+_home = np.array([_h.get(f"joint_{i}", 0.0) for i in range(1, 7)])
+_q0 = _v.get_dof_positions().reshape(-1)[_ai].astype(float)
+for _j in (0, 5):                                          # 1·6축 ±360° → 가장 가까운 같은 각도 (한 바퀴 안 돌게)
+    _home[_j] = min((_home[_j] + k * 2 * math.pi for k in (-1, 0, 1) if abs(_home[_j] + k * 2 * math.pi) <= 2 * math.pi), key=lambda a: abs(a - _q0[_j]))
+_mid = _home.copy(); _mid[0] = _q0[0]                      # 1축 유지하고 접기 → 그다음 1축
+_FS = {"phase": "fold_home", "done": False, "t": 0.0, "seg": 0, "wps": [_q0, _mid, _home], "err_deg": 99.0}
+builtins._m13_state = _FS
+def _fold_step(dt):
+    if _FS["done"]:                                        # 12-02: 다 접은 뒤엔 목표를 안 씀 (계속 쓰면 버튼 누르기 팔 동작을 홈으로 덮어써
+        return                                             #   팔이 안 움직임 → 버튼 0 mm → 엘리베이터 안 옴). 해제는 어댑터가 바로 함
+    try:
+        _FS["t"] += dt
+        s_ = min(1.0, _FS["t"] / __T__); s_ = s_ * s_ * (3.0 - 2.0 * s_)
+        a_, b_ = _FS["wps"][_FS["seg"]], _FS["wps"][_FS["seg"] + 1]
+        tg_ = _v.get_dof_position_targets().reshape(1, -1).copy()
+        tg_[0, _ai] = a_ + (b_ - a_) * s_
+        _v.set_dof_position_targets(tg_, np.array([0], dtype=np.int32))
+        if s_ >= 1.0 and _FS["seg"] + 2 < len(_FS["wps"]):
+            _FS["seg"] += 1; _FS["t"] = 0.0; return
+        err_ = float(np.degrees(np.max(np.abs(_v.get_dof_positions().reshape(-1)[_ai] - _home))))
+        _FS["err_deg"] = err_
+        if not _FS["done"] and s_ >= 1.0 and (err_ < 1.5 or _FS["t"] > __T__ + 5.0):
+            _FS["done"] = True
+            print(f"[fold] 홈 도착 (관절 오차 {err_:.1f}°)", flush=True)
+    except Exception as e_:                                # 물리 뷰 사라짐 등 → 멈추고 밖으로 안 던짐
+        _FS["done"] = True; _FS["error"] = repr(e_)[:200]
+        s0 = getattr(builtins, "_pick_sub", None)
+        if s0 is not None:
+            s0.unsubscribe(); builtins._pick_sub = None
+builtins._pick_sub = omni.physx.get_physx_interface().subscribe_physics_step_events(_fold_step)   # 접기 끝나면 어댑터가 해제 (_fold_home)
+print("@@fold", np.round(np.degrees(_q0), 1).tolist(), "->", np.round(np.degrees(_home), 1).tolist())
+"""
 
 
 class IsaacSimAdapter(Node):
@@ -123,23 +175,33 @@ class IsaacSimAdapter(Node):
         return json.loads(next(l for l in out.splitlines() if l.startswith("@@"))[2:])
 
     def _bags(self):
-        """nav_spawn_bag 이 놓은 봉투 → {문번호: {door, path, spawn_center, center(지금)}}"""
+        """nav_spawn_bag 이 놓은 봉투 전부 → [{door_num, door, name, path, spawn_center, center(지금)}]
+        12-02 (WORKLOG 65): 문(구역)마다 봉투 여러 개 ('bags' 목록). 예전 파일('bag' 하나)도 읽음"""
         if not TARGET_JSON.is_file():
-            return {}
+            return []
         t = json.loads(TARGET_JSON.read_text(encoding="utf-8"))
         doors = t.get("doors", {t.get("door", "?"): t})
-        paths = {int(v.get("door_num", k.split("_")[1])): (k, v["bag"]["path"], v["bag"]["center"]) for k, v in doors.items()}
+        items, seen = [], set()
+        for k, v in doors.items():
+            for e in (v.get("bags") or [v["bag"]]):
+                if e["path"] in seen:
+                    continue
+                seen.add(e["path"])
+                items.append({"door_num": int(v.get("door_num", k.split("_")[1])), "door": k, "name": e.get("name", e["path"].split("/")[3]),
+                              "path": e["path"], "spawn_center": e["center"], "center": None})
+        if not items:
+            return []
         code = ("import omni.usd\nfrom pxr import Usd, UsdGeom\nst = omni.usd.get_context().get_stage()\n"
                 "bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'render'])\nout = {}\n"
-                f"for n, p in {({n: p for n, (_, p, _) in paths.items()})!r}.items():\n"
+                f"for p in {[b['path'] for b in items]!r}:\n"
                 "    pr = st.GetPrimAtPath(p)\n"
                 "    if pr:\n        r = bc.ComputeWorldBound(pr).ComputeAlignedRange(); c = (r.GetMin() + r.GetMax()) * 0.5\n"
-                "        out[n] = [c[0], c[1], c[2]]\n")
-        live = {}
-        if paths:
-            out = self._isaac(code + "import json\nprint('@@' + json.dumps(out))\n", timeout=10.0)
-            live = {int(k): v for k, v in json.loads(next(l for l in out.splitlines() if l.startswith("@@"))[2:]).items()}
-        return {n: {"door": d, "path": p, "spawn_center": c0, "center": live.get(n)} for n, (d, p, c0) in paths.items()}
+                "        out[p] = [c[0], c[1], c[2]]\n")
+        out = self._isaac(code + "import json\nprint('@@' + json.dumps(out))\n", timeout=10.0)
+        live = json.loads(next(l for l in out.splitlines() if l.startswith("@@"))[2:])
+        for b in items:
+            b["center"] = live.get(b["path"])
+        return items
 
     def _on_floor(self, b):
         c = b["center"]
@@ -157,12 +219,14 @@ class IsaacSimAdapter(Node):
         if self.detect_mode == "yolo":
             return self._detect_yolo(door, frame, resp)
         try:
-            b = self._bags().get(door)
+            mine = [b for b in self._bags() if b["door_num"] == door]
         except Exception as e:  # noqa: BLE001
             resp.detected, resp.message = False, f"Isaac 연결 실패 ({e})"
             return resp
-        if b is None or not self._on_floor(b):
-            resp.detected, resp.message = False, f"문{door}: 봉투 없음" + ("" if b is None else f" (지금 위치 {b['center']})")
+        left = [b for b in mine if self._on_floor(b)]          # 12-02: 구역에 여러 개 → 아직 바닥에 있는 것 중 첫 번째
+        b = left[0] if left else None
+        if b is None:
+            resp.detected, resp.message = False, f"문{door}: 봉투 없음" + (f" (놓은 {len(mine)}개 모두 치움)" if mine else "")
             self.get_logger().info(f"[detect] 호수 {req.room_number} → 없음")
             return resp
         x, y, z = b["center"]
@@ -170,7 +234,7 @@ class IsaacSimAdapter(Node):
             x, y, _ = world_to_map(x, y, 0.0, self.sp)
         resp.detected = True
         resp.target.point.x, resp.target.point.y, resp.target.point.z = float(x), float(y), float(z)
-        resp.message = f"{b['door']} {b['path'].split('/')[3]} (시뮬 정답 위치)"
+        resp.message = f"{b['door']} {b['name']} (시뮬 정답 위치, 구역에 남은 봉투 {len(left)}개)"
         self.get_logger().info(f"[detect] 호수 {req.room_number} → {frame} ({x:.3f}, {y:.3f}, {z:.3f}) {resp.message}")
         return resp
 
@@ -201,10 +265,12 @@ class IsaacSimAdapter(Node):
         if far > YOLO_MAX_RANGE_M:
             return fail(f"Arm 이 구역에서 {far:.2f} m (> {YOLO_MAX_RANGE_M}) → 먼저 구역 앞으로")
         self.picking = True
+        scanned = False                                          # 팔을 스캔 자세로 내밀었는지 (yolo_detect 실행 = 내밂)
         try:
             cmd = [YOLO_PY, str(YOLO_SCRIPT), "--door", str(door), "--json", "--zone", f"{zone[0]},{zone[1]}",
                    "--host", str(self.host), "--port", str(self.port)]
             self.get_logger().info(f"[detect] 문{door} 손목 카메라로 구역 {zone} 인식 (YOLO v9)")
+            scanned = True
             try:
                 r = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=YOLO_TIMEOUT_S)
             except subprocess.TimeoutExpired:
@@ -223,16 +289,17 @@ class IsaacSimAdapter(Node):
                 return fail(Y.get("message", "봉투 감지 없음"), **info)
             wx, wy = Y["world_xy"]
             # 시뮬 관리용: 찾은 위치의 봉투 prim (파지 스크립트가 봉투 강체를 알아야 함). 위치 판단에는 안 씀
-            bags = self._bags()
-            cand = sorted((math.hypot(b["center"][0] - wx, b["center"][1] - wy), n, b) for n, b in bags.items() if b["center"] is not None)
+            bags = [b for b in self._bags() if self._on_floor(b)]      # 이미 바구니에 실은 봉투는 빼고
+            cand = sorted(((math.hypot(b["center"][0] - wx, b["center"][1] - wy), i) for i, b in enumerate(bags)))
             if not cand or cand[0][0] > BAG_MATCH_M:
                 return fail(f"찾은 위치 ({wx:.2f}, {wy:.2f}) 근처 {BAG_MATCH_M} m 안에 봉투 없음 (오인식?)", **info)
-            _, n_b, b = cand[0]
-            bname = next((v["bag"]["name"] for v in tdoors.values() if v["bag"]["path"] == b["path"]), b["path"].split("/")[3])
+            b = bags[cand[0][1]]
+            n_b, bname = b["door_num"], b["name"]
+            info["left_in_zone"] = sum(1 for x in bags if x["door_num"] == n_b)      # 기록용 (시뮬 정답, 판단에는 안 씀)
             payload = {"door": DOOR_NAMES[n_b], "bag_name": bname, "bag_path": b["path"], "views": ["yolo"],
                        "n_raw": int(Y.get("mask_px") or 0), "pts_world": Y["pts_world"], "source": "yolo",
                        "center_xy": Y.get("center_xy"), "t": time.time()}
-            plan = self._plan_here(DOOR_NAMES[n_b], payload)
+            plan = self._plan_here(DOOR_NAMES[n_b], payload, b["path"])
             info.update(plan=plan.get("plan"), plan_message=plan.get("message"), suggested_base_pose=plan.get("suggested_base_pose"),
                         expected=plan.get("expected"), bag=bname)
             z = 0.5 * float(Y.get("top_z") or 0.36)
@@ -246,9 +313,21 @@ class IsaacSimAdapter(Node):
                                    f"정답 대비 {Y.get('err_cm')} cm / 자리 판단: {plan.get('plan')} {plan.get('suggested_base_pose') or ''}")
             return resp
         finally:
+            if scanned and not resp.detected:                    # 봉투 없음(다 집음) → 내민 팔 접고 응답
+                try:
+                    err = self._fold_home(f"문{door} 봉투 없음")
+                except Exception as e:  # noqa: BLE001
+                    self.get_logger().error(f"[fold] 문{door} 접기 실패: {e}"); err = 99.0
+                if err >= HOME_FOLD_TOL_DEG:                     # 못 접음 → 미션이 주행하지 않게 (pick 의 arm_not_stowed 와 같은 뜻)
+                    try:
+                        m = json.loads(resp.message or "{}")
+                    except ValueError:
+                        m = {"message": resp.message}
+                    m.update(arm_not_stowed=True, fold_err_deg=round(err, 1))
+                    resp.message = json.dumps(m, ensure_ascii=False, default=str)
             self.picking = False
 
-    def _plan_here(self, door_name, payload):
+    def _plan_here(self, door_name, payload, bag_path=None):
         """YOLO 점군으로 우리 파지 계획만 세워 봄 (nav_pick_bag + builtins._plan_only). 팔은 홈으로 접기만"""
         fp = str(PICK_SCRIPT.resolve())
         try:
@@ -256,6 +335,7 @@ class IsaacSimAdapter(Node):
                         + "\nbuiltins._pc_scan['pts_world'] = np.array(builtins._pc_scan['pts_world'], dtype=float)"
                         + "\nbuiltins._plan_only = True\nprint('ok')\n")
             out = self._isaac(f"import builtins\nbuiltins._nav_pick_door = {door_name!r}\nbuiltins._nav_drop_slot = 0\n"
+                              f"builtins._nav_pick_bag_path = {bag_path!r}\n"
                               f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n", timeout=60.0)
             if "Traceback" in out or out.startswith("error"):
                 return {"plan": "error", "message": out[-300:]}
@@ -295,18 +375,19 @@ class IsaacSimAdapter(Node):
         except Exception as e:  # noqa: BLE001
             resp.success, resp.message = False, json.dumps({"success": False, "message": f"Isaac 연결 실패 ({e})"}, ensure_ascii=False)
             return resp
-        cand = [(math.hypot(b["center"][0] - wx, b["center"][1] - wy), n, b) for n, b in bags.items() if b["center"] is not None]
-        cand.sort(key=lambda c: c[0])
+        floor = [b for b in bags if self._on_floor(b)] or [b for b in bags if b["center"] is not None]
+        cand = sorted(((math.hypot(b["center"][0] - wx, b["center"][1] - wy), i) for i, b in enumerate(floor)))
         if not cand or cand[0][0] > BAG_MATCH_M:
             resp.success = False
             resp.message = json.dumps({"success": False, "need_reposition": False,
                                        "message": f"요청 좌표 월드 ({wx:.2f}, {wy:.2f}) 근처 {BAG_MATCH_M} m 안에 봉투 없음"}, ensure_ascii=False)
             return resp
-        _, n, b = cand[0]
-        door, slot = DOOR_NAMES[n], max(0, int(req.current_load_count))
-        self.get_logger().info(f"[pick] 월드 ({wx:.2f}, {wy:.2f}) → {door} 봉투, 바구니 {slot}번째 칸")
+        b = floor[cand[0][1]]
+        door, slot = DOOR_NAMES[b["door_num"]], max(0, int(req.current_load_count))
+        self.get_logger().info(f"[pick] 월드 ({wx:.2f}, {wy:.2f}) → {door} {b['name']} ({cand[0][0] * 100:.0f} cm), 바구니 {slot}번째 칸")
         fp = str(PICK_SCRIPT.resolve())
         code = (f"import builtins\nbuiltins._nav_pick_door = {door!r}\nbuiltins._nav_drop_slot = {slot}\n"
+                f"builtins._nav_pick_bag_path = {b['path']!r}\n"
                 f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n")
         self.picking = True
         proc, timeout = None, PICK_TIMEOUT_S
@@ -336,7 +417,7 @@ class IsaacSimAdapter(Node):
                 }, ensure_ascii=False)
                 return resp
             if self.pick_mode == "camera":
-                r = self._camera_scan(door, resp)     # 실패·감시 정지면 응답 dict 를 담은 resp, 성공이면 None → 아래 우리 파지로
+                r = self._camera_scan(door, resp, b["path"])     # 실패·감시 정지면 응답 dict 를 담은 resp, 성공이면 None → 아래 우리 파지로
                 if r is not None:
                     return r
             elif self.pick_mode == "classic":
@@ -410,7 +491,7 @@ class IsaacSimAdapter(Node):
                     pass
 
     # --- camera 방식: 손목 카메라 촬영 (pc_scan.py) -------------------------------
-    def _camera_scan(self, door, resp):
+    def _camera_scan(self, door, resp, bag_path=None):
         """촬영만 실행 → builtins._pc_scan 에 점군. 촬영 이동 중에도 pick_guard 감시 (팔이 팀원 제어기 _clg 로 움직임)."""
         self._isaac("import builtins, omni.usd\nbuiltins._pc_scan = None\nc = getattr(builtins, '_clg', None)\n"
                     "p = getattr((c or {}).get('rp_w'), 'path', None) if isinstance(c, dict) else None\n"
@@ -422,8 +503,8 @@ class IsaacSimAdapter(Node):
                             "import builtins\nbuiltins._pg_arm()\n")
         if "Traceback" in out_g:
             self.get_logger().warn("[guard] 감시 시작 실패 (감시 없이 촬영): " + out_g[-300:])
-        proc = subprocess.Popen([sys.executable, str(PC_SCAN_SCRIPT), "--door", door, "--host", self.host, "--port", str(self.port)],
-                                cwd=str(REPO_ROOT))
+        proc = subprocess.Popen([sys.executable, str(PC_SCAN_SCRIPT), "--door", door, "--host", self.host, "--port", str(self.port)]
+                                + (["--bag-path", bag_path] if bag_path else []), cwd=str(REPO_ROOT))
         self.get_logger().info(f"[pick] 손목 카메라 촬영 시작 (pc_scan.py pid {proc.pid})")
         t0 = time.time()
         while proc.poll() is None:
@@ -452,6 +533,28 @@ class IsaacSimAdapter(Node):
         return None
 
     # --- 파지 안전 감시 (pick_guard) --------------------------------------------
+    def _fold_home(self, why):
+        """12-02: 팔을 홈(USD 관절 목표 = 접은 자세)으로. YOLO 가 구역에서 봉투를 못 찾으면 스캔 자세(앞으로 0.4 m 내밂)로
+        남아 그대로 주행 → 엘리베이터 버튼 앞에서 그리퍼가 Tray 에 걸림 (WORKLOG 67). 다 집었다고 판단한 뒤 꼭 접고 떠남.
+        순서: 1축(몸통 방향) 유지하고 나머지 접기 → 1축 홈 (스캔 자세로 갈 때 거꾸로, 바구니·벽 안 쓸게). 남은 최대 오차(°)"""
+        code = FOLD_HOME_CODE.replace("__T__", str(HOME_FOLD_S))
+        out = self._isaac(code, 10.0)
+        if "@@fold" not in out:
+            raise RuntimeError(f"접기 시작 실패: {out[-300:]}")
+        t0 = time.time()
+        while time.time() - t0 < HOME_FOLD_TIMEOUT_S:
+            time.sleep(POLL_S)
+            S = self._isaac_json("dict((getattr(builtins, '_m13_state', None) or {}), wps=None)")
+            if S.get("phase") == "fold_home" and S.get("done"):
+                break
+        err = float(S.get("err_deg", 99.0))
+        # 접기 콜백 해제 (안 하면 매 물리 스텝 남아 있음 → 다른 팔 동작과 겹칠 위험). 팔 목표는 홈에 그대로 남음
+        self._isaac("import builtins\ns_ = getattr(builtins, '_pick_sub', None)\n"
+                    "if s_ is not None and (getattr(builtins, '_m13_state', None) or {}).get('phase') == 'fold_home':\n"
+                    "    s_.unsubscribe(); builtins._pick_sub = None\n", 10.0)
+        self.get_logger().info(f"[fold] {why} → 팔 홈으로 접기 {'완료' if err < HOME_FOLD_TOL_DEG else '미완'} (남은 오차 {err:.1f}°, {time.time() - t0:.1f} s)")
+        return err
+
     def _guard_status(self, disarm=False):
         try:
             G = self._isaac_json("dict(getattr(builtins, '_pick_guard', None) or {}, q_hist=None, "

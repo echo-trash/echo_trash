@@ -75,6 +75,20 @@ ZONE_RGB = (0.85, 0.05, 0.05)
 _sp = getattr(builtins, "_side_pick", None)
 SIDE_PICK = bool(_sp) if _sp is not None else os.environ.get("ECHO_SIDE_PICK", "0") == "1"
 BAG = ("bag20L", (0.27, 0.27, 0.45), 5.0)   # 이름, 크기(폭,폭,높이), 질량 kg
+# 12-02 (WORKLOG 65): 한 구역에 봉투 2개 — builtins._bag_counts = {"Door_3_West": 2} 또는 환경변수 ECHO_BAG_COUNT="3:2" / "2"(모든 문)
+#   점선 구역(0.5 m)은 그대로 (사용자: 점선 유지). 사용자: "붙어 있어도 잡히는지 그냥 해 보자"
+#   → 벽과 나란히 일렬, 점선 안 양끝 (봉투 바닥 0.24 m → 중심 간격 0.25 m, 틈 ~1 cm). 문 쪽 깊이는 1개일 때와 같음
+#   (대각선은 문 1·2 구역이 벽에 붙어 있어 문 쪽 봉투가 벽에 닿음 — 지도상 구역 중심→벽 0.20 / 0.28 m)
+#   3개 이상은 점선(0.5 m)에 안 들어가 2개로 줄임. 이름: bag_d3, bag_d3_2 (첫 봉투는 예전 이름 그대로)
+MAX_BAGS_PER_ZONE = 2
+BAG_EDGE_MARGIN_M = 0.005       # 봉투 바깥면 ↔ 점선 안쪽 여유
+BAG_COUNTS = dict(getattr(builtins, "_bag_counts", None) or {})
+for _it in filter(None, os.environ.get("ECHO_BAG_COUNT", "").split(";")):
+    if ":" in _it:
+        _k, _v = _it.split(":")
+        BAG_COUNTS[DOOR_NAMES[int(_k)]] = int(_v)
+    else:
+        BAG_COUNTS.update({d: int(_it) for d in DOOR_NAMES.values()})
 
 
 def _repo_root() -> Path:
@@ -128,30 +142,51 @@ for TARGET_DOOR in TARGET_DOORS:
     if np.any(np.abs(_off) > ZONE_OFFSET_MAX_M + 1e-9):
         print(f"[nav_bag] 경고: {TARGET_DOOR} 봉투 옮김 {_off.tolist()} m 가 구역 밖으로 나감 (한 방향 최대 {ZONE_OFFSET_MAX_M} m)")
     bag_xy = zone_xy + _off
+    n_want = int(BAG_COUNTS.get(TARGET_DOOR, 1))
+    n_bags = max(1, min(MAX_BAGS_PER_ZONE, n_want))
+    if n_want > MAX_BAGS_PER_ZONE:
+        print(f"[nav_bag] 경고: {TARGET_DOOR} 봉투 {n_want}개는 점선 구역 {ZONE_SIZE_M} m 에 안 들어감 → {n_bags}개")
+    along_w = np.array([-n[1], n[0]])                    # 벽과 나란한 방향 (월드)
+    _bag_half = BAG[1][0] / 2 * 0.24 / 0.27                # 최종 봉투 폭 0.24 m (bags_like_test 균일 스케일) 기준
+    if n_bags == 1:
+        offs = [np.zeros(2)]
+    else:                                                # 일렬: 벽 방향 양끝
+        if abs(float(np.dot(_off, along_w))) > 1e-9:
+            print(f"[nav_bag] {TARGET_DOOR}: 봉투 2개는 벽 방향을 꽉 써서 그 방향 옮김 무시")
+            bag_xy = zone_xy + n[:2] * float(np.dot(_off, n[:2]))
+        d = ZONE_SIZE_M / 2 - _bag_half - BAG_EDGE_MARGIN_M
+        offs = [-d * along_w, d * along_w]
 
-    # 2) 봉투 스폰 (spawn_bags.py 와 같은 방식: 원본 모델을 크기에 맞게 스케일). 이름 = bag_d<문번호>
+    # 2) 봉투 스폰 (spawn_bags.py 와 같은 방식: 원본 모델을 크기에 맞게 스케일). 이름 = bag_d<문번호>[_2, _3 ...]
     _, size, mass = BAG
     num = TARGET_DOOR.split("_")[1]
-    name = f"bag_d{num}"
-    root = st.DefinePrim(f"/World/test_bags/{name}", "Xform")
-    b = st.DefinePrim(f"/World/test_bags/{name}/TiedBagModel", "Xform")
-    b.GetReferences().AddReference(*BAG_SRC)
-    UsdPhysics.RigidBodyAPI.Apply(b)
-    UsdPhysics.MassAPI.Apply(b).CreateMassAttr(mass)
-    bc.Clear(); r0 = bc.ComputeWorldBound(b).ComputeAlignedRange(); s0 = np.array(r0.GetMax()) - np.array(r0.GetMin())
-    xf = UsdGeom.Xformable(root); t_op = xf.AddTranslateOp(); xf.AddScaleOp().Set(Gf.Vec3f(*(np.array(size) / s0)))
-    bc.Clear(); r1 = bc.ComputeWorldBound(b).ComputeAlignedRange(); c1 = (np.array(r1.GetMin()) + np.array(r1.GetMax())) / 2
-    t_op.Set(Gf.Vec3d(bag_xy[0] - c1[0], bag_xy[1] - c1[1], 0.01 - r1.GetMin()[2]))
-    bc.Clear(); r2 = bc.ComputeWorldBound(b).ComputeAlignedRange(); sz = np.array(r2.GetMax()) - np.array(r2.GetMin())
-    bag_center = np.array([bag_xy[0], bag_xy[1], 0.01 + sz[2] / 2])
+    bags_out = []
+    for _i, _o in enumerate(offs):
+        name = f"bag_d{num}" if _i == 0 else f"bag_d{num}_{_i + 1}"
+        bxy = bag_xy + _o
+        root = st.DefinePrim(f"/World/test_bags/{name}", "Xform")
+        b = st.DefinePrim(f"/World/test_bags/{name}/TiedBagModel", "Xform")
+        b.GetReferences().AddReference(*BAG_SRC)
+        UsdPhysics.RigidBodyAPI.Apply(b)
+        UsdPhysics.MassAPI.Apply(b).CreateMassAttr(mass)
+        bc.Clear(); r0 = bc.ComputeWorldBound(b).ComputeAlignedRange(); s0 = np.array(r0.GetMax()) - np.array(r0.GetMin())
+        xf = UsdGeom.Xformable(root); t_op = xf.AddTranslateOp(); xf.AddScaleOp().Set(Gf.Vec3f(*(np.array(size) / s0)))
+        bc.Clear(); r1 = bc.ComputeWorldBound(b).ComputeAlignedRange(); c1 = (np.array(r1.GetMin()) + np.array(r1.GetMax())) / 2
+        t_op.Set(Gf.Vec3d(bxy[0] - c1[0], bxy[1] - c1[1], 0.01 - r1.GetMin()[2]))
+        bc.Clear(); r2 = bc.ComputeWorldBound(b).ComputeAlignedRange(); sz = np.array(r2.GetMax()) - np.array(r2.GetMin())
+        bags_out.append({"name": name, "path": str(b.GetPath()),
+                         "center": np.array([bxy[0], bxy[1], 0.01 + sz[2] / 2]).round(4).tolist(), "size": sz.round(4).tolist()})
+    bag_center = np.array(bags_out[0]["center"])
     # 봉투 구역 빨간 점선 테두리 (복도 축 정렬, 충돌 API 없음): 네 변을 짧은 막대(dash)로 나눠 그림
     zr = f"{ZONE_ROOT}/zone_d{num}"
     st.DefinePrim(zr, "Xform")
-    h = ZONE_SIZE_M / 2
-    n_dash = max(1, int(round((ZONE_SIZE_M + ZONE_GAP_M) / (ZONE_DASH_M + ZONE_GAP_M))))
-    step = ZONE_SIZE_M / n_dash                       # 변 길이에 딱 맞게 칸 간격 조정 (모서리에서 시작)
+    hx = hy = ZONE_SIZE_M / 2                            # 점선 크기는 봉투 개수와 상관없이 고정
+    zone_size = [round(2 * hx, 4), round(2 * hy, 4)]
     k = 0
-    for (x0, y0, dx, dy) in ((-h, -h, 1, 0), (h, -h, 0, 1), (h, h, -1, 0), (-h, h, 0, -1)):
+    for (x0, y0, dx, dy) in ((-hx, -hy, 1, 0), (hx, -hy, 0, 1), (hx, hy, -1, 0), (-hx, hy, 0, -1)):
+        side = 2 * (hx if dx else hy)
+        n_dash = max(1, int(round((side + ZONE_GAP_M) / (ZONE_DASH_M + ZONE_GAP_M))))
+        step = side / n_dash                          # 변 길이에 딱 맞게 칸 간격 조정 (모서리에서 시작)
         for i in range(n_dash):
             t = (i + 0.5) * step                          # dash 중심
             L = step - ZONE_GAP_M                         # dash 길이 (양끝 빈칸 절반씩)
@@ -177,14 +212,17 @@ for TARGET_DOOR in TARGET_DOORS:
         arm_yaw_deg = math.degrees(math.atan2(-n[1], -n[0]))   # 봉투를 바라봄
     doors_out[TARGET_DOOR] = {
         "door": TARGET_DOOR, "door_num": int(num),
-        "bag": {"name": name, "path": str(b.GetPath()), "center": bag_center.round(4).tolist(), "size": sz.round(4).tolist()},
+        "bag": dict(bags_out[0]),                         # 예전 호환: 첫 봉투 (하나만 쓰는 스크립트용)
+        "bags": bags_out,                                 # 12-02: 구역 안 봉투 전부 (어댑터가 인식한 봉투와 맞춤)
         "zone_center": [round(float(zone_xy[0]), 4), round(float(zone_xy[1]), 4)], "zone_size_m": ZONE_SIZE_M,
+        "zone_size_xy_m": zone_size,
         "bag_offset": np.round(_off, 4).tolist(),
         "arm_goal_world": {"x": round(float(arm_xy[0]), 4), "y": round(float(arm_xy[1]), 4), "yaw_deg": round(arm_yaw_deg, 2)},
         "approach_dist_m": APPROACH_DIST_M,
         "side_pick": SIDE_PICK,
     }
-    print(f"[nav_bag] {TARGET_DOOR} 구역 중심 {np.round(zone_xy, 3).tolist()}, 봉투 {np.round(bag_center, 3).tolist()} (옮김 {_off.tolist()}) / Arm 목표 (월드) "
+    print(f"[nav_bag] {TARGET_DOOR} 구역 중심 {np.round(zone_xy, 3).tolist()} (크기 {zone_size} m), 봉투 {n_bags}개 "
+          f"{[bb['center'][:2] for bb in bags_out]} {mass} kg 씩 (옮김 {_off.tolist()}) / Arm 목표 (월드) "
           f"({arm_xy[0]:.3f}, {arm_xy[1]:.3f}, {arm_yaw_deg:.1f}°)")
 
 # 파일: 문별 목표 + (예전 호환) 첫 문의 값을 맨 위에도
@@ -193,4 +231,4 @@ target["doors"] = doors_out
 OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
 OUT_JSON.write_text(json.dumps(target, ensure_ascii=False, indent=2), encoding="utf-8")
 builtins._nav_bag_target = target
-print(f"[nav_bag] 봉투 {len(doors_out)}개 → {OUT_JSON.name} 저장. Play 를 누르세요.")
+print(f"[nav_bag] 문 {len(doors_out)}곳, 봉투 {sum(len(d['bags']) for d in doors_out.values())}개 → {OUT_JSON.name} 저장. Play 를 누르세요.")

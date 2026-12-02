@@ -27,7 +27,8 @@ from closed_loop_grasp.isaac_adapter import IsaacRemoteSession  # noqa: E402
 
 TARGET_REL = "assets/robot/mobile_manipulator/test_results/nav_bag_target.json"
 FIT = (0.24, 0.24, 0.36)
-MASS = 2.5
+# 12-02: 질량은 환경변수 ECHO_BAG_KG 로 바꿀 수 있음 (20 L 기준 시험 = 5). 크기 0.24×0.24×0.36 m ≈ 20 L 그대로
+MASS = float(__import__("os").environ.get("ECHO_BAG_KG") or 2.5)
 
 CODE = r"""
 import json, numpy as np, omni.usd, omni.timeline
@@ -61,9 +62,10 @@ tp = Path(__TJ__)
 if tp.is_file():
     t = json.loads(tp.read_text(encoding="utf-8"))
     for d in (t.get("doors") or {}).values():
-        g = done.get(d["bag"]["path"])
-        if g:
-            d["bag"]["center"] = [round(v, 4) for v in g["center"]]; d["bag"]["size"] = [round(v, 4) for v in g["size"]]
+        for e in [d["bag"]] + list(d.get("bags") or []):      # 12-02: 구역 안 봉투 전부
+            g = done.get(e["path"])
+            if g:
+                e["center"] = [round(v, 4) for v in g["center"]]; e["size"] = [round(v, 4) for v in g["size"]]
     tp.write_text(json.dumps(t, indent=1, ensure_ascii=False), encoding="utf-8")
 print("@@" + json.dumps(done))
 """
