@@ -151,6 +151,13 @@ class MotionConfig:
     close_timeout_s: float = 3.5
     move_timeout_s: float = 15.0
     perceive_timeout_s: float = 5.0
+    # Track A 접근각 완화 설정 ("vertical_only" | "pitch_fallback" | "pitch_rescan")
+    approach_mode: str = "vertical_only"
+    pitch_candidates_near_deg: Tuple[float, ...] = (90.0, 76.0, 66.0, 56.0, 46.0)
+    pitch_candidates_far_deg: Tuple[float, ...] = (74.0, 64.0, 54.0, 44.0, 90.0)
+    pitch_far_thresh_m: float = 0.74
+    enable_horiz_finger_fallback: bool = True
+    rescan_standoff_m: float = 0.36            # 재스캔 시 D455 Min-Z(0.52m) 이상 확보용 후퇴 거리
 
 
 @dataclass(frozen=True)

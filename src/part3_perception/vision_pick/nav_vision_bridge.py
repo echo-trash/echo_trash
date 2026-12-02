@@ -1,25 +1,79 @@
 """mission_runner.py(전체 시나리오)용 vision_pick 풀 알고리즘(인식 + 파지 + Tray 바구니 적재) 브리지.
 
-- 기존 3D PCA(grasp_planner.py / pick_place_bags.py)를 쓰지 않고,
-  improve/vision-pick-robustness의 M1~M6 풀 알고리즘을 Isaac Sim 내부에서 직접 실행한다.
-- FPS 최적화 반영:
-  1) 미사용 FrontCam RenderProduct 비활성화 (Nav2 LiDAR는 유지)
-  2) 손목 D455 해상도 320x240 경량화 및 캡처 직후 즉시 close() (주행 중 GPU 부하 제거)
-  3) 메인 스레드 블로킹(time.sleep) 대신 omni.kit.app.get_app().update()로 물리 스텝 정상 구동
+- 지원 vp_mode (A/B 비교용):
+  1) "pitch_fallback" (Track A - 초기 수직 PCA 재사용 + 3단계 접근각 완화, 베이스 재배치 없음)
+  2) "pitch_rescan"   (Track A - 경사 진입각 채택 시 해당 각도에서 D455 재스캔·PCA 보정 후 재계획)
+  3) "vertical_repos" (Track B - 수직 90° 고정 + M4 베이스 재배치)
+- 모든 실행은 `captures/vision_pick/scenario_runs/<run_id>/`에 RGB/Mask/PCA 시각 자료와
+  `results.json`, 누적 `history.csv`를 자동 저장한다.
 """
 
 from __future__ import annotations
 
+import csv
 import json
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from isaac_exec import exec_remote  # noqa: E402
+
+HISTORY_FIELDS = [
+    "timestamp",
+    "run_id",
+    "vp_mode",
+    "door",
+    "ok",
+    "reason",
+    "used_strategy",
+    "used_pitch_deg",
+    "repositioned",
+    "rescan_applied",
+    "rescan_delta_pos_cm",
+    "rescan_delta_yaw_deg",
+    "min_clr_cm",
+    "grip_why",
+    "forces_n",
+    "drop_ik_ok",
+    "elapsed_s",
+    "observe_img",
+    "rescan_img",
+]
+
+
+def _append_run_logs(run_dir: Path, vp_mode: str, door_name: str, payload: Dict[str, Any], elapsed_s: float) -> None:
+    """실행 결과를 run_dir/results.json 및 scenario_runs/history.csv에 누적 기록."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    record = dict(payload)
+    record["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    record["run_id"] = run_dir.name
+    record["vp_mode"] = vp_mode
+    record["door"] = door_name
+    record["elapsed_s"] = round(elapsed_s, 2)
+
+    results_json = run_dir / "results.json"
+    existing = []
+    if results_json.is_file():
+        try:
+            existing = json.loads(results_json.read_text(encoding="utf-8"))
+        except Exception:
+            existing = []
+    existing.append(record)
+    results_json.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    history_csv = run_dir.parent / "history.csv"
+    write_hdr = not history_csv.is_file()
+    with history_csv.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=HISTORY_FIELDS)
+        if write_hdr:
+            w.writeheader()
+        w.writerow({k: record.get(k, "") for k in HISTORY_FIELDS})
 
 
 def run_full_vision_pick_and_load(
@@ -28,14 +82,27 @@ def run_full_vision_pick_and_load(
     door_name: str,
     slot_idx: int = 0,
     model_name: str = "v6",
+    vp_mode: str = "pitch_fallback",
+    run_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Isaac Sim 내부에서 vision_pick 풀 알고리즘(M1~M6)으로 파지 후 Tray AMR 바구니에 적재."""
+    t_start = time.perf_counter()
     model_map = {
         "v6": str(REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt"),
         "v2": str(REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt"),
     }
     model_path = model_map.get(model_name, model_name)
     repo_str = str(REPO_ROOT)
+
+    if run_dir:
+        out_dir = Path(run_dir)
+    else:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir = REPO_ROOT / "captures" / "vision_pick" / "scenario_runs" / f"{ts}_{vp_mode}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir_str = str(out_dir)
+
+    approach_mode = "vertical_only" if vp_mode == "vertical_repos" else vp_mode
 
     code = f"""
 import builtins, importlib, json, os, shutil, site, sys, numpy as np
@@ -80,6 +147,7 @@ from src.part3_perception.vision_pick.kinematics_ik import CollisionChecker, M06
 from src.part3_perception.vision_pick.motion_controller import (
     evaluate_grasp_success,
     plan_pick_trajectory,
+    plan_rescan_view_pose,
 )
 from src.part3_perception.vision_pick.perception_yolo import YoloSegPerceptor
 from src.part3_perception.vision_pick.sensor_interface import IsaacD455SensorInterface
@@ -96,12 +164,19 @@ for _hn in ("FrontCamRenderProduct", "FrontCamRGB", "FrontCamDepth", "FrontCamPo
 
 model_path = {model_path!r}
 slot_idx = int({slot_idx})
+vp_mode = {vp_mode!r}
+approach_mode = {approach_mode!r}
+door_name = {door_name!r}
+out_dir = {out_dir_str!r}
+os.makedirs(out_dir, exist_ok=True)
+
 base_cfg = VisionPickConfig()
-# [FPS 최적화 2] D455 해상도 320x240 경량화
+# [FPS 최적화 2] D455 해상도 320x240 경량화 + vp_mode 반영
 cfg = replace(
     base_cfg,
     camera=replace(base_cfg.camera, resolution=(320, 240)),
     perception=replace(base_cfg.perception, yolo_model_path=model_path),
+    motion=replace(base_cfg.motion, approach_mode=approach_mode),
 )
 
 sv = SimulationManager.get_physics_sim_view()
@@ -154,6 +229,34 @@ def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0
             return True, False
     return True, False
 
+def _save_scan_overlay(filename, frame, seg, est, header_lines):
+    try:
+        import cv2
+        rgb = np.asarray(frame.rgb, dtype=np.uint8)
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        if seg is not None:
+            ov = bgr.copy()
+            ov[seg.valid_depth_mask] = (40, 220, 60)
+            bgr = cv2.addWeighted(bgr, 0.65, ov, 0.35, 0)
+            x1, y1, x2, y2 = seg.bbox_xyxy
+            cv2.rectangle(bgr, (x1, y1), (x2, y2), (0, 220, 255), 1)
+            ys, xs = np.where(seg.valid_depth_mask)
+            if len(xs) > 5:
+                cx, cy = int(np.mean(xs)), int(np.mean(ys))
+                cv2.circle(bgr, (cx, cy), 4, (0, 0, 255), -1)
+        # 확대(2배) 후 상단 텍스트 배너 추가
+        vis = cv2.resize(bgr, (640, 480), interpolation=cv2.INTER_NEAREST)
+        bar_h = 22 * len(header_lines) + 8
+        banner = np.zeros((bar_h, vis.shape[1], 3), dtype=np.uint8)
+        for idx_l, txt in enumerate(header_lines):
+            cv2.putText(banner, txt, (8, 18 + idx_l * 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (235, 245, 255), 1, cv2.LINE_AA)
+        out_img = np.vstack([banner, vis])
+        fpath = os.path.join(out_dir, filename)
+        cv2.imwrite(fpath, out_img)
+        return fpath
+    except Exception:
+        return ""
+
 # 1) YOLO 모델 캐시
 _cache = getattr(builtins, "_vp_yolo_cache", None)
 if _cache is None:
@@ -165,49 +268,64 @@ if model_path not in _cache:
     _cache[model_path] = p
 perceptor = _cache[model_path]
 
-trace = []
+trace = [f"[0/7] MODE={{vp_mode}} (approach={{approach_mode}}, door={{door_name}})"]
+observe_img_path = ""
+rescan_img_path = ""
+rescan_applied = False
+rescan_delta_pos_cm = ""
+rescan_delta_yaw_deg = ""
 
-# 2) OBSERVE_REFINE 자세 이동 후 N=3 프레임 다중 관측 Lock (캡처 시에만 센서 활성화 후 즉시 close)
+def _capture_multiframe(n_frames=3):
+    sensor = IsaacD455SensorInterface(cfg.camera, cfg.robot)
+    sensor.initialize()
+    _step_sim(6)
+    _ests, _logs = [], []
+    _last_f, _last_seg, _last_est = None, None, None
+    _last_Twb, _last_Twa, _last_Tba = None, None, None
+    try:
+        for _fi in range(n_frames):
+            _step_sim(3)
+            Tl = np.asarray(v.get_link_transforms(), dtype=np.float64).reshape(len(lnks), 7)
+            T_wa = physx_pose7_xyzw_to_mat(Tl[lnks.index(cfg.robot.arm_base_link_name)])
+            frame = sensor.capture(v)
+            _last_f = frame
+            _last_Twb = frame.T_world_base
+            _last_Twa = T_wa
+            _last_Tba = invert_se3(frame.T_world_base) @ T_wa
+            seg = perceptor.detect(frame)
+            if seg is None:
+                _logs.append(f"f{{_fi}}:no_det")
+            else:
+                est = estimate_grasp_single_frame(frame, seg, T_wa, cfg.estimator, robot_cfg=cfg.robot)
+                if est is None:
+                    _logs.append(f"f{{_fi}}:conf={{seg.conf:.2f}},pts={{len(seg.pts_opt)}},m3=None")
+                else:
+                    _ests.append(est)
+                    _last_seg, _last_est = seg, est
+                    _logs.append(f"f{{_fi}}:conf={{seg.conf:.2f}},pts={{len(seg.pts_opt)}},m3=ok")
+    finally:
+        # [FPS 최적화 3] 주행 중 GPU 부하 제거를 위해 캡처 종료 즉시 D455 RenderProduct 해제
+        sensor.close()
+    return _ests, _logs, _last_f, _last_seg, _last_est, _last_Twb, _last_Twa, _last_Tba
+
+# 2) OBSERVE_REFINE 자세 이동 후 N=3 프레임 다중 관측 Lock
 q_obs = np.radians(cfg.motion.observe_joints_deg)
 _move_arm_wait(q_obs, 0.0, max_frames=90)
 _step_sim(10)
 
-sensor = IsaacD455SensorInterface(cfg.camera, cfg.robot)
-sensor.initialize()
-_step_sim(6)
-
-ests = []
-det_logs = []
-last_T_world_base = None
-last_T_wa = None
-last_T_base_arm0 = None
-try:
-    for _fi in range(3):
-        _step_sim(3)
-        Tl = np.asarray(v.get_link_transforms(), dtype=np.float64).reshape(len(lnks), 7)
-        T_wa = physx_pose7_xyzw_to_mat(Tl[lnks.index(cfg.robot.arm_base_link_name)])
-        frame = sensor.capture(v)
-        last_T_world_base = frame.T_world_base
-        last_T_wa = T_wa
-        last_T_base_arm0 = invert_se3(frame.T_world_base) @ T_wa
-        seg = perceptor.detect(frame)
-        if seg is None:
-            det_logs.append(f"f{{_fi}}:no_det")
-        else:
-            est = estimate_grasp_single_frame(frame, seg, T_wa, cfg.estimator, robot_cfg=cfg.robot)
-            if est is None:
-                det_logs.append(f"f{{_fi}}:conf={{seg.conf:.2f}},pts={{len(seg.pts_opt)}},m3=None")
-            else:
-                ests.append(est)
-                det_logs.append(f"f{{_fi}}:conf={{seg.conf:.2f}},pts={{len(seg.pts_opt)}},m3=ok")
-finally:
-    # [FPS 최적화 3] 주행 중 GPU 부하 제거를 위해 캡처 종료 즉시 D455 RenderProduct 해제
-    sensor.close()
-
+ests, det_logs, obs_f, obs_seg, obs_est, last_T_world_base, last_T_wa, last_T_base_arm0 = _capture_multiframe(3)
 trace.append(f"[1/7] OBSERVE_REFINE(3f): valid={{len(ests)}}/3 (" + "; ".join(det_logs) + ")")
 
 if not ests or last_T_world_base is None or last_T_wa is None:
-    print("VP_FULL_RES:" + json.dumps({{"ok": False, "reason": "yolo_or_m3_failed", "trace": trace}}))
+    if obs_f is not None:
+        observe_img_path = _save_scan_overlay(
+            f"{{door_name}}_01_observe_fail.png", obs_f, obs_seg, None,
+            [f"{{door_name}} | {{vp_mode}} | OBSERVE FAILED ({{len(ests)}}/3)"],
+        )
+    print("VP_FULL_RES:" + json.dumps({{
+        "ok": False, "reason": "yolo_or_m3_failed",
+        "observe_img": observe_img_path, "trace": trace,
+    }}))
 else:
     locked = fuse_multiframe_estimates(ests, last_T_world_base, last_T_wa, cfg.estimator)
     if locked is None:
@@ -220,18 +338,74 @@ else:
         f"w={{locked.width_minor_m*100:.1f}}cm z_surf={{locked.z_surface_m*100:.1f}}cm "
         f"std={{float(np.linalg.norm(locked.std_pos_world_m))*100:.2f}}cm"
     )
+    if obs_f is not None:
+        observe_img_path = _save_scan_overlay(
+            f"{{door_name}}_01_observe.png", obs_f, obs_seg, locked,
+            [
+                f"{{door_name}} | {{vp_mode}} | OBSERVE_REFINE (valid={{len(ests)}}/3)",
+                f"base={{np.round(T_base_tcp[:3,3],3).tolist()}} yaw={{np.degrees(locked.yaw_world_rad):.1f}}deg w={{locked.width_minor_m*100:.1f}}cm z={{locked.z_surface_m*100:.1f}}cm",
+            ],
+        )
+
     kin = M0609Kinematics(cfg.robot)
     col = CollisionChecker(cfg.robot)
     plan = plan_pick_trajectory(T_base_tcp, last_T_base_arm0, _read_q(), kin, col, cfg.motion)
     trace.append(
-        f"[3/7] M5 1차 계획: ok={{plan.ok}} reason={{plan.reason}} "
-        f"clr={{plan.min_clearance_m*100:.2f}}cm "
+        f"[3/7] M5 1차 계획: ok={{plan.ok}} strat={{plan.used_strategy}} pitch={{plan.used_pitch_deg:.1f}}deg "
+        f"reason={{plan.reason}} clr={{plan.min_clearance_m*100:.2f}}cm "
         f"desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}}"
     )
 
-    # [M4 미세 재배치] 수직 Top-Down IK 미수렴 시 plan_amr_base_goal로 Arm AMR을 최적 도넛 반경으로 정렬 후 재계획
     repositioned = False
-    if not plan.ok:
+    # [Track A - pitch_rescan] 경사 접근각 채택 시 해당 각도에서 D455 재스캔하여 PCA/중심 보정 비교
+    if vp_mode == "pitch_rescan" and plan.ok and plan.used_pitch_deg < 89.5 and plan.T_base_grasp is not None:
+        q_view = plan_rescan_view_pose(plan.T_base_grasp, last_T_base_arm0, _read_q(), kin, col, cfg.motion)
+        if q_view is None:
+            trace.append("[4/7] RESCAN: 경사 관측 자세 IK 없음 -> 초기 수직 PCA 유지")
+        else:
+            _move_arm_wait(q_view, 0.0, max_frames=80)
+            _step_sim(8)
+            ests2, logs2, rs_f, rs_seg, rs_est, Twb2, Twa2, Tba2 = _capture_multiframe(2)
+            if ests2 and Twb2 is not None and Twa2 is not None:
+                locked2 = fuse_multiframe_estimates(ests2, Twb2, Twa2, cfg.estimator) or ests2[0]
+                T_base_tcp2 = invert_se3(Twb2) @ locked2.T_world_tcp
+                dpos_cm = float(np.linalg.norm(locked2.pos_world_m - locked.pos_world_m) * 100.0)
+                dyaw_deg = float(np.degrees((locked2.yaw_world_rad - locked.yaw_world_rad + 0.5 * np.pi) % np.pi - 0.5 * np.pi))
+                dw_cm = float((locked2.width_minor_m - locked.width_minor_m) * 100.0)
+                rescan_delta_pos_cm = round(dpos_cm, 2)
+                rescan_delta_yaw_deg = round(dyaw_deg, 1)
+                if rs_f is not None:
+                    rescan_img_path = _save_scan_overlay(
+                        f"{{door_name}}_02_rescan.png", rs_f, rs_seg, locked2,
+                        [
+                            f"{{door_name}} | RESCAN @ pitch={{plan.used_pitch_deg:.1f}}deg (valid={{len(ests2)}}/2)",
+                            f"dPos={{dpos_cm:.2f}}cm dYaw={{dyaw_deg:+.1f}}deg dW={{dw_cm:+.1f}}cm base={{np.round(T_base_tcp2[:3,3],3).tolist()}}",
+                        ],
+                    )
+                plan2 = plan_pick_trajectory(T_base_tcp2, Tba2, _read_q(), kin, col, cfg.motion)
+                if plan2.ok:
+                    plan = plan2
+                    T_base_tcp = T_base_tcp2
+                    last_T_world_base, last_T_wa, last_T_base_arm0 = Twb2, Twa2, Tba2
+                    rescan_applied = True
+                    trace.append(
+                        f"[4/7] RESCAN 적용: valid={{len(ests2)}}/2 dPos={{dpos_cm:.2f}}cm dYaw={{dyaw_deg:+.1f}}deg "
+                        f"dW={{dw_cm:+.1f}}cm -> strat={{plan.used_strategy}} pitch={{plan.used_pitch_deg:.1f}}deg clr={{plan.min_clearance_m*100:.2f}}cm"
+                    )
+                else:
+                    trace.append(
+                        f"[4/7] RESCAN 재계획 실패({{plan2.reason}}) dPos={{dpos_cm:.2f}}cm -> 초기 계획 유지"
+                    )
+            else:
+                if rs_f is not None:
+                    rescan_img_path = _save_scan_overlay(
+                        f"{{door_name}}_02_rescan_fail.png", rs_f, rs_seg, None,
+                        [f"{{door_name}} | RESCAN NO DET (" + "; ".join(logs2) + ")"],
+                    )
+                trace.append("[4/7] RESCAN 미검출(" + "; ".join(logs2) + ") -> 초기 수직 PCA 유지")
+
+    # [Track B - vertical_repos] 수직 Top-Down IK 미수렴 시 M4 재배치
+    elif vp_mode == "vertical_repos" and not plan.ok:
         bg = plan_amr_base_goal(
             locked.pos_world_m,
             locked.yaw_world_rad,
@@ -248,7 +422,6 @@ else:
             f"move={{bg.move_dist_m*100:.1f}}cm exp_dist={{bg.expected_arm_dist_m:.3f}}m"
         )
         if bg.ik_reachable:
-            # 현재 base_link 포즈에서 BaseGoal (amr_world_xy, amr_world_yaw_rad)로 부드럽게 정렬
             p0 = last_T_world_base[:3, 3].copy()
             yaw0 = float(np.arctan2(last_T_world_base[1, 0], last_T_world_base[0, 0]))
             dyaw = float((bg.amr_world_yaw_rad - yaw0 + np.pi) % (2.0 * np.pi) - np.pi)
@@ -257,12 +430,10 @@ else:
                 px = float(p0[0] + (bg.amr_world_xy[0] - p0[0]) * a)
                 py = float(p0[1] + (bg.amr_world_xy[1] - p0[1]) * a)
                 yw = yaw0 + dyaw * a
-                # PhysX ArticulationView.set_root_transforms 규약: [x, y, z, qx, qy, qz, qw]
                 tf7 = np.array([[px, py, float(p0[2]), 0.0, 0.0, float(np.sin(yw * 0.5)), float(np.cos(yw * 0.5))]], dtype=np.float32)
                 v.set_root_transforms(tf7, idx0)
                 app.update()
             _step_sim(5)
-            # 이동 후 최신 T_world_base, T_base_arm0 동기화 및 재계획
             Tl2 = np.asarray(v.get_link_transforms(), dtype=np.float64).reshape(len(lnks), 7)
             last_T_world_base = physx_pose7_xyzw_to_mat(Tl2[lnks.index("base_link")])
             last_T_wa = physx_pose7_xyzw_to_mat(Tl2[lnks.index(cfg.robot.arm_base_link_name)])
@@ -277,14 +448,21 @@ else:
                 f"desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}}"
             )
     else:
-        trace.append("[4/7] M4 재배치: 불필요 (1차 계획 통과)")
+        trace.append(f"[4/7] 재배치/재스캔: 생략 (mode={{vp_mode}}, plan_ok={{plan.ok}}, pitch={{plan.used_pitch_deg:.1f}}deg)")
 
     if not plan.ok:
         print("VP_FULL_RES:" + json.dumps({{
             "ok": False,
             "reason": f"plan_failed:{{plan.reason}}",
             "pos_base": np.round(T_base_tcp[:3, 3], 3).tolist(),
+            "used_strategy": plan.used_strategy,
+            "used_pitch_deg": round(plan.used_pitch_deg, 1),
             "repositioned": repositioned,
+            "rescan_applied": rescan_applied,
+            "rescan_delta_pos_cm": rescan_delta_pos_cm,
+            "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
+            "observe_img": observe_img_path,
+            "rescan_img": rescan_img_path,
             "trace": trace,
         }}))
     else:
@@ -297,8 +475,8 @@ else:
                 hit_wp = _wi
                 break
         trace.append(
-            f"[5/7] PRE_GRASP/DESCEND: wps={{len(plan.q_descend_path)}} "
-            f"early_hit={{hit_wp >= 0}} (wp={{hit_wp}})"
+            f"[5/7] PRE_GRASP/DESCEND: strat={{plan.used_strategy}} pitch={{plan.used_pitch_deg:.1f}}deg "
+            f"wps={{len(plan.q_descend_path)}} early_hit={{hit_wp >= 0}} (wp={{hit_wp}})"
         )
 
         # 4) GRASP (점진 닫기 + 85N/pos_stall 판별)
@@ -323,7 +501,22 @@ else:
         if not ok_grip:
             _move_arm_wait(plan.q_pre, 0.0, max_frames=60)
             _move_arm_wait(q_obs, 0.0, max_frames=60)
-            print("VP_FULL_RES:" + json.dumps({{"ok": False, "reason": f"grasp_failed:{{grip_why}}", "trace": trace}}))
+            print("VP_FULL_RES:" + json.dumps({{
+                "ok": False,
+                "reason": f"grasp_failed:{{grip_why}}",
+                "used_strategy": plan.used_strategy,
+                "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                "repositioned": repositioned,
+                "rescan_applied": rescan_applied,
+                "rescan_delta_pos_cm": rescan_delta_pos_cm,
+                "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
+                "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
+                "grip_why": grip_why,
+                "forces_n": np.round(act_forces, 1).tolist(),
+                "observe_img": observe_img_path,
+                "rescan_img": rescan_img_path,
+                "trace": trace,
+            }}))
         else:
             # 5) LIFT (+0.30m 또는 fallback 인양, 그리퍼 홀드 유지)
             for q_wp in plan.q_lift_path:
@@ -362,18 +555,35 @@ else:
 
             print("VP_FULL_RES:" + json.dumps({{
                 "ok": True,
-                "door": {door_name!r},
+                "door": door_name,
+                "used_strategy": plan.used_strategy,
+                "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                "repositioned": repositioned,
+                "rescan_applied": rescan_applied,
+                "rescan_delta_pos_cm": rescan_delta_pos_cm,
+                "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
                 "grip_why": grip_why,
+                "forces_n": np.round(act_forces, 1).tolist(),
                 "n_frames": len(ests),
                 "drop_ik_ok": q_drop is not None,
                 "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
+                "observe_img": observe_img_path,
+                "rescan_img": rescan_img_path,
                 "trace": trace,
             }}))
 """
-    res = exec_remote(code, host=host, port=port, timeout=120.0)
+    res = exec_remote(code, host=host, port=port, timeout=140.0)
+    elapsed_s = time.perf_counter() - t_start
     if res.get("traceback"):
-        return {"ok": False, "reason": "vp_exec_error", "detail": "\n".join(res["traceback"])}
+        out = {"ok": False, "reason": "vp_exec_error", "detail": "\n".join(res["traceback"])}
+        _append_run_logs(out_dir, vp_mode, door_name, out, elapsed_s)
+        return out
     lines = [l for l in (res.get("output") or "").splitlines() if l.startswith("VP_FULL_RES:")]
     if not lines:
-        return {"ok": False, "reason": "vp_empty_response", "output": (res.get("output") or "")[-300:]}
-    return json.loads(lines[-1][len("VP_FULL_RES:") :])
+        out = {"ok": False, "reason": "vp_empty_response", "output": (res.get("output") or "")[-300:]}
+        _append_run_logs(out_dir, vp_mode, door_name, out, elapsed_s)
+        return out
+    parsed = json.loads(lines[-1][len("VP_FULL_RES:") :])
+    parsed["run_dir"] = str(out_dir)
+    _append_run_logs(out_dir, vp_mode, door_name, parsed, elapsed_s)
+    return parsed

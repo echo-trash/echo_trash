@@ -83,6 +83,35 @@ def build_topdown_2fgp20_rotation(yaw_world_rad: float) -> np.ndarray:
     return R
 
 
+def build_pitched_2fgp20_rotation(
+    approach_dir: np.ndarray,
+    closing_hint_xy: np.ndarray,
+) -> Optional[np.ndarray]:
+    """임의 경사 접근축(+X)과 닫힘 방향 힌트(Y)로 D455(+Z)가 위를 향하는 Housing 회전행렬 생성."""
+    ax = np.asarray(approach_dir, dtype=np.float64).reshape(3)
+    an = float(np.linalg.norm(ax))
+    if an < 1e-8:
+        return None
+    x_ax = ax / an
+
+    ch = np.asarray(closing_hint_xy, dtype=np.float64).reshape(3)
+    y_ax = ch - float(np.dot(ch, x_ax)) * x_ax
+    yn = float(np.linalg.norm(y_ax))
+    if yn < 1e-4:
+        return None
+    y_ax = y_ax / yn
+    z_ax = np.cross(x_ax, y_ax)
+    zn = float(np.linalg.norm(z_ax))
+    if zn < 1e-6:
+        return None
+    z_ax = z_ax / zn
+    # 2FGP20 180° 대칭성 활용: 손목 D455(+Z)가 항상 위쪽 반구(z >= 0)를 향하도록 부호 고정
+    if z_ax[2] < 0.0:
+        y_ax = -y_ax
+        z_ax = -z_ax
+    return np.column_stack([x_ax, y_ax, z_ax])
+
+
 def compute_world_xy_pca(pts_world: np.ndarray) -> Tuple[float, float, float]:
     """월드 XY 평면 투영 2D PCA -> (단축 yaw_rad [-pi/2, pi/2], 단축 폭 m, 장축 길이 m)."""
     xy = pts_world[:, :2]
