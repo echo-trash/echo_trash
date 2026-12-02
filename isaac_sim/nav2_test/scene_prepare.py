@@ -23,6 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_full_scenario as R  # noqa: E402
 
 
+CLEAR_SUBS_CODE = ("import builtins\ndone = []\n"
+                   "for k in ('_pick_sub', '_nav_reset_sub', '_nav_reset_upd', '_look_sub', '_clg_phys_sub', '_alm_sub'):\n"
+                   "    s = getattr(builtins, k, None)\n"
+                   "    if s is not None:\n        s.unsubscribe(); setattr(builtins, k, None); done.append(k)\n"
+                   "builtins._plan_only = False\nbuiltins._pc_scan = None\nprint('@@' + (', '.join(done) or '없음'))\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pick", default="camera", choices=("camera", "pointcloud", "classic"))
@@ -32,6 +39,11 @@ def main() -> int:
     a = ap.parse_args()
 
     R.check_isaac()                                   # 안 맞으면 sys.exit (코드 1) → launch 가 나머지를 안 띄움
+    # 12-02: 이전 launch 를 파지 도중 Ctrl+C 하면 Isaac 안에 매 물리 스텝 파지 함수(_pick_sub 등)가 남음
+    #   → 다음 Play 때 사라진 물리 뷰로 매 스텝 에러 (8천 줄) → 그리퍼 위치 NaN → PhysX 'Illegal BroadPhaseUpdateData' 로 Isaac 멈춤
+    #   → 장면 준비 전에 남은 구독부터 해제
+    out = R.send_code(CLEAR_SUBS_CODE, timeout=10)
+    R.say("Isaac 에 남은 파지 콜백 해제: " + next((l[2:] for l in out.splitlines() if l.startswith("@@")), "?"))
     running = R.nav2_already_running()
     if running and not a.nav2_running:
         R.say(f"Nav2 런치가 이미 떠 있음 (pid {running}) → 두 벌이 겹치면 모든 Nav2 목표가 실패. 그쪽을 끄고 다시 (또는 nav2_running:=true)")

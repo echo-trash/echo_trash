@@ -63,6 +63,9 @@ TOPIC_BIN_FULL = "/tray_robot/bin_full"            # ⚠ ICD 미기재
 DOOR_NAMES = {1: "Door_1_North", 2: "Door_2_South", 3: "Door_3_West"}
 FULL_KG = 14.0                 # tray_config.FULL_THRESHOLD_KG 와 같음 (bin_full 토픽이 없을 때 대비)
 LOAD_OK_DELTA_KG = 2.0         # 파지 전보다 이만큼 늘면 적재 성공으로 판단
+# 12-02 (WORKLOG 65): 한 구역에 봉투 여러 개 → 파지 성공 뒤 같은 구역을 다시 인식, 남았으면 또 집음 (한 번 방문에 최대 개수)
+#   만재가 되면 다시 인식만 해서 남았으면 그 문을 큐에 되돌려 넣고 배출하러 감 (배출 후 다시 옴)
+MAX_BAGS_PER_VISIT = 4
 QUEUE_IDLE_S = 5.0             # 큐가 비면 이만큼 새 호출을 기다렸다가 복귀 (시뮬 시간)
 PICK_POLL_S = 2.0              # 파지 진행 확인 주기
 PICK_TIMEOUT_S = 240.0         # 파지 한 번 최대 시간 (시뮬)
@@ -179,7 +182,7 @@ DUMP_TIMEOUT_S = 420.0         # 팔 투입 전체 (봉투 3개 x 재시도 포�
 TELEPORT_DUMP = "--teleport-dump" in sys.argv   # 예비: 예전 임시 배출(순간이동)
 DUMP_CONTINUE = "--dump-continue" in sys.argv   # 못 넣은 봉투가 있어도 2층으로 (기본: 쓰레기통 앞에서 정지)
 RESUME_DUMP = "--resume-dump" in sys.argv       # B1 쓰레기통 앞에서 멈춘 뒤 이어서 (투입 → 재탑승 → 2층)
-# --elev-from N : 엘리베이터 순서 N 번(로그의 [엘리베이터 N/20])부터 이어서 (멈춘 단계 다시 하기). 엘리베이터 제어기가 붙어 있어야 함
+# --elev-from N : 엘리베이터 순서 N 번(로그의 [엘리베이터 N/21])부터 이어서 (멈춘 단계 다시 하기). 엘리베이터 제어기가 붙어 있어야 함
 ELEV_FROM = int(sys.argv[sys.argv.index("--elev-from") + 1]) if "--elev-from" in sys.argv else 0
 FOOT_HALF_L, FOOT_HALF_W = 0.40, 0.27   # 차체 발자국 반길이/반폭 (nav2_params footprint 와 같음)
 FOOT_MARGIN_M = 0.03
@@ -357,6 +360,8 @@ class Mission(Node):
         self.weight, self.full, self.arm_scan = 0.0, False, None
         self.repos_n, self.repos_goal = 0, None
         self.detect_after_dock = False              # YOLO: 구역 앞 도착·도킹 뒤 인식
+        self.recheck = None                         # 파지 뒤 같은 구역 다시 인식: "more"(더 집음) / "full"(만재 — 남았는지만)
+        self.door_picks = 0                         # 이번 방문에서 이 문에서 실은 봉투 수
         self.deferred: list[int] = []               # --wait-calls: 복귀·엘리베이터 중 들어온 호출 (다음 출동)
         self.nav2_cli = {(ns, lm): self.create_client(Trigger, f"/{ns}_robot/{lm}/is_active") for ns in ("arm", "tray") for lm in NAV2_LIFECYCLE}
         self.nav2_active = {k: False for k in self.nav2_cli}
@@ -423,7 +428,7 @@ class Mission(Node):
         if door == self.cur or door in self.queue:
             return
         if self.state in ("RETURN", "ELEVATOR", "DONE"):
-            if WAIT_CALLS:
+            if WAIT_CALLS or self.state != "DONE":      # 12-02: 만재 배출 중 호출도 버리지 않고 배출 뒤 출동
                 if door not in self.deferred:
                     self.deferred.append(door)
                 self.get_logger().info(f"호출 문{door}: 복귀·배출 중 → 2층 시작 자리에 오면 출동 (대기 {sorted(self.deferred, reverse=True)})")
@@ -456,6 +461,7 @@ class Mission(Node):
         self.cur = self.queue.pop(0)
         self.repos_n = 0
         self.detect_after_dock = False
+        self.recheck, self.door_picks = None, 0
         zone = (self.targets.get(self.cur) or {}).get("zone_center")
         if not SOCKET_CMD and DETECT_MODE == "yolo" and zone:
             # 구역 중심을 봉투 자리로 보고 같은 규칙(APPROACH_DIST_M, 문 방향)으로 접근 자리 → 도착 후 손목 카메라로 실제 위치
@@ -497,9 +503,22 @@ class Mission(Node):
         if not self._detect_fut.done():
             return
         r = self._detect_fut.result()
+        rc, self.recheck = self.recheck, None
         if not r.detected:
+            if '"arm_not_stowed": true' in (r.message or ""):     # 12-02: 스캔 자세로 내민 팔을 못 접음 → 주행하면 부딪힘
+                self.get_logger().error(f"[ADMIN_ALERT] 문{self.cur}: 봉투 없음 판단 뒤 팔이 안 접힘 ({r.message}) → 미션 정지, 확인 필요")
+                self._set("HALT"); return
+            if rc:
+                self.get_logger().info(f"문{self.cur}: 구역 다시 봄 → 봉투 없음, 이 문 끝 (이번에 {self.door_picks}개 실음)")
+                self._leave_door(); return
             self.get_logger().warn(f"문{self.cur}: 봉투 감지 안 됨 ({r.message})")
             self._after_door(False, "no_bag"); return
+        if rc == "full":
+            self.queue = sorted(set(self.queue + [self.cur]), reverse=True)
+            self.get_logger().warn(f"문{self.cur}: 만재({self.weight:.2f} kg)인데 구역에 봉투가 더 있음 → 배출 뒤 다시 옴 (큐 {self.queue})")
+            self._leave_door(); return
+        if rc:
+            self.get_logger().info(f"문{self.cur}: 구역에 봉투가 더 있음 → {self.door_picks + 1}번째 봉투 집으러")
         try:
             info = json.loads(r.message)
         except ValueError:
@@ -906,12 +925,27 @@ class Mission(Node):
         self.history.append({"door": self.cur, "ok": ok, "why": why, "kg": round(self.weight, 2)})
         if ok:
             self.loaded += 1
+            self.door_picks += 1
         else:
             # 재배치 루프는 아직 이 흐름에 안 붙임 → 관리자 알림 문구만 (ICD 합의 후 토픽)
             self.get_logger().error(f"[ADMIN_ALERT] 문{self.cur} 수거 실패 ({why}) → 다음 문으로")
-        self.cur = None
+        full = self.full or self.weight >= FULL_KG
+        # 12-02: 실었으면 같은 구역을 다시 봄 (봉투가 여러 개일 수 있음). 만재면 남았는지만 확인
+        if ok and not SOCKET_CMD and self.cur is not None and (full or self.door_picks < MAX_BAGS_PER_VISIT):
+            self.recheck = "full" if full else "more"
+            self.repos_n = 0
+            self.get_logger().info(f"문{self.cur}: {self.door_picks}개 실음 (적재 {self.weight:.2f} kg{', 만재' if full else ''}) → 구역 다시 인식")
+            self._detect_fut, self._detect_t0 = None, self._now()
+            self._set("DETECTING"); return
+        if ok and self.door_picks >= MAX_BAGS_PER_VISIT:
+            self.get_logger().warn(f"문{self.cur}: 한 번에 {MAX_BAGS_PER_VISIT}개 실음 → 다음 문으로 (남았으면 다시 호출)")
+        self._leave_door()
+
+    def _leave_door(self):
+        """이 문 끝 → 만재면 복귀·배출, 아니면 다음 문 / 호출 대기"""
+        self.cur, self.recheck = None, None
         if self.full or self.weight >= FULL_KG:
-            self._start_return(f"만재 {self.weight:.2f} kg"); return
+            self._start_return(f"만재 {self.weight:.2f} kg (남은 큐 {self.queue} 는 배출 뒤)"); return
         if self.queue:
             self._start_next()
         else:
@@ -972,12 +1006,13 @@ class Mission(Node):
 
     def _trip_done(self):
         """한 바퀴 끝. --wait-calls 면 바구니 비운 상태로 다음 호출 대기 (모아 둔 호출이 있으면 바로 출동), 아니면 종료"""
-        if not WAIT_CALLS:
+        if not WAIT_CALLS and not (self.queue or self.deferred):
             self._set("DONE"); return
+        # 12-02: 만재로 배출하러 갔던 경우 남은 큐·배출 중 호출을 이어서 처리 (--wait-calls 가 아니어도)
         self.loaded, self.cur, self.elevator_only = 0, None, False
         self.queue = sorted(set(self.queue + self.deferred), reverse=True)
         self.deferred = []
-        self.get_logger().info(f"한 바퀴 끝 → 호출 대기 (모아 둔 호출 {self.queue or '없음'})")
+        self.get_logger().info(f"한 바퀴 끝 (바구니 비움, 적재 {self.weight:.2f} kg) → " + (f"남은 호출 {self.queue} 출동" if self.queue else "호출 대기"))
         self._set("IDLE")
 
     # --- 엘리베이터 → B1 배출 → 2층 (12-01) ------------------------------------------
@@ -990,6 +1025,9 @@ class Mission(Node):
         fp = str(ELEV_SCRIPT.resolve())
         self.eseq = [
             ("isaac", f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n"),
+            # 12-02: 복귀는 Nav2 도착 허용 오차로 끝나 Tray 가 6° 틀어져 섬 → 뒤 모서리가 Arm 버튼 앞 옆걸음 줄에 튀어나와
+            #   Arm 이 0.30 m 남기고 걸려 시간 초과 (여유 몇 cm). → 버튼 가기 전에 Tray 를 시작 자리에 cmd_vel 정렬 (2 cm / 2°)
+            ("drive", "tray", [(t2[0], t2[1], t2[2])]),
             # Arm 이 2층 호출 버튼 앞으로 → 팔로 누름 → 물러남 (엘리베이터는 버튼 눌림을 보고 로봇 전용으로 올라옴)
             ("drive", "arm", [(ARM_HALL_X, a2[1], 180.0), (ARM_HALL_X, ARM_HALL_Y, 180.0)]),
             ("press", "hall_upper"),
