@@ -13,8 +13,8 @@
   미션이 끝나면(ui=false 일 때 한 바퀴 뒤) launch 전체 종료. Ctrl+C 로도 정리됨.
 
 실행 (저장소 루트, ros_set && source install/setup.bash, ROS_DOMAIN_ID 는 Isaac 과 같게):
-  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py                       # 문 3 → 2 → 1 자동 (기본)
-  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true              # 문 미리 안 정함 → 호출 버튼으로, 계속 대기
+  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py                       # 호출 버튼 창(UI) → 누른 호수로 출동, 계속 대기 (기본, 12-02)
+  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=false             # 버튼 없이 문 3 → 2 → 1 자동, 한 바퀴 뒤 종료
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py doors:="2 1"          # 문 순서
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py detect:=truth         # 봉투 위치 = 정답 (YOLO 끔)
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py setup:=false          # 장면 다시 안 만들고 지금 상태(Play 중)에서
@@ -111,7 +111,8 @@ def _launch(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("ui", default_value="false", description="true = 호출 버튼 창, 문 미리 안 정함, 한 바퀴 뒤에도 호출 대기"),
+        DeclareLaunchArgument("ui", default_value="true",
+                              description="true(기본) = 호출 버튼 창, 문 미리 안 정함, 한 바퀴 뒤에도 호출 대기 | false = 문 3 2 1 자동"),
         DeclareLaunchArgument("detect", default_value=os.environ.get("ECHO_DETECT", "yolo"), description="yolo (손목 D455 + YOLO v9) | truth (정답 위치)"),
         DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "camera"), description="camera | pointcloud | classic"),
         DeclareLaunchArgument("doors", default_value="auto", description='수거할 문 순서 (예 "3 2 1"). auto = ui 면 없음, 아니면 3 2 1'),
