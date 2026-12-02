@@ -24,12 +24,39 @@ class RfDetrSegPerceptor(BaseSegPerceptor):
         self.weights_path = str(weights_path or cfg.yolo_model_path)
         self._model = model_override
 
+    def _detect_variant(self) -> str:
+        low = self.weights_path.lower()
+        for key in ("nano", "small", "medium", "large"):
+            if key in low:
+                return key
+        try:
+            import torch
+            ckpt = torch.load(self.weights_path, map_location="cpu", weights_only=False)
+            args = ckpt.get("args", None)
+            res = int(getattr(args, "resolution", 0) or (args.get("resolution", 0) if isinstance(args, dict) else 0))
+            if res and res <= 360:
+                return "nano"
+            if res and res <= 400:
+                return "small"
+            if res and res <= 460:
+                return "medium"
+        except Exception:
+            pass
+        return "large"
+
     def load(self) -> None:
         if self._model is not None:
             return
-        from rfdetr import RFDETRSegLarge
+        from rfdetr import RFDETRSegLarge, RFDETRSegMedium, RFDETRSegNano, RFDETRSegSmall
 
-        self._model = RFDETRSegLarge(pretrain_weights=self.weights_path)
+        cls_map = {
+            "nano": RFDETRSegNano,
+            "small": RFDETRSegSmall,
+            "medium": RFDETRSegMedium,
+            "large": RFDETRSegLarge,
+        }
+        variant = self._detect_variant()
+        self._model = cls_map[variant](pretrain_weights=self.weights_path)
 
     def predict_raw(self, rgb_u8: np.ndarray) -> List[RawDetection]:
         from PIL import Image

@@ -239,13 +239,31 @@ def collect_dataset(
             sem.CreateSemanticTypeAttr("class")
             sem.CreateSemanticDataAttr(class_name)
 
-        # Tag existing scene props (e.g., corridor fire extinguishers) with Semantics
+        # Tag existing scene props & pre-register static obstacles so spawned items never overlap them
+        bbox_cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_])
+        static_occupied: List[Tuple[np.ndarray, float]] = []
         for prim in stage.Traverse():
-            p_low = str(prim.GetPath()).lower()
-            if "extinguisher" in p_low and prim.IsA(UsdGeom.Xformable):
-                _set_semantics(prim, "fire_extinguisher")
-            elif "bicycle" in p_low and prim.IsA(UsdGeom.Xformable):
-                _set_semantics(prim, "bicycle")
+            p_str = str(prim.GetPath())
+            p_low = p_str.lower()
+            if not prim.IsA(UsdGeom.Xformable):
+                continue
+            matched_cls = None
+            if "extinguisher" in p_low:
+                matched_cls = "fire_extinguisher"
+            elif "bicycle" in p_low:
+                matched_cls = "bicycle"
+            if matched_cls is not None:
+                _set_semantics(prim, matched_cls)
+                # Register top-level obstacle bounding radius in XY plane
+                if "/obstacles/" in p_low and prim.GetParent().GetName().lower() == "obstacles":
+                    wb = bbox_cache.ComputeWorldBound(prim).ComputeAlignedRange()
+                    if not wb.IsEmpty():
+                        mn, mx = wb.GetMin(), wb.GetMax()
+                        c_xy = np.array([0.5 * (mn[0] + mx[0]), 0.5 * (mn[1] + mx[1])], dtype=float)
+                        rad = 0.5 * math.hypot(mx[0] - mn[0], mx[1] - mn[1]) + 0.12
+                        if 0.05 < rad < 1.5:
+                            static_occupied.append((c_xy, float(rad)))
+        print(f"[SDG] Pre-registered {len(static_occupied)} static scene obstacles", flush=True)
 
         # Create reusable pool root
         sdg_root = UsdGeom.Xform.Define(stage, "/World/SDG_Pool")
@@ -346,18 +364,25 @@ def collect_dataset(
 
         def _sample_non_overlapping(
             center_xy: np.ndarray,
+            inward_vec: np.ndarray,
+            side_vec: np.ndarray,
             occupied: List[Tuple[np.ndarray, float]],
             radius: float,
-            max_r: float = 0.38,
-            min_r: float = 0.0,
+            inward_range: Tuple[float, float] = (0.0, 0.45),
+            side_range: Tuple[float, float] = (-0.42, 0.42),
+            min_wall_clearance: float = 0.08,
         ) -> Optional[np.ndarray]:
-            for _ in range(40):
-                ang = rng.uniform(0.0, 2.0 * math.pi)
-                rad = rng.uniform(min_r, max_r)
-                cand = center_xy + np.array([rad * math.cos(ang), rad * math.sin(ang)])
+            """Sample XY strictly inside corridor half-space (zero wall clipping) & collision-free."""
+            # Wall plane is approximately at inward = -0.22 m behind zone_xy
+            min_in = max(inward_range[0], -0.22 + radius + min_wall_clearance)
+            max_in = max(min_in + 0.05, inward_range[1])
+            for _ in range(60):
+                d_in = rng.uniform(min_in, max_in)
+                d_side = rng.uniform(side_range[0], side_range[1])
+                cand = center_xy + inward_vec * d_in + side_vec * d_side
                 ok = True
                 for pos, r_other in occupied:
-                    if float(np.linalg.norm(cand - pos)) < (radius + r_other + 0.02):
+                    if float(np.linalg.norm(cand - pos)) < (radius + r_other + 0.03):
                         ok = False
                         break
                 if ok:
@@ -397,7 +422,7 @@ def collect_dataset(
             _hide(ext_prim)
             _hide(bike_prim)
 
-            occupied: List[Tuple[np.ndarray, float]] = []
+            occupied: List[Tuple[np.ndarray, float]] = list(static_occupied)
             bag_positions: List[np.ndarray] = []
 
             # 1. Place trash bag(s) according to ClutterTier
@@ -413,11 +438,14 @@ def collect_dataset(
 
             for bi in range(n_bags):
                 bp, rel = bag_prims[bi]
-                max_r = 0.22 if bi == 0 else 0.32
-                xy = _sample_non_overlapping(zone_xy, occupied, radius=0.11, max_r=max_r)
+                xy = _sample_non_overlapping(
+                    zone_xy, inward, side, occupied, radius=0.13,
+                    inward_range=(-0.02, 0.30 if bi == 0 else 0.42),
+                    side_range=(-0.22, 0.22) if bi == 0 else (-0.34, 0.34),
+                )
                 if xy is None:
-                    xy = zone_xy + np.array([rng.uniform(-0.15, 0.15), rng.uniform(-0.15, 0.15)])
-                occupied.append((xy, 0.11))
+                    continue
+                occupied.append((xy, 0.13))
                 bag_positions.append(xy)
 
                 yaw = rng.uniform(0.0, 360.0)
@@ -431,15 +459,18 @@ def collect_dataset(
                 jitter = rng.uniform(0.85, 1.15)
                 _set_xform(bp, (xy[0], xy[1], z_h), q, _bag_scale(rel, jitter))
 
-            # 2. Place distractors according to ClutterTier
+            # 2. Place distractors according to ClutterTier (strictly inside corridor half-space)
             if tier in (ClutterTier.TIER1_DISTRACTOR.value, ClutterTier.TIER2_OCCLUSION.value, ClutterTier.TIER3_EMPTY.value):
                 # Parcel boxes (1~2)
                 n_boxes = rng.choice([1, 2]) if tier != ClutterTier.TIER1_DISTRACTOR.value else 1
                 for bxi in range(n_boxes):
-                    min_r = 0.16 if tier == ClutterTier.TIER2_OCCLUSION.value else 0.22
-                    xy = _sample_non_overlapping(zone_xy, occupied, radius=0.17, max_r=0.58, min_r=min_r)
+                    xy = _sample_non_overlapping(
+                        zone_xy, inward, side, occupied, radius=0.22,
+                        inward_range=(0.08, 0.58),
+                        side_range=(-0.55, 0.55),
+                    )
                     if xy is not None:
-                        occupied.append((xy, 0.17))
+                        occupied.append((xy, 0.22))
                         sc = rng.uniform(0.24, 0.36)
                         _set_xform(
                             box_prims[bxi],
@@ -447,26 +478,38 @@ def collect_dataset(
                             _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
                             (sc, sc, sc),
                         )
-                # Fire extinguisher (50% chance)
-                if rng.random() < 0.55:
-                    xy = _sample_non_overlapping(zone_xy, occupied, radius=0.14, max_r=0.62, min_r=0.22)
+                # Fire extinguisher (50% chance, non-overlapping with existing fixed ones)
+                if rng.random() < 0.50:
+                    xy = _sample_non_overlapping(
+                        zone_xy, inward, side, occupied, radius=0.16,
+                        inward_range=(0.06, 0.55),
+                        side_range=(-0.55, 0.55),
+                    )
                     if xy is not None:
-                        occupied.append((xy, 0.14))
+                        occupied.append((xy, 0.16))
                         _set_xform(
                             ext_prim,
                             (xy[0], xy[1], 0.0),
                             _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
                             (1.0, 1.0, 1.0),
                         )
-                # Bicycle (35% chance, placed further along corridor edge)
-                if rng.random() < 0.35:
-                    bike_center = zone_xy + side * rng.choice([-0.55, 0.55]) + inward * rng.uniform(-0.1, 0.2)
-                    _set_xform(
-                        bike_prim,
-                        (bike_center[0], bike_center[1], 0.0),
-                        _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
-                        (1.0, 1.0, 1.0),
+                # Bicycle (55% chance, kept well inside corridor & parallel-ish to wall so wheels never clip wall)
+                if rng.random() < 0.55:
+                    xy = _sample_non_overlapping(
+                        zone_xy, inward, side, occupied, radius=0.38,
+                        inward_range=(0.28, 0.72),
+                        side_range=(-0.65, 0.65),
                     )
+                    if xy is not None:
+                        occupied.append((xy, 0.38))
+                        # Align roughly along corridor direction (±35 deg) & stand upright (Y-up GLB -> rx=90 deg)
+                        corridor_yaw = math.degrees(math.atan2(side[1], side[0])) + rng.uniform(-35.0, 35.0)
+                        _set_xform(
+                            bike_prim,
+                            (xy[0], xy[1], 0.0),
+                            _euler_xyz_to_quat_wxyz(90.0, 0.0, corridor_yaw),
+                            (1.0, 1.0, 1.0),
+                        )
 
             # 3. Capture frames_per_group camera variations within this scene_group
             focus_xy = bag_positions[0] if bag_positions else zone_xy

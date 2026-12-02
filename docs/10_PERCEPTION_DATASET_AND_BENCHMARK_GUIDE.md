@@ -74,3 +74,34 @@ colcon build --symlink-install --packages-select echo_trash_perception
 source install/setup.bash
 pytest -v src/echo_trash_perception/test/test_*.py
 ```
+
+---
+
+## 4. 현재 완료 현황 및 다음 작업 계획 (Backlog)
+
+### ✅ 완료 (v1 기준선, `feat/wrist-dataset-benchmark`)
+- `echo_trash_perception` ROS 2 패키지 구축 + 단위 테스트 7/7 통과 (`0.50s`)
+- Headless Replicator v1(150장, `train=84/valid=30/test=36`) 수집 · QA 갤러리 · Drive 백업 아카이브(`wrist_v1_20261203_5a1cf52.tar.gz`) 완료
+- 4종 Nano 베이스 모델 학습 & 동일 Test셋 비교 완료:
+  - `rfdetr-seg-nano`: `trash_bag F1 = 94.44%`, `topdown F1 = 96.77%`, `4-Class Macro F1 = 91.47%`, `14.3 ms (69.8 FPS)`
+  - `yolo11n-seg`: `trash_bag F1 = 94.12%` (`P=100%`), `10.4 ms (96.0 FPS)`, `5.8 MB`
+- **실전 Door 2 실패 프레임 검증**: 기존 `RF-DETR-Seg-L` 실패 프레임(`conf=0.163`)에서 신규 `rfdetr-seg-nano`가 **`trash_bag conf = 0.918`**로 즉시 통과 확인 (`perception_rfdetr.py`에 Nano/Small/Medium/Large 자동 감지 반영 완료)
+
+### 📋 다음 작업 (v2 → v3 → 실주행 통합)
+1. **v2 수집기 공간 문법(Spatial Prior) 개편 (`replicator_collector.py`)**:
+   - **객체별 아파트 복도 공간 규칙 적용**:
+     - `trash_bag`: 현관 수거 구역 중심(±20cm) 배치, 다중 봉투는 나란히 정렬
+     - `parcel_box`: 현관 좌/우 벽면(`side ±0.35~0.75m`)에 벽과 평행(±15°) 배치
+     - `fire_extinguisher`: `corridor_env.usd` 기존 고정 소화기만 유지(문 앞 추가 랜덤 스폰 제거)
+     - `bicycle`: 현관문을 막지 않고 벽면에 바짝 붙여 평행(±10°) 직립 배치
+   - **실측 USD `BBoxCache` XY 반경 충돌 검사**: 모든 에셋(묶음 택배 상자 등)과 씬 고정 장애물의 실제 바운딩 박스 반경을 적용해 메쉬 겹침 0건 보장
+   - **현실적 Tier 비율 조정**: `Tier 0 (봉투 단독 40%)` / `Tier 1 (봉투 + 벽면 장애물 1종 30%)` / `Tier 2 (다중 봉투·인접 가림 15%)` / `Tier 3 (빈 구역·장애물만 15%)`
+   - **그리퍼 하단 오탐 방지**: `bicycle`로 오탐되는 그리퍼 손가락 영역이 부정 샘플로 자연 학습되도록 다양한 배경 프레임 보강
+2. **v2 변인 통제 비교 실험 (동일 150장)**:
+   - v1(150장) vs v2(동일 150장, 공간 문법 + 겹침 0건)로 **순수 데이터 품질 개선 효과** 정량 비교 (`[GT]` + 4모델 5열 비교 그리드)
+   - `qa_gallery.html` 육안 검수 후 `dataset_card.md` + Drive 아카이브 박제
+3. **v3 데이터 스케일링 (400~500장) + YOLO 에폭 연장(60~80 epoch)**:
+   - 품질 검증된 v2 수집기로 규모만 확대해 **순수 데이터 스케일링 효과** 검증 및 최종 모델 선정
+4. **0% GT 실주행 E2E 검증 & `main` 병합**:
+   - 우승 모델(`rfdetr-seg-nano` / `yolo11n-seg`)로 복도 3개 호수(`doors:="3 2 1"`) 0% GT E2E 완주 확인 후 `main` 통합
+
