@@ -109,33 +109,50 @@ def voxel(P: np.ndarray, v: float) -> np.ndarray:
 
 
 class BagDetector:
-    """RGB-D 한 장 + 카메라 월드 행렬 → 봉투 월드 좌표 (ROS 와 무관한 계산부)."""
+    """RGB-D 한 장 + 카메라 월드 행렬 → 봉투 월드 좌표 (BaseSegPerceptor 공용: YOLO / RF-DETR)."""
 
     def __init__(self, weights: Path):
-        from ultralytics import YOLO
-        self.model = YOLO(str(weights))
-        self.bag_id = next(k for k, v in self.model.names.items() if v == BAG_CLASS)
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from src.part3_perception.vision_pick.config import PerceptionConfig
+        from src.part3_perception.vision_pick.perception_rfdetr import create_perceptor
+
+        cfg = PerceptionConfig(yolo_model_path=str(weights), conf_threshold=0.25)
+        self.perceptor = create_perceptor(cfg)
+        self.perceptor.load()
 
     def detect(self, rgb_bgr, depth, K, cam_world_rowmajor):
         """K = (fx, fy, cx, cy). cam_world_rowmajor = USD 카메라 prim 월드 행렬 (4x4, 행벡터 규약).
         USD 카메라: -Z 가 앞, +Y 가 위 → 광학(x 오른쪽, y 아래, z 앞) 점 (x, y, z) = USD 카메라 (x, -y, -z)."""
         import cv2
-        r = self.model.predict(rgb_bgr, imgsz=IMGSZ, conf=0.25, device="cpu", verbose=False)[0]
-        others = [(self.model.names[int(b.cls)], round(float(b.conf), 2)) for b in r.boxes if int(b.cls) != self.bag_id]
-        W = rgb_bgr.shape[1]
+        rgb = cv2.cvtColor(rgb_bgr, cv2.COLOR_BGR2RGB)
+        dets = self.perceptor.predict_raw(rgb)
+        H, W = rgb_bgr.shape[:2]
         e0, e1 = EDGE_IGNORE_FRAC * W, (1.0 - EDGE_IGNORE_FRAC) * W
 
-        def _in_view(b):   # 상자 중심이 손가락 구역 밖
-            cx_ = float((b.xyxy[0][0] + b.xyxy[0][2]) / 2)
+        # 시각화 오버레이 생성 (기존 r.plot() 대체 — 모델 독립)
+        plot = rgb_bgr.copy()
+        palette = {"trash_bag": (80, 230, 80), "parcel_box": (60, 180, 255), "fire_extinguisher": (60, 60, 255), "bicycle": (255, 180, 60)}
+        for d_ in dets:
+            col = palette.get(d_.class_name, (200, 200, 80))
+            if d_.mask.shape == (H, W):
+                plot[d_.mask] = (plot[d_.mask] * 0.55 + np.array(col, dtype=np.float32) * 0.45).astype(np.uint8)
+            x1, y1, x2, y2 = d_.bbox_xyxy
+            cv2.rectangle(plot, (x1, y1), (x2, y2), col, 2)
+            cv2.putText(plot, f"{d_.class_name} {d_.conf:.2f}", (max(2, x1), max(16, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, col, 1, cv2.LINE_AA)
+
+        def _in_view(d_):   # 상자 중심이 손가락 구역 밖
+            cx_ = 0.5 * (d_.bbox_xyxy[0] + d_.bbox_xyxy[2])
             return e0 < cx_ < e1
-        others = [(self.model.names[int(b.cls)], round(float(b.conf), 2)) for b in r.boxes if int(b.cls) != self.bag_id and _in_view(b)]
-        cand = [(i, float(b.conf)) for i, b in enumerate(r.boxes)
-                if int(b.cls) == self.bag_id and float(b.conf) >= CONF_MIN and _in_view(b)]
-        out = {"found": False, "others": others, "plot": r.plot(), "n_bags": len(cand)}
-        if not cand or r.masks is None:
+
+        others = [(d_.class_name, round(float(d_.conf), 2)) for d_ in dets if d_.class_name != BAG_CLASS and _in_view(d_)]
+        cand = [(i, float(d_.conf)) for i, d_ in enumerate(dets)
+                if d_.class_name == BAG_CLASS and float(d_.conf) >= CONF_MIN and _in_view(d_)]
+        out = {"found": False, "others": others, "plot": plot, "n_bags": len(cand)}
+        if not cand:
             return out
         i, conf = max(cand, key=lambda x: x[1])
-        m = r.masks.data[i].cpu().numpy()
+        m = dets[i].mask.astype(np.float32)
         m = cv2.resize(m, (depth.shape[1], depth.shape[0]), interpolation=cv2.INTER_NEAREST) > 0.5
         m = cv2.erode(m.astype(np.uint8), np.ones((MASK_ERODE_PX, MASK_ERODE_PX), np.uint8)) > 0
         m[:, :int(e0)] = False; m[:, int(e1):] = False
@@ -199,10 +216,51 @@ def cam_world_matrix(port: int = ISAAC_PORT):
     return np.array([float(x) for x in line[2:].split(",")]).reshape(4, 4)
 
 
+def imgmsg_to_bgr(msg) -> np.ndarray:
+    """sensor_msgs/Image → BGR uint8 ndarray (cv_bridge 없이 NumPy 1.x/2.x 공용)."""
+    enc = (msg.encoding or "").lower()
+    h, w = int(msg.height), int(msg.width)
+    buf = np.frombuffer(msg.data, dtype=np.uint8)
+    if enc == "bgr8":
+        return buf.reshape(h, w, 3).copy()
+    if enc == "rgb8":
+        return buf.reshape(h, w, 3)[:, :, ::-1].copy()
+    if enc == "bgra8":
+        return buf.reshape(h, w, 4)[:, :, :3].copy()
+    if enc == "rgba8":
+        return buf.reshape(h, w, 4)[:, :, 2::-1].copy()
+    raise ValueError(f"Unsupported RGB image encoding: {msg.encoding!r}")
+
+
+def imgmsg_to_depth(msg) -> np.ndarray:
+    """sensor_msgs/Image → float32 depth ndarray (cv_bridge 없이 NumPy 1.x/2.x 공용)."""
+    enc = (msg.encoding or "").lower()
+    h, w = int(msg.height), int(msg.width)
+    if enc in ("32fc1", "32fc"):
+        return np.frombuffer(msg.data, dtype=np.float32).reshape(h, w).copy()
+    if enc in ("16uc1", "16uc", "mono16"):
+        return np.frombuffer(msg.data, dtype=np.uint16).reshape(h, w).astype(np.float32) * 0.001
+    raise ValueError(f"Unsupported depth image encoding: {msg.encoding!r}")
+
+
+def bgr_to_imgmsg(bgr: np.ndarray, header=None):
+    """BGR uint8 ndarray → sensor_msgs/Image (cv_bridge 없이 NumPy 1.x/2.x 공용)."""
+    from sensor_msgs.msg import Image
+    arr = np.ascontiguousarray(bgr, dtype=np.uint8)
+    out = Image()
+    if header is not None:
+        out.header = header
+    out.height, out.width = int(arr.shape[0]), int(arr.shape[1])
+    out.encoding = "bgr8"
+    out.is_bigendian = 0
+    out.step = int(arr.shape[1] * 3)
+    out.data = arr.tobytes()
+    return out
+
+
 def grab(node, timeout=15.0):
     """RGB·depth·camera_info 한 세트 (새로 받은 것)."""
     import rclpy
-    from cv_bridge import CvBridge
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import CameraInfo, Image
     got = {}
@@ -216,8 +274,8 @@ def grab(node, timeout=15.0):
         node.destroy_subscription(s)
     if len(got) < 3:
         return None
-    br = CvBridge(); k = got["info"].k
-    return br.imgmsg_to_cv2(got["rgb"], "bgr8"), br.imgmsg_to_cv2(got["depth"]).astype(np.float32), (k[0], k[4], k[2], k[5])
+    k = got["info"].k
+    return imgmsg_to_bgr(got["rgb"]), imgmsg_to_depth(got["depth"]), (k[0], k[4], k[2], k[5])
 
 
 def drive_to_door(node, target):

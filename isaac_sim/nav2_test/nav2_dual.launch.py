@@ -90,13 +90,14 @@ def _setup(context):
     map_path = Path(map_yaml) if Path(map_yaml).is_absolute() else (HERE / map_yaml)
     nav2_params = LaunchConfiguration("nav2_params").perform(context)
     rviz_sel = LaunchConfiguration("rviz").perform(context)
+    log_level = LaunchConfiguration("log_level").perform(context)
     nav2_dir = Path(get_package_share_directory("nav2_bringup")) / "launch"
     acts = []
     for robot in ROBOTS:
         out_dir = Path(tempfile.mkdtemp(prefix=f"nav2_dual_{robot}_"))
         amcl_f, nav_f, rviz_f, ip = _robot_files(robot, nav2_params, out_dir)
         print(f"[nav2_dual] {robot}: AMCL 초기 위치 (map) x={ip[0]:.3f} y={ip[1]:.3f} yaw={math.degrees(ip[2]):.1f}°")
-        common = {"use_sim_time": "true", "namespace": robot, "use_composition": "False", "autostart": "true"}
+        common = {"use_sim_time": "true", "namespace": robot, "use_composition": "False", "autostart": "true", "log_level": log_level}
         acts.append(GroupAction([
             # Jazzy nav2_bringup 은 namespace 인자를 파라미터 정리에만 쓰고 노드에 안 붙임 (12-01 확인: 두 벌이 같은 이름으로 뜸)
             #   → 여기서 직접 네임스페이스를 씌움
@@ -130,5 +131,6 @@ def generate_launch_description():
         DeclareLaunchArgument("map", default_value="maps/corridor.yaml", description="저장된 지도 yaml (이 폴더 기준 또는 절대경로)"),
         DeclareLaunchArgument("nav2_params", default_value="nav2_params_omni.yaml", description="이 폴더의 Nav2 설정 (옆 이동 허용판)"),
         DeclareLaunchArgument("rviz", default_value="none", description="none(기본) | combined(한 창에 두 대) | arm | tray | both"),
+        DeclareLaunchArgument("log_level", default_value="error", description="Nav2 노드 로그 레벨: error(기본, 조용함) | warn | info | debug"),
         OpaqueFunction(function=_setup),
     ])

@@ -90,7 +90,7 @@ def _launch(context):
     rest = []
     if not _true(g("nav2_running")):
         rest.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(str(HERE / "nav2_dual.launch.py")),
-                                             launch_arguments={"rviz": g("rviz")}.items()))
+                                             launch_arguments={"rviz": g("rviz"), "log_level": g("nav2_log")}.items()))
     rest.append(ExecuteProcess(name="isaac_sim_adapter", output="screen", cwd=str(ROOT), additional_env=env,
                                cmd=[PY, str(HERE / "isaac_sim_adapter.py")]))
     rest.append(mission)
@@ -133,6 +133,7 @@ def generate_launch_description():
         DeclareLaunchArgument("doors", default_value="auto", description='수거할 문 순서 (예 "3 2 1"). auto = ui 면 없음, 아니면 3 2 1'),
         DeclareLaunchArgument("setup", default_value="true", description="false = 장면 다시 안 만듦 (이미 Play 중)"),
         DeclareLaunchArgument("nav2_running", default_value="false", description="true = Nav2 를 따로 띄워 둠"),
+        DeclareLaunchArgument("nav2_log", default_value="error", description="Nav2 로그 레벨: error(기본, 조용함) | warn | info | debug"),
         DeclareLaunchArgument("rviz", default_value="none", description="none | combined | arm | tray | both"),
         DeclareLaunchArgument("yolo_view", default_value="true", description="YOLO 시연 화면(rqt_image_view)"),
         DeclareLaunchArgument("elevator", default_value="true", description="false = B1 배출 없이 시작 자리에서 끝"),

@@ -18,7 +18,6 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
-from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
@@ -38,14 +37,22 @@ EDGE_SHADE = 0.45              # 손가락 구역 어둡게 (0 = 그대로, 1 = 
 class YoloView(Node):
     def __init__(self):
         super().__init__("yolo_view")
-        from ultralytics import YOLO
-        self.model = YOLO(str(Y.DEFAULT_WEIGHTS))
-        self.br = CvBridge()
+        root = str(Path(__file__).resolve().parents[2])
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from src.part3_perception.vision_pick.config import PerceptionConfig
+        from src.part3_perception.vision_pick.perception_rfdetr import create_perceptor
+
+        self.weights = Y.weights_path()
+        cfg = PerceptionConfig(yolo_model_path=str(self.weights), conf_threshold=CONF_SHOW)
+        self.perceptor = create_perceptor(cfg)
+        self.perceptor.load()
+        self.model_tag = "RF-DETR" if str(self.weights).lower().endswith(".pth") else "YOLO"
         self.last, self.last_stamp = None, None
         self.create_subscription(Image, Y.TOPIC_RGB, lambda m: setattr(self, "last", m), qos_profile_sensor_data)
         self.pub = self.create_publisher(Image, TOPIC_OUT, 2)
         self.create_timer(1.0 / VIEW_HZ, self._tick)
-        self.get_logger().info(f"YOLO 화면: {Y.TOPIC_RGB} → {TOPIC_OUT} (가중치 {Y.DEFAULT_WEIGHTS.name}, {VIEW_HZ:.0f} Hz)")
+        self.get_logger().info(f"{self.model_tag} 화면: {Y.TOPIC_RGB} → {TOPIC_OUT} (가중치 {self.weights.name}, {VIEW_HZ:.0f} Hz)")
 
     def _tick(self):
         import cv2
@@ -53,24 +60,35 @@ class YoloView(Node):
         if m is None or m is self.last_stamp:
             return
         self.last_stamp = m
-        img = self.br.imgmsg_to_cv2(m, "bgr8")
+        bgr = Y.imgmsg_to_bgr(m)
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         t0 = time.time()
-        r = self.model.predict(img, imgsz=Y.IMGSZ, conf=CONF_SHOW, device="cpu", verbose=False)[0]
+        dets = self.perceptor.predict_raw(rgb)
         ms = 1000.0 * (time.time() - t0)
-        vis = r.plot()
+
+        vis = bgr.copy()
         H, W = vis.shape[:2]
         e = int(Y.EDGE_IGNORE_FRAC * W)
+        palette = {"trash_bag": (80, 230, 80), "parcel_box": (60, 180, 255), "fire_extinguisher": (60, 60, 255), "bicycle": (255, 180, 60)}
+        bags = []
+        for d in dets:
+            col = palette.get(d.class_name, (200, 200, 80))
+            if d.mask.shape == (H, W):
+                vis[d.mask] = (vis[d.mask] * 0.55 + np.array(col, dtype=np.float32) * 0.45).astype(np.uint8)
+            x1, y1, x2, y2 = d.bbox_xyxy
+            cv2.rectangle(vis, (x1, y1), (x2, y2), col, 2)
+            cv2.putText(vis, f"{d.class_name} {d.conf:.2f}", (max(2, x1), max(16, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, col, 1, cv2.LINE_AA)
+            if d.class_name == Y.BAG_CLASS and e < 0.5 * (x1 + x2) < W - e:
+                bags.append(d.conf)
+
         for x0, x1 in ((0, e), (W - e, W)):          # 그리퍼 손가락 구역 (yolo_detect 가 인식에서 뺌)
             vis[:, x0:x1] = (vis[:, x0:x1].astype(np.float32) * (1.0 - EDGE_SHADE)).astype(np.uint8)
-        bags = [float(b.conf) for b in r.boxes if self.model.names[int(b.cls)] == Y.BAG_CLASS
-                and e < float((b.xyxy[0][0] + b.xyxy[0][2]) / 2) < W - e]
         best = max(bags) if bags else 0.0
-        txt = (f"YOLO v9  trash_bag {best:.2f}" if bags else "YOLO v9  trash_bag -") + f"  ({len(r.boxes)} obj, {ms:.0f} ms)"
+        txt = (f"{self.model_tag}  trash_bag {best:.2f}" if bags else f"{self.model_tag}  trash_bag -") + f"  ({len(dets)} obj, {ms:.0f} ms)"
         cv2.rectangle(vis, (0, 0), (W, 26), (0, 0, 0), -1)
         col = (80, 230, 80) if best >= Y.CONF_MIN else (200, 200, 200)
         cv2.putText(vis, txt, (8, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2, cv2.LINE_AA)
-        out = self.br.cv2_to_imgmsg(vis, "bgr8")
-        out.header = m.header
+        out = Y.bgr_to_imgmsg(vis, m.header)
         self.pub.publish(out)
 
 

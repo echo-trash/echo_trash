@@ -176,6 +176,38 @@ class YoloSegPerceptor:
         if self._model is None:
             self._model = YOLO(self.cfg.yolo_model_path)
 
+    def predict_raw(self, rgb_u8: np.ndarray):
+        """BaseSegPerceptor 호환 2D 검출 리스트(RawDetection) 반환."""
+        import cv2
+        from .perception_base import RawDetection
+
+        self.load()
+        H, W = rgb_u8.shape[:2]
+        bgr = cv2.cvtColor(rgb_u8, cv2.COLOR_RGB2BGR)
+        results = self._model.predict(bgr, conf=self.cfg.conf_threshold, verbose=False)
+        if not results or results[0].masks is None or len(results[0].masks.data) == 0:
+            return []
+        res0 = results[0]
+        masks_np = res0.masks.data.cpu().numpy()
+        boxes = res0.boxes
+        names = getattr(self._model, "names", {}) or {}
+        out = []
+        for i in range(len(masks_np)):
+            cid = int(boxes.cls[i].item())
+            m = masks_np[i]
+            if m.shape != (H, W):
+                m = cv2.resize(m.astype(np.float32), (W, H), interpolation=cv2.INTER_NEAREST)
+            out.append(
+                RawDetection(
+                    mask=m > 0.5,
+                    conf=float(boxes.conf[i].item()),
+                    class_id=cid,
+                    class_name=str(names.get(cid, str(cid))),
+                    bbox_xyxy=tuple(int(v) for v in boxes.xyxy[i].cpu().numpy().tolist()),
+                )
+            )
+        return out
+
     def detect(
         self,
         frame: SensorFrame,
