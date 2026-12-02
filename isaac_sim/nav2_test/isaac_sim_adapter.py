@@ -483,10 +483,11 @@ class IsaacSimAdapter(Node):
                                f"vp_mode={self.vp_mode}, 모델 {self.vp_model}, YOLO = {YOLO_PY})")
         t0 = time.time()
         # YOLO 는 Isaac 밖 (yolo_detect 와 같은 가상환경): 브리지를 그 파이썬으로 실행, 실시간 줄은 그대로 로그로
-        cmd = [YOLO_PY, "-m", "src.part3_perception.vision_pick.nav_vision_bridge", "--door", door, "--target", f"{wx},{wy}",
+        cmd = [YOLO_PY, "-m", "src.part3_perception.vision_pick.nav_vision_bridge", "--door", door, f"--target={wx},{wy}",   # '=' 필수: 음수 좌표가 옵션으로 읽힘 (12-02)
                "--slot", str(slot), "--model", model, "--vp-mode", self.vp_mode, "--gt-bag-path", bag_path,
                "--host", self.host, "--port", str(self.port)] + (["--run-dir", self.vp_run_dir] if self.vp_run_dir else [])
         vres = {"ok": False, "reason": "vp_no_result"}
+        tail = []                                    # 결과 없이 끝나면 마지막 출력으로 원인 표시
         if not Path(YOLO_PY).is_file():
             vres = {"ok": False, "reason": f"vp_no_yolo_python ({YOLO_PY}, ECHO_YOLO_PY 로 지정)"}
         else:
@@ -494,17 +495,20 @@ class IsaacSimAdapter(Node):
                 proc = subprocess.Popen(cmd, cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 for line in proc.stdout:
                     line = line.rstrip()
+                    tail = (tail + [line])[-8:]
                     if line.startswith("VP_RESULT:"):
                         vres = json.loads(line[len("VP_RESULT:"):])
                     elif line.startswith("[VP-LIVE]"):
                         self.get_logger().info("  " + line)
-                    elif line and ("Error" in line or "Traceback" in line):
+                    elif line and ("error" in line.lower() or "Traceback" in line):
                         self.get_logger().warn("  [VP] " + line[-300:])
                     if time.time() - t0 > PICK_TIMEOUT_S:
                         proc.kill()
                         vres = {"ok": False, "reason": "vp_timeout"}
                         break
-                proc.wait(timeout=10)
+                rc = proc.wait(timeout=10)
+                if vres.get("reason") == "vp_no_result":
+                    vres["detail"] = f"브리지 종료 코드 {rc}, 마지막 출력: " + " | ".join(tail)
             except Exception as e:  # noqa: BLE001
                 vres = {"ok": False, "reason": f"vp_bridge_error: {e}"}
         if not vres.get("ok") and vres.get("detail"):

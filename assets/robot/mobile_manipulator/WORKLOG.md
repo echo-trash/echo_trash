@@ -1282,3 +1282,7 @@
     start → 관측·촬영 → 프레임 .npz (frame_io.py, 피클 없이) → 바깥 YOLO(BagDetector) → segs .npz → resume → 추정·계획·파지 → 결과.
     어댑터는 브리지를 `YOLO_PY -m src.part3_perception.vision_pick.nav_vision_bridge` 로 실행하고 [VP-LIVE] 줄을 그대로 로그로.
   - 단위 시험 9/9 통과 + 프레임 파일 왕복 시험 + 바깥 v9 BagDetector 추론 확인 (door3 사진, trash_bag 만). Isaac 실행 시험은 아직.
+- **vision_pick 1차 시험 (12-02 17:52, 문2)**: 문 앞 YOLO 0.728 정상 → vision_pick 이 팔 한 번 안 움직이고 'vp_no_result' (14 s, 팔 접기만).
+  원인 (내 버그): 어댑터가 `--target -3.04,-2.92` 로 넘김 → argparse 가 음수 좌표를 옵션으로 읽어 브리지가 시작 전에 종료.
+  에러 줄이 소문자 'error:' 라 로그 필터에도 안 걸림. 해결: `--target=x,y`, 'error' 대소문자 무시, 결과 없으면 종료 코드·마지막 출력 기록.
+  확인: Isaac 없이(닫힌 포트) 실행 → 인자 통과·v9 로드·Isaac 단계에서 연결 거부로 정상 실패 응답.
