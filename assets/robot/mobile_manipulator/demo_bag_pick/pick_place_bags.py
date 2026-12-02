@@ -502,10 +502,12 @@ else:
     GEOM_SOURCE = "usd_mesh"
 print(f"[pick] 봉투 점군 출처: {GEOM_SOURCE}", flush=True)
 
+_SHOW_IK_MARKERS = os.environ.get("ECHO_IK_MARKERS", "1").strip().lower() not in ("0", "false", "no", "off")
 _MK_ROOT = "/World/IK_Targets"
 if st.GetPrimAtPath(_MK_ROOT).IsValid():
     st.RemovePrim(_MK_ROOT)
-UsdGeom.Xform.Define(st, _MK_ROOT)
+if _SHOW_IK_MARKERS:
+    UsdGeom.Xform.Define(st, _MK_ROOT)
 
 _RAINBOW = {
     "ready": (1.0, 0.15, 0.15),     # 1. 빨강
@@ -521,6 +523,8 @@ _RAINBOW = {
 
 
 def _set_marker(key: str, pos_w: np.ndarray, dir_w: np.ndarray, color: tuple, ok: bool = True):
+    if not _SHOW_IK_MARKERS:
+        return
     sp_path = f"{_MK_ROOT}/{key}"
     arr_path = f"{_MK_ROOT}/{key}_dir"
     col = color if ok else (0.05, 0.05, 0.05)
@@ -548,6 +552,8 @@ def _set_marker(key: str, pos_w: np.ndarray, dir_w: np.ndarray, color: tuple, ok
 
 def _set_backoff_marker(backoff_info: Optional[Dict], cur_base_xy: Optional[np.ndarray] = None):
     """차체 재배치가 필요할 때 바닥 목표 원판 + 차체 위 이동 방향 화살표를 표시."""
+    if not _SHOW_IK_MARKERS:
+        return
     bp = f"{_MK_ROOT}/amr_backoff"
     sh_p = f"{_MK_ROOT}/amr_backoff_shaft"
     tip_p = f"{_MK_ROOT}/amr_backoff_tip"

@@ -18,14 +18,15 @@ DEBUG_ROOT = "/World/VisionPickDebug"
 
 
 def hide_debug_markers(root_path: str = DEBUG_ROOT) -> None:
-    """D455 RGB-D 캡처 직전에 호출: 디버그 마커를 숨겨 YOLO/Depth 간섭을 0%로 차단."""
+    """D455 RGB-D 캡처 직전에 호출: 디버그 마커(/World/VisionPickDebug, /World/IK_Targets)를 숨겨 YOLO/Depth 간섭을 0%로 차단."""
     import omni.usd
     from pxr import UsdGeom
 
     st = omni.usd.get_context().get_stage()
-    prim = st.GetPrimAtPath(root_path)
-    if prim.IsValid():
-        UsdGeom.Imageable(prim).MakeInvisible()
+    for p in (root_path, "/World/IK_Targets"):
+        prim = st.GetPrimAtPath(p)
+        if prim.IsValid():
+            UsdGeom.Imageable(prim).MakeInvisible()
 
 
 def show_grasp_debug_markers(

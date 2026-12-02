@@ -65,7 +65,8 @@ def _launch(context):
         return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} ({'|'.join(PICK_MODES)}), vp_mode={vp_mode} ({'|'.join(VP_MODES)})"),
                 EmitEvent(event=Shutdown())]
     env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port"),
-           "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": g("vision_model").strip() or "v9"}   # vision_pick 일 때만 어댑터가 씀
+           "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": g("vision_model").strip() or "v9",
+           "ECHO_IK_MARKERS": "1" if _true(g("ik_markers")) else "0"}   # vision_pick·IK 마커 표시 옵션
     # 장면 설정 → scene_prepare 가 Isaac 쪽 os.environ 으로 넘김 (run_full_scenario.FORWARD_ENV)
     for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET"), ("bag_gap", "ECHO_BAG_GAP")):
         if g(arg).strip():
@@ -127,6 +128,8 @@ def generate_launch_description():
                               description="vision_pick 접근: pitch_fallback(3단계 접근각) | pitch_rescan(경사 재스캔) | vertical_repos(수직만, 안 되면 재배치)"),
         DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "v9"), description="vision_pick 파지용 YOLO: v9(기본) | v6 | v2 | .pt 경로"),
         DeclareLaunchArgument("wrist_cam", default_value="false", description="true = Isaac 화면을 손목 D455 카메라 시점으로"),
+        DeclareLaunchArgument("ik_markers", default_value=os.environ.get("ECHO_IK_MARKERS", "false"),
+                              description="true = IK 목표점 디버그 마커(/World/IK_Targets) 표시 (false = 카메라 가림 방지)"),
         DeclareLaunchArgument("doors", default_value="auto", description='수거할 문 순서 (예 "3 2 1"). auto = ui 면 없음, 아니면 3 2 1'),
         DeclareLaunchArgument("setup", default_value="true", description="false = 장면 다시 안 만듦 (이미 Play 중)"),
         DeclareLaunchArgument("nav2_running", default_value="false", description="true = Nav2 를 따로 띄워 둠"),
