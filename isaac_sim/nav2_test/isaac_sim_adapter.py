@@ -150,10 +150,11 @@ class IsaacSimAdapter(Node):
         self.create_service(PickTrash, SRV_PICK, self._on_pick, callback_group=cb)
         ActionServer(self, PressButton, ACT_PRESS, execute_callback=self._on_press, goal_callback=self._press_goal, callback_group=cb)
         self.picking = False
-        self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "vision_pick")).value
+        self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "camera")).value
         self.detect_mode = self.declare_parameter("detect_mode", os.environ.get("ECHO_DETECT", "yolo")).value
         self.vp_mode = os.environ.get("ECHO_VP_MODE", "pitch_fallback")
-        self.vp_model = os.environ.get("ECHO_VP_MODEL", "v6")
+        # vision_pick 파지용 YOLO: 기본 v9 (문 앞 인식과 같은 모델, 12-02 사용자). v6·v2 또는 .pt 경로로 바꿀 수 있음
+        self.vp_model = os.environ.get("ECHO_VP_MODEL", "v9")
         self.vp_run_dir = None
         if self.pick_mode == "vision_pick":
             from datetime import datetime as _dt
@@ -163,7 +164,8 @@ class IsaacSimAdapter(Node):
             _sha, _ = get_git_run_info(REPO_ROOT)
             _ts = _dt.now().strftime("%Y%m%d_%H%M%S")
             self.vp_run_dir = str(REPO_ROOT / "captures" / "vision_pick" / "scenario_runs" / make_run_dir_name(_ts, _sha, self.vp_mode))
-        self.get_logger().info(f"파지 방식: {self.pick_mode} (vp_mode={self.vp_mode}), 인식 방식: {self.detect_mode}")
+        self.get_logger().info(f"파지 방식: {self.pick_mode}" + (f" (vp_mode={self.vp_mode}, 모델 {self.vp_model})" if self.pick_mode == "vision_pick" else "")
+                               + f", 인식 방식: {self.detect_mode}")
         self.get_logger().info(f"준비: {SRV_DETECT}, {SRV_PICK} (Service), {ACT_PRESS} (Action) → Isaac {self.host}:{self.port}")
 
     # --- 공통 ------------------------------------------------------------------
@@ -393,29 +395,7 @@ class IsaacSimAdapter(Node):
         proc, timeout = None, PICK_TIMEOUT_S
         try:
             if self.pick_mode == "vision_pick":
-                if str(REPO_ROOT) not in sys.path:
-                    sys.path.insert(0, str(REPO_ROOT))
-                from src.part3_perception.vision_pick.nav_vision_bridge import run_full_vision_pick_and_load
-                self.get_logger().info(f"[pick] vision_pick 시작 (door={door}, slot={slot}, vp_mode={self.vp_mode}, model={self.vp_model})")
-                vres = run_full_vision_pick_and_load(
-                    self.host, self.port, door,
-                    slot_idx=slot, model_name=self.vp_model,
-                    vp_mode=self.vp_mode, run_dir=self.vp_run_dir,
-                )
-                for _tl in vres.get("trace", []):
-                    self.get_logger().info(f"  [VP] {_tl}")
-                ok_vp = bool(vres.get("ok"))
-                resp.success = ok_vp
-                resp.message = json.dumps({
-                    "success": ok_vp,
-                    "need_reposition": False,
-                    "message": (
-                        f"vision_pick_ok ({vres.get('used_strategy')}@{vres.get('used_pitch_deg')}°, clr={vres.get('min_clr_cm')}cm)"
-                        if ok_vp else f"vp_{vres.get('reason', 'failed')}"
-                    ),
-                    "run_dir": vres.get("run_dir", ""),
-                }, ensure_ascii=False)
-                return resp
+                return self._vision_pick(door, slot, wx, wy, b["path"], resp)
             if self.pick_mode == "camera":
                 r = self._camera_scan(door, resp, b["path"])     # 실패·감시 정지면 응답 dict 를 담은 resp, 성공이면 None → 아래 우리 파지로
                 if r is not None:
@@ -489,6 +469,53 @@ class IsaacSimAdapter(Node):
                     self._isaac("import builtins\nf = getattr(builtins, '_pg_disarm', None)\nif f: f()\n", 10.0)
                 except Exception:  # noqa: BLE001
                     pass
+
+    # --- vision_pick 방식 (Part 3/4 Look-then-Move, 12-02 통합) ---------------------
+    def _vision_pick(self, door, slot, wx, wy, bag_path, resp):
+        """Part 3 vision_pick 한 번 → 우리 미션 흐름에 맞춰 응답.
+        - 봉투 고르기: 미션이 요청한 좌표(우리 YOLO v9 인식) 근처 봉투를 우선 (한 구역 여러 개)
+        - 끝나면 팔을 홈으로 접음: vision_pick 은 관측 자세(팔을 앞으로 든 자세)에서 끝남 → 그대로 주행하면 Tray·벽에 걸림
+        - 실패 + 갈 자리 제안(M4)이 있으면 need_reposition → 미션 REPOSITION (최대 3회, 방향까지 맞춤 use_yaw)
+        - 접기 실패면 arm_not_stowed → 미션 정지"""
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from src.part3_perception.vision_pick.nav_vision_bridge import run_full_vision_pick_and_load
+        import yolo_detect
+        model = str(yolo_detect.weights_path()) if self.vp_model == "v9" else self.vp_model
+        self.get_logger().info(f"[pick] vision_pick 시작 ({door}, 목표 월드 ({wx:.2f}, {wy:.2f}), 칸 {slot}, "
+                               f"vp_mode={self.vp_mode}, 모델 {self.vp_model})")
+        t0 = time.time()
+        try:
+            vres = run_full_vision_pick_and_load(self.host, self.port, door, slot_idx=slot, model_name=model,
+                                                 vp_mode=self.vp_mode, run_dir=self.vp_run_dir,
+                                                 target_xy_world=(wx, wy), gt_bag_path=bag_path)
+        except Exception as e:  # noqa: BLE001
+            vres = {"ok": False, "reason": f"vp_bridge_error: {e}"}
+        for tl in vres.get("trace", []):
+            self.get_logger().info(f"  [VP] {tl}")
+        ok = bool(vres.get("ok"))
+        try:
+            err = self._fold_home("vision_pick 끝")
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().error(f"[fold] 접기 실패: {e}")
+            err = 99.0
+        stowed = err < HOME_FOLD_TOL_DEG
+        sp = vres.get("suggested_base_pose")
+        msg = (f"vision_pick_ok ({vres.get('used_strategy')}@{vres.get('used_pitch_deg')}°, clr={vres.get('min_clr_cm')}cm, "
+               f"힘 유지 {vres.get('force_hold_steps', 0)}회)" if ok else f"vp_{vres.get('reason', 'failed')}")
+        res = {"success": ok, "need_reposition": bool(not ok and sp and stowed), "message": msg,
+               "run_dir": vres.get("run_dir", "")}
+        if not ok:
+            res["reposition_reason"] = f"vp_{str(vres.get('reason', 'failed')).split(':')[0]}"
+            if sp:
+                res.update(suggested_base_pose=sp, use_yaw=True)
+        if not stowed:
+            res.update(arm_not_stowed=True, fold_err_deg=round(err, 1))
+        self.get_logger().info(f"[pick] vision_pick 끝: success={ok} {msg} ({time.time() - t0:.0f} s)"
+                               + (f", 갈 자리 제안 {sp}" if sp and not ok else ""))
+        resp.success = ok
+        resp.message = json.dumps(res, ensure_ascii=False, default=str)
+        return resp
 
     # --- camera 방식: 손목 카메라 촬영 (pc_scan.py) -------------------------------
     def _camera_scan(self, door, resp, bag_path=None):

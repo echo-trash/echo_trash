@@ -818,7 +818,8 @@ class Mission(Node):
             # yaw_deg 가 오면 방향도 되돌림 (12-01: pick_guard 정지 시 팔이 차체를 돌려 놓았을 수 있음 → 처음 방향으로)
             #   예전 파지(classic) 재배치는 그대로 '회전 없이' (guard 응답에만 방향 복귀)
             self.repos_goal = (float(sp["x"]), float(sp["y"]),
-                               math.radians(float(sp["yaw_deg"])) if res.get("guard") and sp.get("yaw_deg") is not None else None)
+                               math.radians(float(sp["yaw_deg"])) if (res.get("guard") or res.get("use_yaw")) and sp.get("yaw_deg") is not None
+                               else None)    # use_yaw: vision_pick M4 제안은 봉투를 정면으로 보는 방향까지 맞춤 (12-02)
             a = self.pose["arm"]
             self.get_logger().warn(f"문{self.cur} 재배치 {self.repos_n}/{MAX_REPOS} ({res.get('reposition_reason')}): "
                                    f"Arm ({a[0]:.3f}, {a[1]:.3f}, {math.degrees(a[2]):.1f}°) → ({sp['x']:.3f}, {sp['y']:.3f}"

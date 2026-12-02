@@ -11,7 +11,7 @@ launch 가 이 파일을 먼저 한 번 실행하고 '성공(코드 0)' 하면 N
   4) YOLO 인식이면 손목 카메라 ROS 발행 그래프 (wrist_cam_ros.py)
 
 실행 (보통은 launch 가 부름):
-  python3 isaac_sim/nav2_test/scene_prepare.py --pick camera --detect yolo [--skip-setup] [--nav2-running]
+  python3 isaac_sim/nav2_test/scene_prepare.py --pick camera --detect yolo [--skip-setup] [--nav2-running] [--wrist-cam-view]
 """
 from __future__ import annotations
 
@@ -32,10 +32,11 @@ CLEAR_SUBS_CODE = ("import builtins\ndone = []\n"
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pick", default="camera", choices=("camera", "pointcloud", "classic"))
+    ap.add_argument("--pick", default="camera", choices=("camera", "pointcloud", "classic", "vision_pick"))
     ap.add_argument("--detect", default="yolo", choices=("yolo", "truth"))
     ap.add_argument("--skip-setup", action="store_true", help="장면을 다시 안 만들고 지금 상태(Play 중)에서")
     ap.add_argument("--nav2-running", action="store_true", help="Nav2 를 따로 띄워 둠 (중복 검사 생략)")
+    ap.add_argument("--wrist-cam-view", action="store_true", help="Isaac 화면을 손목 D455 카메라 시점으로 (vision_pick 시연)")
     a = ap.parse_args()
 
     R.check_isaac()                                   # 안 맞으면 sys.exit (코드 1) → launch 가 나머지를 안 띄움
@@ -54,6 +55,8 @@ def main() -> int:
         return 1
     if not a.skip_setup:
         R.setup_scene(a.pick)
+    if a.wrist_cam_view:
+        R.set_viewport_to_wrist_camera()
     if a.detect == "yolo":
         R.start_wrist_cam()
     R.say("장면 준비 끝 → Nav2·어댑터·미션 시작")

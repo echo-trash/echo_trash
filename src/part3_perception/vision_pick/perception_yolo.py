@@ -176,8 +176,18 @@ class YoloSegPerceptor:
         if self._model is None:
             self._model = YOLO(self.cfg.yolo_model_path)
 
-    def detect(self, frame: SensorFrame) -> Optional[SegmentationResult]:
-        """SensorFrame에서 대상 물체 검출 후 정제된 SegmentationResult 반환."""
+    def detect(
+        self,
+        frame: SensorFrame,
+        target_xy_world: Optional[Tuple[float, float]] = None,
+        target_radius_m: float = 0.25,
+    ) -> Optional[SegmentationResult]:
+        """SensorFrame에서 대상 물체 검출 후 정제된 SegmentationResult 반환.
+
+        target_xy_world (12-02 jhk 통합): 한 구역에 봉투가 여러 개일 때 미션이 고른 봉투 근처(월드 XY)를 우선.
+          조건을 통과한 후보 중 점군 중심이 target 에서 target_radius_m 안이고 가장 가까운 것.
+          그런 후보가 없으면 원래 규칙(신뢰도 순 첫 번째)으로 되돌아감. None 이면 원래 동작 그대로.
+        """
         import cv2
 
         self.load()
@@ -209,6 +219,7 @@ class YoloSegPerceptor:
             candidates.append((score, i, conf, cid))
         candidates.sort(key=lambda x: x[0], reverse=True)
 
+        first_ok, near_best = None, None
         for _, idx, conf, cid in candidates:
             m_raw = masks_np[idx]
             if m_raw.shape != (H, W):
@@ -227,7 +238,16 @@ class YoloSegPerceptor:
                 continue
             pts_w = transform_points(frame.T_world_cam_opt, seg.pts_opt)
             above_floor = int(np.sum(pts_w[:, 2] >= 0.05))
-            if above_floor >= self.cfg.min_eroded_pixels:
+            if above_floor < self.cfg.min_eroded_pixels:
+                continue
+            if target_xy_world is None:
                 return seg
+            if first_ok is None:
+                first_ok = seg
+            d = float(np.linalg.norm(np.median(pts_w[:, :2], axis=0) - np.asarray(target_xy_world, dtype=np.float64)))
+            if d <= target_radius_m and (near_best is None or d < near_best[0]):
+                near_best = (d, seg)
 
-        return None
+        if near_best is not None:
+            return near_best[1]
+        return first_ok

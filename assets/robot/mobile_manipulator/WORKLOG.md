@@ -1255,3 +1255,26 @@
   (파지 계획 점 1,422 vs 1,796·1,916). 추정: 1 cm 틈은 pc_scan 2 cm 격자로 못 나눠 옆 봉투 점이 섞임 ('덩어리 N개' 메시지 한 번도 안 나옴).
   ※ 부하 감시의 joint_3 31°·joint_4 67° 는 미끄러진 뒤 급히 접을 때 값 (처음엔 토크 부족으로 잘못 봄). 차체 33° 회전 시점은 미확인.
   → 사용자 결정: 간격 넓힘. nav_spawn_bag BAG_GAP_M = 0.05 (launch bag_gap:=, env ECHO_BAG_GAP), 중심 간격 0.29 m, 점선 밖으로 각 1.5 cm.
+
+## 68. 5 kg 미끄러짐·문3 YOLO 놓침 분석 + Part 3 vision_pick 파지 통합 (12-02, jhkzzinzzinzzinmak)
+- **4차 시험 (bags 3:2, 5 kg, 틈 5 cm)**: 문3 1개 성공(5.00 kg) → 다시 인식에서 남은 봉투를 YOLO 가 놓침 → 팔 접고 문2.
+  원인: 다시 인식 사진을 오프라인 재추론하면 남은 봉투 trash_bag 0.215 (< CONF_MIN 0.35). 집은 자리의 점군 디버그 색 점도 찍혀 0.112 로 잡힘.
+  → Part 3 에 모델 개선 요청 (손목 시점 학습 데이터). 사진은 test_results/yolo/door3_*.png (다음 시험에 덮어써짐).
+- **문2 실패**: 1차 다가가며 먼저 닿음 → 한쪽 치우친 쥐기(42.5 / 91.5 N) → 들다가 미끄러짐 → 재배치 → 2차 '손가락만 접촉' → 갈 자리 0/15 → 포기.
+- **무게별 집계 (Isaac 로그 전체)**: 2.5 kg(팀원 봉투 설정) 미끄러짐 0회 / 5 kg(같은 봉투) 9회. '먼저 닿음'은 2.5 kg 에도 비슷하게 있음
+  → 같은 봉투(작고 말랑, 마찰 0.8)에서 5 kg 를 들기엔 그립(100 N/핑거)이 빠듯. 예전 5 kg 봉투(11-29)는 0회라 봉투 설정과의 조합 문제로 추정.
+- **카 안 버튼 미감지**: 팔은 누르는 동작을 했지만 `_car_button_touched` False → 문 열린 채 대기. 12-01~02 오전 16회 중 2회 같은 증상 (기존 간헐 문제, 원인 미확인).
+- **vision_pick 통합** (origin/integrate/vision-pick-jhk 병합, Part 3 팀원 jsbzzz):
+  - 병합 충돌 없음. improve/vision-pick-robustness 의 힘 유지 제어(LIFT/CARRY 65 N 아래면 더 조임)는 이미 integrate 쪽에 들어 있었음.
+  - 정리 (사용자 승인): nav_vision_bridge 의 Isaac 쪽 본체(f-문자열 ~700줄) → `vision_pick/isaac_pick_job.py` 보통 모듈(단계별 메서드).
+    브리지는 인자 정리·소켓 호출·실시간 로그·기록만 (912 → 217줄). 알고리즘 값·순서는 그대로.
+  - 우리 흐름에 맞춤 (사용자 결정):
+    · 재배치·봉투 여러 개 = 우리 쪽. vision_pick 의 차체 순간이동(vertical_repos, set_root_transforms) 제거 →
+      실패 시 M4 로 '갈 자리'만 계산해 suggested_base_pose(use_yaw) → mission REPOSITION(최대 3회)이 실제로 이동.
+    · 목표 봉투: 어댑터가 미션 요청 좌표(YOLO v9 인식)를 target_xy_world 로 넘김 → perception_yolo.detect 가 그 근처(0.25 m) 봉투 우선.
+    · YOLO 기본 v9 (vision_model:=v6|v2 로 바꿈). 4클래스 모델이라 'trash_bag' 클래스만 쓰게 함 (안 하면 손가락을 소화기 0.87 로 집으려 함).
+    · vision_pick 은 관측 자세(팔 앞으로 듦)에서 끝남 → 어댑터가 끝나면 항상 `_fold_home`. 못 접으면 arm_not_stowed → HALT.
+    · 끝나면 디버그 마커 숨김 (다시 인식 화면 오염 방지).
+  - 실행: `ros2 launch isaac_sim/nav2_test/echo_trash.launch.py pick:=vision_pick doors:="2" elevator:=false` (+ vp_mode, vision_model, wrist_cam)
+    기본 pick 은 camera 그대로. run_full_scenario 도 기본 camera·detect yolo 로 되돌림, vision_pick 도 같은 봉투 설정 적용.
+  - 단위 시험 9/9 통과 (vision_pick tests m2_m3·m4_m5·transforms). Isaac 시험은 아직 — Isaac 파이썬에 ultralytics 없음 (설치 필요).

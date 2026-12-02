@@ -21,8 +21,11 @@
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py rviz:=combined        # RViz (한 창에 두 대)
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bag_offset:="3:0.12,0"   # 봉투를 점선 구역 가장자리로
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bags:="3:3" bag_kg:=5   # 문 3 구역에 5 kg 봉투 3개 → 만재 → 배출 뒤 나머지 문 (WORKLOG 65)
-인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port,
-      bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), bag_gap(2개 사이 틈 m), monitor(팔 부하 감시)
+  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py pick:=vision_pick doors:="2" elevator:=false   # Part 3 vision_pick 파지 (12-02 통합)
+      vp_mode:=pitch_fallback|pitch_rescan|vertical_repos  vision_model:=v9|v6|v2  wrist_cam:=true(손목 카메라 화면)
+인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic|vision_pick), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port,
+      bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), bag_gap(2개 사이 틈 m), monitor(팔 부하 감시),
+      vp_mode·vision_model·wrist_cam (pick:=vision_pick 일 때)
 ⚠ 새 이름 /echo_trash/yolo/image_annotated, /arm_robot/wrist_camera/* 는 ICD 미기재 (팀장 합의 필요)
 """
 import os
@@ -43,6 +46,8 @@ PY = sys.executable                                # ros2 launch 의 파이썬 (
 YOLO_PY = os.environ.get("ECHO_YOLO_PY", str(Path.home() / "venvs/yolo/bin/python"))   # torch·ultralytics 있는 가상환경
 YOLO_VIEW_TOPIC = "/echo_trash/yolo/image_annotated"
 DEFAULT_DOORS = "3 2 1"
+PICK_MODES = ("camera", "pointcloud", "classic", "vision_pick")
+VP_MODES = ("pitch_fallback", "pitch_rescan", "vertical_repos")
 
 
 def _true(v: str) -> bool:
@@ -55,9 +60,12 @@ def _launch(context):
     doors = g("doors").strip()
     if doors == "auto":
         doors = "" if ui else DEFAULT_DOORS                  # ui 면 버튼으로만 호출
-    if detect not in ("yolo", "truth") or pick not in ("camera", "pointcloud", "classic"):
-        return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} (camera|pointcloud|classic)"), EmitEvent(event=Shutdown())]
-    env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port")}
+    vp_mode = g("vp_mode").strip()
+    if detect not in ("yolo", "truth") or pick not in PICK_MODES or vp_mode not in VP_MODES:
+        return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} ({'|'.join(PICK_MODES)}), vp_mode={vp_mode} ({'|'.join(VP_MODES)})"),
+                EmitEvent(event=Shutdown())]
+    env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port"),
+           "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": g("vision_model").strip() or "v9"}   # vision_pick 일 때만 어댑터가 씀
     # 장면 설정 → scene_prepare 가 Isaac 쪽 os.environ 으로 넘김 (run_full_scenario.FORWARD_ENV)
     for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET"), ("bag_gap", "ECHO_BAG_GAP")):
         if g(arg).strip():
@@ -66,7 +74,8 @@ def _launch(context):
     prep = ExecuteProcess(
         name="scene_prepare", output="screen", cwd=str(ROOT), additional_env=env,
         cmd=[PY, str(HERE / "scene_prepare.py"), "--pick", pick, "--detect", detect]
-        + ([] if _true(g("setup")) else ["--skip-setup"]) + (["--nav2-running"] if _true(g("nav2_running")) else []))
+        + ([] if _true(g("setup")) else ["--skip-setup"]) + (["--nav2-running"] if _true(g("nav2_running")) else [])
+        + (["--wrist-cam-view"] if _true(g("wrist_cam")) else []))
 
     mission_args = ["--detect", detect]
     if doors:
@@ -113,7 +122,11 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("ui", default_value="false", description="true = 호출 버튼 창, 문 미리 안 정함, 한 바퀴 뒤에도 호출 대기"),
         DeclareLaunchArgument("detect", default_value=os.environ.get("ECHO_DETECT", "yolo"), description="yolo (손목 D455 + YOLO v9) | truth (정답 위치)"),
-        DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "camera"), description="camera | pointcloud | classic"),
+        DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "camera"), description="camera | pointcloud | classic | vision_pick"),
+        DeclareLaunchArgument("vp_mode", default_value=os.environ.get("ECHO_VP_MODE", "pitch_fallback"),
+                              description="vision_pick 접근: pitch_fallback(3단계 접근각) | pitch_rescan(경사 재스캔) | vertical_repos(수직만, 안 되면 재배치)"),
+        DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "v9"), description="vision_pick 파지용 YOLO: v9(기본) | v6 | v2 | .pt 경로"),
+        DeclareLaunchArgument("wrist_cam", default_value="false", description="true = Isaac 화면을 손목 D455 카메라 시점으로"),
         DeclareLaunchArgument("doors", default_value="auto", description='수거할 문 순서 (예 "3 2 1"). auto = ui 면 없음, 아니면 3 2 1'),
         DeclareLaunchArgument("setup", default_value="true", description="false = 장면 다시 안 만듦 (이미 Play 중)"),
         DeclareLaunchArgument("nav2_running", default_value="false", description="true = Nav2 를 따로 띄워 둠"),

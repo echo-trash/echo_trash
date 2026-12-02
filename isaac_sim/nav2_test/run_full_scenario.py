@@ -24,6 +24,8 @@
   python3 isaac_sim/nav2_test/run_full_scenario.py --rviz combined    # RViz 한 창에 두 대 (기본은 RViz 안 띄움)
   python3 isaac_sim/nav2_test/run_full_scenario.py --pick classic     # 파지 = 우리 nav_pick_bag, 봉투 점군 = 3D 모델(USD 메시)
   python3 isaac_sim/nav2_test/run_full_scenario.py --pick pointcloud  # 파지 = changro 점군 파지 전체 (pc_pick)
+  python3 isaac_sim/nav2_test/run_full_scenario.py --pick vision_pick [--vp-mode pitch_fallback|pitch_rescan|vertical_repos]
+          [--vision-model v9|v6|v2] [--wrist-cam-view]   # 파지 = Part 3 vision_pick (12-02 통합, YOLO 기본 v9)
   python3 isaac_sim/nav2_test/run_full_scenario.py --detect truth     # 봉투 위치 = 정답 (기본 yolo: 손목 D455 + YOLO v9, 12-02)
   python3 isaac_sim/nav2_test/run_full_scenario.py --no-yolo-view     # 시연용 YOLO 화면(rqt) 안 띄움
   python3 isaac_sim/nav2_test/run_full_scenario.py --ui               # 문을 미리 안 정함 → 호출 버튼 창(call_button_ui)으로 101~103호 호출,
@@ -119,7 +121,7 @@ def setup_scene(pick_mode: str = "camera") -> None:
         if "Traceback" in out or out.startswith("error"):
             sys.exit(f"{fp.name} 실패:\n{out[-1500:]}")
         print(tail, flush=True)
-    if pick_mode in ("pointcloud", "camera"):   # camera 도 손목 카메라 마스크('trash_bag' 라벨)가 필요 → 같은 봉투 설정
+    if pick_mode in ("pointcloud", "camera", "vision_pick"):   # 파지 방식끼리 같은 봉투로 비교 (12-02). camera 도 손목 카메라 마스크('trash_bag' 라벨)가 필요 → 같은 봉투 설정
         # changro 점군 파지 시험(changro_world_dec_01, 전 코스 정상) 때와 같은 봉투: 균일 스케일 0.24×0.24×0.36 m, 2.5 kg, 유연 접촉
         sys.path.insert(0, str(ROOT / "changro_integration"))
         import bags_like_test  # noqa: E402
@@ -318,7 +320,7 @@ def main() -> int:
     pick_mode = (
         args[args.index("--pick") + 1]
         if "--pick" in args
-        else ("vision_pick" if use_vision_alias else os.environ.get("ECHO_PICK", "vision_pick"))
+        else ("vision_pick" if use_vision_alias else os.environ.get("ECHO_PICK", "camera"))    # 기본 = 우리 파지 (12-02 통합)
     )
     if pick_mode not in ("camera", "pointcloud", "classic", "vision_pick"):
         sys.exit(f"--pick {pick_mode}: camera | pointcloud | classic | vision_pick 중 하나")
@@ -327,7 +329,8 @@ def main() -> int:
         os.environ["ECHO_VP_MODE"] = args[args.index("--vp-mode") + 1]
     if "--vision-model" in args:
         os.environ["ECHO_VP_MODEL"] = args[args.index("--vision-model") + 1]
-    default_detect = "truth" if pick_mode == "vision_pick" else os.environ.get("ECHO_DETECT", "yolo")
+    # 문 앞 인식은 파지 방식과 상관없이 YOLO v9 기본 (봉투 여러 개·다시 인식이 이 결과를 씀). 정답 위치는 --detect truth
+    default_detect = os.environ.get("ECHO_DETECT", "yolo")
     detect_mode = args[args.index("--detect") + 1] if "--detect" in args else default_detect
     if detect_mode not in ("yolo", "truth"):
         sys.exit(f"--detect {detect_mode}: yolo | truth 중 하나")
