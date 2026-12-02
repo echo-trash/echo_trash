@@ -1,0 +1,106 @@
+<mxfile host="app.diagrams.net" modified="2026-12-02T14:20:00.000Z" agent="Antigravity" version="24.7.0" type="device">
+  <diagram id="vision-pick-algo-flow" name="Vision Pick Algorithm Flow">
+    <mxGraphModel dx="1420" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="Echo Trash — Look-then-Move 비전 파지 알고리즘 전체 흐름도" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=17;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="900" height="32" as="geometry" />
+        </mxCell>
+
+        <!-- 1. Start -->
+        <mxCell id="s0" value="문 앞 정차 &amp; Tray AMR 일렬 도킹 완료" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e2e8f0;strokeColor=#475569;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="420" y="70" width="280" height="46" as="geometry" />
+        </mxCell>
+
+        <!-- 2. Observe -->
+        <mxCell id="s1" value="1. 수직 상공 관측 (Look)&#xa;손목 RGB-D 카메라로 3프레임 연속 촬영&#xa;YOLO-Seg 마스크 추출 + 유효 깊이 필터링" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="380" y="145" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- 3. 3D Grasp Pose Estimation -->
+        <mxCell id="s2" value="2. 3D 파지점 추정 &amp; 다중 프레임 융합 (Lock)&#xa;차체 점군 제거 → 2D PCA로 봉투 중심·단축 방향·폭 산출&#xa;3프레임 중앙값 융합으로 노이즈 억제" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="380" y="240" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- 4. Motion Planning -->
+        <mxCell id="s3" value="3. 충돌 회피 파지 경로 계획&#xa;진입 대기(PRE) → 직선 하강(DESCEND) → 인양(LIFT)&#xa;차체·상판·바닥·손목 카메라 전신 충돌 검사" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="380" y="335" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Decision: Strategy -->
+        <mxCell id="d1" value="수직(90°) 접근 가능 여부 &amp;&#xa;실험 전략 선택" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#7e22ce;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="455" y="430" width="210" height="76" as="geometry" />
+        </mxCell>
+
+        <!-- Track A-1 -->
+        <mxCell id="ta1" value="Track A-1: 접근각 완화 (초기 PCA 유지)&#xa;거리 연동 경사각(74°~44°) → 불가 시&#xa;수평 손가락 정렬 폴백으로 제자리 파지" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#64748b;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="415" y="545" width="290" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- Track A-2 -->
+        <mxCell id="ta2" value="Track A-2: 경사각 재스캔 보정&#xa;채택된 경사각으로 뒤로 물러나 재촬영&#xa;새 시점 2D PCA로 파지점 보정 후 재계획" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ede9fe;strokeColor=#7c3aed;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="545" width="290" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- Track B -->
+        <mxCell id="tb" value="Track B: 베이스 재배치 (수직 90° 유지)&#xa;유효 작업 도넛 반경으로 Arm AMR 이동&#xa;Tray 재도킹 후 재관측·수직 파지 재시도" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffedd5;strokeColor=#ea580c;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="750" y="545" width="290" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- 5. Descend & Grasp -->
+        <mxCell id="s5" value="4. 접근 하강 &amp; 촉각 기반 파지&#xa;선형 하강 중 조기 접촉 감지 → 점진 닫기(목표 파지력 도달)&#xa;접촉력 및 손가락 정지 여부로 파지 성공 판정" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="380" y="655" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Decision: Grasp OK -->
+        <mxCell id="d2" value="파지 성공?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="495" y="750" width="130" height="58" as="geometry" />
+        </mxCell>
+
+        <!-- Fail path -->
+        <mxCell id="sf" value="안전 후퇴 &amp; 관측 자세 복귀&#xa;(실패 기록 후 다음 문 이동)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b91c1c;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="740" y="752" width="220" height="54" as="geometry" />
+        </mxCell>
+
+        <!-- 6. Lift & Force Hold -->
+        <mxCell id="s6" value="5. 연속 인양 &amp; 힘 피드백 유지 제어&#xa;끊김 없는 연속 보간 인양 + 접촉력 저하 시 자동 추가 조임&#xa;고공 운반 경유점(바구니 테두리 상공)까지 먼저 상승" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#15803d;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="380" y="838" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- 7. Tray Load -->
+        <mxCell id="s7" value="6. Tray 바구니 투입 &amp; 안전 복귀&#xa;Arm 쪽 바구니 앞칸 상공 회전 → 경사 투입 → 개방&#xa;고공 경유점 역순 복귀 후 다음 문으로 출발" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#bbf7d0;strokeColor=#15803d;fontStyle=1;fontSize=11.5;" vertex="1" parent="1">
+          <mxGeometry x="380" y="935" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Side Box: Auto Logging -->
+        <mxCell id="logbox" value="자동 실험 기록 (커밋 해시별 폴더 저장)&#xa;• 인식 리포트 (RGB+마스크 / Depth / 2D PCA)&#xa;• 기구학·충돌 플롯 &amp; IK 후보 스코어카드&#xa;• 실행 시계열 (높이 Z / 접촉력 / 슬라이드)&#xa;• 파지 순간 스냅샷 &amp; 누적 비교 CSV" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;fontSize=10.5;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="810" y="190" width="280" height="115" as="geometry" />
+        </mxCell>
+
+        <!-- Edges -->
+        <mxCell id="e0" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="s0" target="s1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="s1" target="s2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="s2" target="s3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="s3" target="d1"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="ea1" value="경사 폴백" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#64748b;fontSize=10;" edge="1" parent="1" source="d1" target="ta1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ea2" value="경사 재스캔" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#7c3aed;fontSize=10;" edge="1" parent="1" source="d1" target="ta2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="eb" value="수직 + 재배치" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#ea580c;fontSize=10;" edge="1" parent="1" source="d1" target="tb"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="em1" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="ta1" target="s5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="em2" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#7c3aed;" edge="1" parent="1" source="ta2" target="s5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="em3" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#ea580c;" edge="1" parent="1" source="tb" target="s5"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="s5" target="d2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ef" value="실패" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#dc2626;fontSize=10;" edge="1" parent="1" source="d2" target="sf"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" value="성공" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#15803d;strokeWidth=1.5;fontSize=10;" edge="1" parent="1" source="d2" target="s6"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#15803d;strokeWidth=1.5;" edge="1" parent="1" source="s6" target="s7"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="elog" style="edgeStyle=orthogonalEdgeStyle;dashed=1;html=1;strokeColor=#ca8a04;" edge="1" parent="1" source="s2" target="logbox"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

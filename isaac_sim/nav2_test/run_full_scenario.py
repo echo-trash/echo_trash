@@ -285,15 +285,44 @@ def stop_proc(proc: subprocess.Popen | None):
             continue
 
 
+def set_viewport_to_wrist_camera() -> None:
+    """Isaac Sim 활성 뷰포트 카메라를 로봇팔 손목 D455 카메라로 전환."""
+    cam_prim = "/World/arm_amr/m0609_2fgp20/Tool_2FGP20/Housing/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
+    code = f"""
+import omni.usd
+from omni.kit.viewport.utility import get_active_viewport
+st = omni.usd.get_context().get_stage()
+vp = get_active_viewport()
+if vp is not None and st.GetPrimAtPath({cam_prim!r}).IsValid():
+    vp.camera_path = {cam_prim!r}
+    print("VIEWPORT_CAM_OK:", vp.get_active_camera())
+else:
+    print("VIEWPORT_CAM_SKIP: prim or viewport missing")
+"""
+    out = send_code(code, timeout=15.0)
+    say(f"손목 카메라 뷰포트 전환: {out.strip()}")
+
+
 def main() -> int:
     args = sys.argv[1:]
     skip_setup = "--skip-setup" in args
     nav2_running = "--nav2-running" in args
-    pick_mode = args[args.index("--pick") + 1] if "--pick" in args else os.environ.get("ECHO_PICK", "camera")
-    if pick_mode not in ("camera", "pointcloud", "classic"):
-        sys.exit(f"--pick {pick_mode}: camera | pointcloud | classic 중 하나")
+    use_vision_alias = "--vision" in args
+    wrist_cam_view = "--wrist-cam-view" in args
+    pick_mode = (
+        args[args.index("--pick") + 1]
+        if "--pick" in args
+        else ("vision_pick" if use_vision_alias else os.environ.get("ECHO_PICK", "camera"))
+    )
+    if pick_mode not in ("camera", "pointcloud", "classic", "vision_pick"):
+        sys.exit(f"--pick {pick_mode}: camera | pointcloud | classic | vision_pick 중 하나")
     os.environ["ECHO_PICK"] = pick_mode            # 어댑터가 읽음
-    detect_mode = args[args.index("--detect") + 1] if "--detect" in args else os.environ.get("ECHO_DETECT", "yolo")
+    if "--vp-mode" in args:
+        os.environ["ECHO_VP_MODE"] = args[args.index("--vp-mode") + 1]
+    if "--vision-model" in args:
+        os.environ["ECHO_VP_MODEL"] = args[args.index("--vision-model") + 1]
+    default_detect = "truth" if pick_mode == "vision_pick" else os.environ.get("ECHO_DETECT", "yolo")
+    detect_mode = args[args.index("--detect") + 1] if "--detect" in args else default_detect
     if detect_mode not in ("yolo", "truth"):
         sys.exit(f"--detect {detect_mode}: yolo | truth 중 하나")
     os.environ["ECHO_DETECT"] = detect_mode        # 어댑터·미션이 읽음
@@ -302,11 +331,15 @@ def main() -> int:
     rviz = "none" if "--no-rviz" in args else (args[args.index("--rviz") + 1] if "--rviz" in args else "none")   # 12-01 사용자: 기본 RViz 끔
     if rviz not in ("none", "combined", "arm", "tray", "both"):
         sys.exit(f"--rviz {rviz}: none | combined | arm | tray | both 중 하나")
-    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running", "--no-rviz", "--no-yolo-view", "--ui")]
+    mission_args = [a for a in args if a not in ("--skip-setup", "--nav2-running", "--no-rviz", "--no-yolo-view", "--ui", "--vision", "--wrist-cam-view")]
     if "--detect" in mission_args:
         i = mission_args.index("--detect"); del mission_args[i:i + 2]
     if "--pick" in mission_args:
         i = mission_args.index("--pick"); del mission_args[i:i + 2]
+    if "--vp-mode" in mission_args:
+        i = mission_args.index("--vp-mode"); del mission_args[i:i + 2]
+    if "--vision-model" in mission_args:
+        i = mission_args.index("--vision-model"); del mission_args[i:i + 2]
     if "--rviz" in mission_args:
         i = mission_args.index("--rviz"); del mission_args[i:i + 2]
     if ui:
@@ -329,6 +362,8 @@ def main() -> int:
                  f"  먼저 정리: kill {' '.join(str(p) for p, _ in left)}   (안 꺼지면 kill -9)")
     if not skip_setup:
         setup_scene(pick_mode)
+    if wrist_cam_view:
+        set_viewport_to_wrist_camera()
     if detect_mode == "yolo":
         start_wrist_cam()        # 세션 레이어 그래프라 장면을 새로 열면 사라짐 → 매번 (이미 있으면 지우고 다시)
     log_dir = Path(tempfile.mkdtemp(prefix="echo_full_scenario_"))
