@@ -668,8 +668,11 @@ class Mission(Node):
                 sys.path.insert(0, _repo_root)
             from src.part3_perception.vision_pick.nav_vision_bridge import run_full_vision_pick_and_load
             vres = run_full_vision_pick_and_load(self.host, self.port, door, slot_idx=self.loaded, model_name=self.vision_model)
+            for _tl in vres.get("trace", []):
+                self.get_logger().info(f"  [VP] {_tl}")
             if not vres.get("ok"):
-                self.get_logger().error(f"문{self.cur} [VISION_PICK] 실패: {vres}")
+                _brief = {k: v for k, v in vres.items() if k != "trace"}
+                self.get_logger().error(f"문{self.cur} [VISION_PICK] 실패: {_brief}")
                 self._after_door(False, f"vp_{vres.get('reason', 'failed')}"); return
             self.get_logger().info(
                 f"문{self.cur} [VISION_PICK] 파지·적재 성공! (frames={vres['n_frames']}, grip={vres['grip_why']}, clr={vres['min_clr_cm']}cm)"

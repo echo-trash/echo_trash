@@ -55,8 +55,15 @@ for _sp_cand in (
     if os.path.isdir(_sp_cand) and _sp_cand not in sys.path:
         site.addsitedir(_sp_cand)
 importlib.invalidate_caches()
-if {repo_str!r} not in sys.path:
-    sys.path.insert(0, {repo_str!r})
+if {repo_str!r} in sys.path:
+    sys.path.remove({repo_str!r})
+sys.path.insert(0, {repo_str!r})
+# Isaac Sim이 켜진 상태에서 git pull로 모듈이 갱신돼도 즉시 반영되도록 캐시 모듈 초기화
+for _mk in [
+    k for k in list(sys.modules.keys())
+    if k == "src.part3_perception.vision_pick" or k.startswith("src.part3_perception.vision_pick.")
+]:
+    del sys.modules[_mk]
 
 from src.part3_perception.vision_pick.base_positioning import plan_amr_base_goal
 from src.part3_perception.vision_pick.config import VisionPickConfig
@@ -153,6 +160,8 @@ if model_path not in _cache:
     _cache[model_path] = p
 perceptor = _cache[model_path]
 
+trace = []
+
 # 2) OBSERVE_REFINE 자세 이동 후 N=3 프레임 다중 관측 Lock (캡처 시에만 센서 활성화 후 즉시 close)
 q_obs = np.radians(cfg.motion.observe_joints_deg)
 _move_arm_wait(q_obs, 0.0, max_frames=90)
@@ -163,11 +172,12 @@ sensor.initialize()
 _step_sim(6)
 
 ests = []
+det_logs = []
 last_T_world_base = None
 last_T_wa = None
 last_T_base_arm0 = None
 try:
-    for _ in range(3):
+    for _fi in range(3):
         _step_sim(3)
         Tl = np.asarray(v.get_link_transforms(), dtype=np.float64).reshape(len(lnks), 7)
         T_wa = physx_pose7_xyzw_to_mat(Tl[lnks.index(cfg.robot.arm_base_link_name)])
@@ -176,24 +186,43 @@ try:
         last_T_wa = T_wa
         last_T_base_arm0 = invert_se3(frame.T_world_base) @ T_wa
         seg = perceptor.detect(frame)
-        if seg is not None:
+        if seg is None:
+            det_logs.append(f"f{{_fi}}:no_det")
+        else:
             est = estimate_grasp_single_frame(frame, seg, T_wa, cfg.estimator, robot_cfg=cfg.robot)
-            if est is not None:
+            if est is None:
+                det_logs.append(f"f{{_fi}}:conf={{seg.conf:.2f}},pts={{len(seg.pts_opt)}},m3=None")
+            else:
                 ests.append(est)
+                det_logs.append(f"f{{_fi}}:conf={{seg.conf:.2f}},pts={{len(seg.pts_opt)}},m3=ok")
 finally:
     # [FPS 최적화 3] 주행 중 GPU 부하 제거를 위해 캡처 종료 즉시 D455 RenderProduct 해제
     sensor.close()
 
+trace.append(f"[1/7] OBSERVE_REFINE(3f): valid={{len(ests)}}/3 (" + "; ".join(det_logs) + ")")
+
 if not ests or last_T_world_base is None or last_T_wa is None:
-    print("VP_FULL_RES:" + json.dumps({{"ok": False, "reason": "yolo_or_m3_failed"}}))
+    print("VP_FULL_RES:" + json.dumps({{"ok": False, "reason": "yolo_or_m3_failed", "trace": trace}}))
 else:
     locked = fuse_multiframe_estimates(ests, last_T_world_base, last_T_wa, cfg.estimator)
     if locked is None:
         locked = ests[0]
     T_base_tcp = invert_se3(last_T_world_base) @ locked.T_world_tcp
+    trace.append(
+        f"[2/7] LOCK: world={{np.round(locked.pos_world_m, 3).tolist()}} "
+        f"base={{np.round(T_base_tcp[:3, 3], 3).tolist()}} "
+        f"yaw={{np.degrees(locked.yaw_world_rad):.1f}}deg "
+        f"w={{locked.width_minor_m*100:.1f}}cm z_surf={{locked.z_surface_m*100:.1f}}cm "
+        f"std={{float(np.linalg.norm(locked.std_pos_world_m))*100:.2f}}cm"
+    )
     kin = M0609Kinematics(cfg.robot)
     col = CollisionChecker(cfg.robot)
     plan = plan_pick_trajectory(T_base_tcp, last_T_base_arm0, _read_q(), kin, col, cfg.motion)
+    trace.append(
+        f"[3/7] M5 1차 계획: ok={{plan.ok}} reason={{plan.reason}} "
+        f"clr={{plan.min_clearance_m*100:.2f}}cm "
+        f"desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}}"
+    )
 
     # [M4 미세 재배치] 수직 Top-Down IK 미수렴 시 plan_amr_base_goal로 Arm AMR을 최적 도넛 반경으로 정렬 후 재계획
     repositioned = False
@@ -208,6 +237,10 @@ else:
             cfg.robot,
             cfg.base_pos,
             cfg.motion,
+        )
+        trace.append(
+            f"[4/7] M4 재배치: reachable={{bg.ik_reachable}} reason={{bg.reason}} "
+            f"move={{bg.move_dist_m*100:.1f}}cm exp_dist={{bg.expected_arm_dist_m:.3f}}m"
         )
         if bg.ik_reachable:
             # 현재 base_link 포즈에서 BaseGoal (amr_world_xy, amr_world_yaw_rad)로 부드럽게 정렬
@@ -232,6 +265,14 @@ else:
             T_base_tcp = invert_se3(last_T_world_base) @ locked.T_world_tcp
             plan = plan_pick_trajectory(T_base_tcp, last_T_base_arm0, _read_q(), kin, col, cfg.motion)
             repositioned = True
+            trace.append(
+                f"[4/7] M5 2차 계획: ok={{plan.ok}} reason={{plan.reason}} "
+                f"new_base={{np.round(T_base_tcp[:3, 3], 3).tolist()}} "
+                f"clr={{plan.min_clearance_m*100:.2f}}cm "
+                f"desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}}"
+            )
+    else:
+        trace.append("[4/7] M4 재배치: 불필요 (1차 계획 통과)")
 
     if not plan.ok:
         print("VP_FULL_RES:" + json.dumps({{
@@ -239,14 +280,21 @@ else:
             "reason": f"plan_failed:{{plan.reason}}",
             "pos_base": np.round(T_base_tcp[:3, 3], 3).tolist(),
             "repositioned": repositioned,
+            "trace": trace,
         }}))
     else:
         # 3) PRE_GRASP -> DESCEND (촉각 조기 종료)
         _move_arm_wait(plan.q_pre, 0.0, max_frames=90)
-        for q_wp in plan.q_descend_path:
+        hit_wp = -1
+        for _wi, q_wp in enumerate(plan.q_descend_path):
             _, hit = _move_arm_wait(q_wp, 0.0, max_frames=18, tol_rad=0.05, stop_force_n=cfg.motion.early_contact_force_n)
             if hit:
+                hit_wp = _wi
                 break
+        trace.append(
+            f"[5/7] PRE_GRASP/DESCEND: wps={{len(plan.q_descend_path)}} "
+            f"early_hit={{hit_wp >= 0}} (wp={{hit_wp}})"
+        )
 
         # 4) GRASP (점진 닫기 + 85N/pos_stall 판별)
         q_hold = _read_q()
@@ -258,15 +306,21 @@ else:
             if float(np.max(_read_forces())) >= cfg.robot.target_pad_force_n:
                 break
         _step_sim(10)
+        act_slides = _read_slides()
+        act_forces = _read_forces()
         ok_grip, grip_why = evaluate_grasp_success(
-            _read_slides(), _read_forces(), cfg.motion, slide_cmd_m=np.array([hold_slide, -hold_slide])
+            act_slides, act_forces, cfg.motion, slide_cmd_m=np.array([hold_slide, -hold_slide])
+        )
+        trace.append(
+            f"[6/7] GRASP: ok={{ok_grip}} why={{grip_why}} cmd={{hold_slide*100:.2f}}cm "
+            f"slides={{np.round(act_slides*100, 2).tolist()}}cm forces={{np.round(act_forces, 1).tolist()}}N"
         )
         if not ok_grip:
             _move_arm_wait(plan.q_pre, 0.0, max_frames=60)
             _move_arm_wait(q_obs, 0.0, max_frames=60)
-            print("VP_FULL_RES:" + json.dumps({{"ok": False, "reason": f"grasp_failed:{{grip_why}}"}}))
+            print("VP_FULL_RES:" + json.dumps({{"ok": False, "reason": f"grasp_failed:{{grip_why}}", "trace": trace}}))
         else:
-            # 5) LIFT (+0.30m 수직 인양, 그리퍼 홀드 유지)
+            # 5) LIFT (+0.30m 또는 fallback 인양, 그리퍼 홀드 유지)
             for q_wp in plan.q_lift_path:
                 _move_arm_wait(q_wp, hold_slide, max_frames=20, tol_rad=0.06)
 
@@ -286,6 +340,11 @@ else:
 
             q_above, _ = kin.solve_ik_tcp_multiseed(last_T_base_arm0, T_above, _read_q(), col_checker=col, min_floor_z_m=0.10, iters=80)
             q_drop, _ = kin.solve_ik_tcp_multiseed(last_T_base_arm0, T_drop, q_above if q_above is not None else _read_q(), col_checker=col, min_floor_z_m=0.10, iters=80)
+            trace.append(
+                f"[7/7] LIFT/TRAY_LOAD: lift_wps={{len(plan.q_lift_path)}} "
+                f"drop_base={{np.round(p_drop_base, 3).tolist()}} "
+                f"q_above={{q_above is not None}} q_drop={{q_drop is not None}}"
+            )
             if q_above is not None:
                 _move_arm_wait(q_above, hold_slide, max_frames=90)
             if q_drop is not None:
@@ -303,6 +362,7 @@ else:
                 "n_frames": len(ests),
                 "drop_ik_ok": q_drop is not None,
                 "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
+                "trace": trace,
             }}))
 """
     res = exec_remote(code, host=host, port=port, timeout=120.0)
