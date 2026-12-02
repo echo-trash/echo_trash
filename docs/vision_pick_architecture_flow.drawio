@@ -1,0 +1,112 @@
+<mxfile host="app.diagrams.net" modified="2026-12-02T14:00:00.000Z" agent="Antigravity" version="24.7.0" type="device">
+  <diagram id="vision-pick-flow" name="Vision Pick Algorithm Flow (d9ca66b)">
+    <mxGraphModel dx="1420" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="Echo Trash — Vision Pick Full Pipeline (commit d9ca66b: Track A pitch_fallback / pitch_rescan &amp; Track B vertical_repos)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=16;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1100" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 0: Entry -->
+        <mxCell id="n0" value="mission_runner.py&#xa;문 도착 &amp; Tray DOCKING 완료&#xa;(--vision --vp-mode ...)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e2e8f0;strokeColor=#475569;fontStyle=1;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="70" width="260" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 1: Observe -->
+        <mxCell id="n1" value="[1/7] OBSERVE_REFINE (수직 90° 관측)&#xa;1. hide_debug_markers() (간섭 0%)&#xa;2. 팔 관측 자세 이동 → D455 활성화 (320×240)&#xa;3. N=3 프레임 YOLO-Seg(v6) + Depth Min-Z(0.52m) 필터&#xa;4. sensor.close() 즉시 해제 (FPS 보호)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="330" y="160" width="360" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 2: M3 Lock -->
+        <mxCell id="n2" value="[2/7] M3 3D 추정 &amp; 다중 프레임 Lock&#xa;• 3D Self-Body Filter (차체/범퍼 오탐 제거)&#xa;• Base XY 투영 2D PCA / minAreaRect (중심·단축 yaw·폭·z_surf)&#xa;• N=3 중앙값 융합 → T_base_tcp 확정" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#2563eb;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="330" y="280" width="360" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- Artifact 1 -->
+        <mxCell id="a1" value="시각 리포트 #1 저장&#xa;{door}_01_observe_report.png&#xa;(RGB+Mask | Depth | XY 2D PCA)" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="740" y="285" width="220" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 3: M5 Planning -->
+        <mxCell id="n3" value="[3/7] M5 경로 계획 (plan_pick_trajectory)&#xa;• vertical_repos: 수직 90° 단일 시도&#xa;• pitch_fallback / pitch_rescan (3단계 계층 완화):&#xa;  ① 수직 90° + PCA yaw&#xa;  ② 거리연동 Pitch(76→44°) + PCA yaw&#xa;  ③ 수평손가락(perp_out) + Pitch(72→44°)&#xa;• 매 후보 PRE→DESCEND→LIFT(당김폴백) + 전신/D455 충돌 검사" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="300" y="390" width="420" height="115" as="geometry" />
+        </mxCell>
+
+        <!-- Mode Decision -->
+        <mxCell id="d1" value="[4/7] vp_mode 분기" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#7e22ce;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="425" y="535" width="170" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Branch A-1: pitch_fallback -->
+        <mxCell id="b_a1" value="Track A-1: pitch_fallback&#xa;(초기 수직 PCA 재사용)&#xa;베이스 이동·재스캔 없이&#xa;1차 계획 그대로 진행" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#64748b;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="415" y="640" width="190" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- Branch A-2: pitch_rescan -->
+        <mxCell id="b_a2" value="Track A-2: pitch_rescan&#xa;(경사각 &lt; 90° 채택 시)&#xa;• -ax 방향 rescan_standoff 후퇴&#xa;• D455 2프레임 재스캔 → PCA 보정&#xa;• 재계획 통과 시 갱신 / 실패 시 초기 유지" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ede9fe;strokeColor=#7c3aed;fontSize=10.5;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="630" width="290" height="95" as="geometry" />
+        </mxCell>
+
+        <!-- Artifact 2 -->
+        <mxCell id="a2" value="시각 리포트 #2 저장&#xa;{door}_02_rescan_report.png&#xa;(dPos / dYaw / dW 비교)" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="75" y="750" width="220" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Branch B: vertical_repos -->
+        <mxCell id="b_b" value="Track B: vertical_repos&#xa;(수직 90° 계획 실패 시)&#xa;• M4 도넛 반경 정차 포즈 산출&#xa;• Arm AMR 재배치 후 M5 2차 재계획&#xa;(추후 mission_runner REPOSITION 연동)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffedd5;strokeColor=#ea580c;fontSize=10.5;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="680" y="630" width="280" height="95" as="geometry" />
+        </mxCell>
+
+        <!-- Artifact 4: Kinematics -->
+        <mxCell id="a4" value="시각 리포트 #3 저장&#xa;{door}_04_kinematics_plan.png&#xa;(XZ/XY 팔 스켈레톤 + IK 후보 스코어카드)" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="740" y="755" width="250" height="65" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 5: Descend -->
+        <mxCell id="n5" value="[5/7] PRE_GRASP → DESCEND&#xa;• 초소형 3D 마커 표시 (tiny=True, 2.5~5mm 점)&#xa;• q_pre 이동 → 경사/수직 선형 하강 (촉각 ≥12N 시 조기 정지)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="330" y="755" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 6: Grasp -->
+        <mxCell id="n6" value="[6/7] GRASP (점진 닫기 &amp; 성공 판정)&#xa;• 슬라이드 점진 닫기 (2cm → 12.8cm, 목표 접촉력 85N 도달 시 정지)&#xa;• 접촉력·슬라이드 정지(pos_stall) 판별 → 실패 시 후퇴/종료" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="330" y="850" width="360" height="68" as="geometry" />
+        </mxCell>
+
+        <!-- Stage 7: Lift + Carry + Tray Drop -->
+        <mxCell id="n7" value="[7/7] LIFT → 고공 운반(q_carry) → TRAY_LOAD&#xa;1. 부드러운 연속 보간 LIFT (_move_arm_trajectory_smooth)&#xa;2. q_carry: 정면 j1 유지 상태로 z≈1.11m 상승 (바구니 0.83m 상공 확보)&#xa;3. j1 최단각 회전(q_above_s) → Arm쪽 바구니 앞칸 경사 투입(q_drop_s, 38°)&#xa;4. 그리퍼 개방 → q_above_s → q_carry → q_obs 안전 복귀" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#15803d;fontSize=11;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="300" y="945" width="420" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Artifact 3 & 5 -->
+        <mxCell id="a5" value="실행 기록 &amp; 시각 리포트 저장&#xa;• {door}_03_grasp_lift.png (파지 스냅샷)&#xa;• {door}_05_execution_timeseries.png (Z/Force/Slide)&#xa;• {door}_telemetry.json / results.json / history.csv&#xa;폴더: &lt;ts&gt;_&lt;git_sha&gt;_&lt;vp_mode&gt;/" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="760" y="945" width="290" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Edges -->
+        <mxCell id="e01" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="n0" target="n1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="n1" target="n2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2a1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;html=1;strokeColor=#ca8a04;" edge="1" parent="1" source="n2" target="a1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="n2" target="n3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3d1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="n3" target="d1"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="ed_a1" value="pitch_fallback" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#64748b;fontSize=10;" edge="1" parent="1" source="d1" target="b_a1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ed_a2" value="pitch_rescan" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#7c3aed;fontSize=10;" edge="1" parent="1" source="d1" target="b_a2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ed_b" value="vertical_repos" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#ea580c;fontSize=10;" edge="1" parent="1" source="d1" target="b_b"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="ea2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;html=1;strokeColor=#ca8a04;" edge="1" parent="1" source="b_a2" target="a2"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="em_a1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="b_a1" target="n5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="em_a2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#7c3aed;" edge="1" parent="1" source="b_a2" target="n5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="em_b" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#ea580c;" edge="1" parent="1" source="b_b" target="n5"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="en5a4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;html=1;strokeColor=#ca8a04;" edge="1" parent="1" source="n5" target="a4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e56" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#334155;strokeWidth=1.5;" edge="1" parent="1" source="n5" target="n6"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e67" value="ok_grip=True" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#15803d;strokeWidth=1.5;fontSize=10;" edge="1" parent="1" source="n6" target="n7"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7a5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;html=1;strokeColor=#ca8a04;" edge="1" parent="1" source="n7" target="a5"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
