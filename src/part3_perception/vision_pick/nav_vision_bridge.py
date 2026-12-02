@@ -612,12 +612,25 @@ else:
                     "trace": trace,
                 }}))
             else:
-                _move_arm_wait(q_above, hold_slide, max_frames=90)
-                _move_arm_wait(q_drop, hold_slide, max_frames=60)
+                # 높은 운반 경유점(q_carry): j1은 현재 정면 유지, j2~j6만 q_above 높이(z≈1.11m > 바구니 0.83m)로 먼저 상승
+                q_now_lift = _read_q()
+                q_carry = q_above.copy()
+                q_carry[0] = float(q_now_lift[0])
+                # j1 최단각 회전 보정 (270° 역회전 방지)
+                dj1 = float((q_above[0] - q_carry[0] + np.pi) % (2.0 * np.pi) - np.pi)
+                q_above_s = q_above.copy()
+                q_above_s[0] = q_carry[0] + dj1
+                q_drop_s = q_drop.copy()
+                q_drop_s[0] = q_above_s[0] + float((q_drop[0] - q_above[0] + np.pi) % (2.0 * np.pi) - np.pi)
+
+                _move_arm_wait(q_carry, hold_slide, max_frames=75)
+                _move_arm_wait(q_above_s, hold_slide, max_frames=85)
+                _move_arm_wait(q_drop_s, hold_slide, max_frames=60)
                 _send_arm_grip(_read_q(), 0.0)
                 _step_sim(20)
-                _move_arm_wait(q_above, 0.0, max_frames=60)
-                _move_arm_wait(q_obs, 0.0, max_frames=80)
+                _move_arm_wait(q_above_s, 0.0, max_frames=60)
+                _move_arm_wait(q_carry, 0.0, max_frames=75)
+                _move_arm_wait(q_obs, 0.0, max_frames=75)
 
                 print("VP_FULL_RES:" + json.dumps({{
                     "ok": True,
