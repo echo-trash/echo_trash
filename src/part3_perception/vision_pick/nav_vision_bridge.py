@@ -13,10 +13,11 @@ from __future__ import annotations
 import csv
 import json
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT / "scripts") not in sys.path:
@@ -43,8 +44,13 @@ HISTORY_FIELDS = [
     "min_clr_cm",
     "grip_why",
     "forces_n",
+    "lift_forces_n",
+    "force_hold_steps",
     "drop_ik_ok",
     "drop_pitch_deg",
+    "gt_pos_err_cm",
+    "gt_bag_dz_cm",
+    "gt_in_basket",
     "elapsed_s",
     "observe_img",
     "rescan_img",
@@ -101,6 +107,7 @@ def run_full_vision_pick_and_load(
     model_name: str = "v6",
     vp_mode: str = "pitch_fallback",
     run_dir: Optional[str] = None,
+    on_live_line: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """Isaac Sim 내부에서 vision_pick 풀 알고리즘(M1~M6)으로 파지 후 Tray AMR 바구니에 적재."""
     t_start = time.perf_counter()
@@ -264,6 +271,8 @@ def _rec_telem(phase, slide_cmd_m):
         "s_pos_cm": round(float(sl[1]) * 100.0, 2),
     }})
 
+_fh_counter = [0]
+
 def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0, phase="", force_hold=False):
     q_start = _read_q()
     ramp = max(1, int(max_frames * 0.45))
@@ -274,6 +283,7 @@ def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0
             f_min = float(np.min(_read_forces()))
             if f_min < 65.0 and cur_slide < 0.118:
                 cur_slide = min(0.118, cur_slide + 0.0025)
+                _fh_counter[0] += 1
         _send_arm_grip(q_start + (q_tgt - q_start) * alpha, cur_slide)
         app.update()
         if phase and (k == 1 or k % 3 == 0):
@@ -302,6 +312,7 @@ def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5, phase="LIFT", 
                 f_min = float(np.min(_read_forces()))
                 if f_min < 65.0 and cur_slide < 0.118:
                     cur_slide = min(0.118, cur_slide + 0.003)
+                    _fh_counter[0] += 1
             _send_arm_grip(q_prev + (q_wp - q_prev) * a, cur_slide)
             app.update()
             if phase and k == frames_per_wp:
@@ -334,7 +345,47 @@ if model_path not in _cache:
     _cache[model_path] = p
 perceptor = _cache[model_path]
 
-trace = [f"[0/7] MODE={{vp_mode}} (sha={{git_sha}}, approach={{approach_mode}}, door={{door_name}})"]
+trace = []
+_live_log_path = os.path.join(out_dir, "live_trace.log")
+
+def _emit(msg):
+    trace.append(msg)
+    try:
+        with open(_live_log_path, "a", encoding="utf-8") as _lf:
+            _lf.write(msg + "\\n")
+            _lf.flush()
+    except Exception:
+        pass
+
+# 시뮬레이션 GT 평가용 봉투 Prim 경로 조회 (알고리즘 입력에는 절대 사용 안 함)
+_gt_bag_path = None
+try:
+    _tj_path = os.path.join({repo_str!r}, "assets/robot/mobile_manipulator/test_results/nav_bag_target.json")
+    if os.path.isfile(_tj_path):
+        _tjd = json.loads(open(_tj_path, encoding="utf-8").read())
+        _dinfo = (_tjd.get("doors") or {{}}).get(door_name) or _tjd
+        _gt_bag_path = (_dinfo.get("bag") or {{}}).get("path")
+except Exception:
+    _gt_bag_path = None
+
+def _read_gt_bag_pos():
+    if not _gt_bag_path:
+        return None
+    try:
+        rb = sv.create_rigid_body_view(_gt_bag_path)
+        return np.asarray(rb.get_transforms(), dtype=np.float64).reshape(-1)[:3]
+    except Exception:
+        try:
+            _xc = UsdGeom.XformCache()
+            _pr = st.GetPrimAtPath(_gt_bag_path)
+            if _pr.IsValid():
+                return np.array(_xc.GetLocalToWorldTransform(_pr), dtype=float).T[:3, 3]
+        except Exception:
+            pass
+    return None
+
+gt_bag_before = _read_gt_bag_pos()
+_emit(f"[M0 Init] mode={{vp_mode}} sha={{git_sha}} door={{door_name}} slot={{slot_idx}}")
 observe_img_path = ""
 rescan_img_path = ""
 grasp_img_path = ""
@@ -382,7 +433,10 @@ _move_arm_wait(q_obs, 0.0, max_frames=90)
 _step_sim(10)
 
 ests, det_logs, obs_f, obs_seg, obs_est, last_T_world_base, last_T_wa, last_T_base_arm0 = _capture_multiframe(3)
-trace.append(f"[1/7] OBSERVE_REFINE(3f): valid={{len(ests)}}/3 (" + "; ".join(det_logs) + ")")
+if obs_f is not None and last_T_world_base is not None:
+    _byaw = float(np.degrees(np.arctan2(last_T_world_base[1, 0], last_T_world_base[0, 0])))
+    _emit(f"[M1 Sensor] D455 320x240 (3f): valid_depth={{obs_f.valid_ratio*100:.1f}}%, AMR_base=[{{last_T_world_base[0,3]:.2f}}, {{last_T_world_base[1,3]:.2f}}, {{_byaw:.1f}}deg]")
+_emit(f"[M2 YOLO] valid={{len(ests)}}/3 (" + "; ".join(det_logs) + ")")
 
 if not ests or last_T_world_base is None or last_T_wa is None:
     if obs_f is not None:
@@ -399,12 +453,16 @@ else:
     if locked is None:
         locked = ests[0]
     T_base_tcp = invert_se3(last_T_world_base) @ locked.T_world_tcp
-    trace.append(
-        f"[2/7] LOCK: world={{np.round(locked.pos_world_m, 3).tolist()}} "
+    gt_pos_err_cm = ""
+    if gt_bag_before is not None:
+        gt_pos_err_cm = round(float(np.linalg.norm(locked.pos_world_m[:2] - gt_bag_before[:2]) * 100.0), 2)
+    _emit(
+        f"[M3 PCA/Lock] world={{np.round(locked.pos_world_m, 3).tolist()}} "
         f"base={{np.round(T_base_tcp[:3, 3], 3).tolist()}} "
         f"yaw={{np.degrees(locked.yaw_world_rad):.1f}}deg "
         f"w={{locked.width_minor_m*100:.1f}}cm z_surf={{locked.z_surface_m*100:.1f}}cm "
         f"std={{float(np.linalg.norm(locked.std_pos_world_m))*100:.2f}}cm"
+        + (f" (GT_xy_err={{gt_pos_err_cm}}cm)" if gt_pos_err_cm != "" else "")
     )
     if obs_f is not None:
         observe_img_path = save_perception_report(
@@ -418,10 +476,13 @@ else:
     kin = M0609Kinematics(cfg.robot)
     col = CollisionChecker(cfg.robot)
     plan = plan_pick_trajectory(T_base_tcp, last_T_base_arm0, _read_q(), kin, col, cfg.motion)
-    trace.append(
-        f"[3/7] M5 1차 계획: ok={{plan.ok}} strat={{plan.used_strategy}} pitch={{plan.used_pitch_deg:.1f}}deg "
-        f"reason={{plan.reason}} clr={{plan.min_clearance_m*100:.2f}}cm "
-        f"desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}}"
+    _cand_summary = " -> ".join(
+        f"#{{i+1}} {{c['strategy']}}@{{c['pitch_deg']:.0f}}deg:{{'OK' if c['ok'] else c['reason']}}({{c['ms']:.0f}}ms)"
+        for i, c in enumerate(plan.candidate_log[:5])
+    )
+    _emit(
+        f"[M5 Plan] ok={{plan.ok}} strat={{plan.used_strategy}}@{{plan.used_pitch_deg:.1f}}deg "
+        f"clr={{plan.min_clearance_m*100:.2f}}cm desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}} | {{_cand_summary}}"
     )
 
     repositioned = False
@@ -429,7 +490,7 @@ else:
     if vp_mode == "pitch_rescan" and plan.ok and plan.used_pitch_deg < 89.5 and plan.T_base_grasp is not None:
         q_view = plan_rescan_view_pose(plan.T_base_grasp, last_T_base_arm0, _read_q(), kin, col, cfg.motion)
         if q_view is None:
-            trace.append("[4/7] RESCAN: 경사 관측 자세 IK 없음 -> 초기 수직 PCA 유지")
+            _emit("[M4/Rescan] 경사 관측 자세 IK 없음 -> 초기 수직 PCA 유지")
         else:
             _move_arm_wait(q_view, 0.0, max_frames=80)
             _step_sim(8)
@@ -456,13 +517,13 @@ else:
                     T_base_tcp = T_base_tcp2
                     last_T_world_base, last_T_wa, last_T_base_arm0 = Twb2, Twa2, Tba2
                     rescan_applied = True
-                    trace.append(
-                        f"[4/7] RESCAN 적용: valid={{len(ests2)}}/2 dPos={{dpos_cm:.2f}}cm dYaw={{dyaw_deg:+.1f}}deg "
-                        f"dW={{dw_cm:+.1f}}cm -> strat={{plan.used_strategy}} pitch={{plan.used_pitch_deg:.1f}}deg clr={{plan.min_clearance_m*100:.2f}}cm"
+                    _emit(
+                        f"[M4/Rescan] 적용: valid={{len(ests2)}}/2 dPos={{dpos_cm:.2f}}cm dYaw={{dyaw_deg:+.1f}}deg "
+                        f"dW={{dw_cm:+.1f}}cm -> strat={{plan.used_strategy}}@{{plan.used_pitch_deg:.1f}}deg clr={{plan.min_clearance_m*100:.2f}}cm"
                     )
                 else:
-                    trace.append(
-                        f"[4/7] RESCAN 재계획 실패({{plan2.reason}}) dPos={{dpos_cm:.2f}}cm -> 초기 계획 유지"
+                    _emit(
+                        f"[M4/Rescan] 재계획 실패({{plan2.reason}}) dPos={{dpos_cm:.2f}}cm -> 초기 계획 유지"
                     )
             else:
                 if rs_f is not None:
@@ -470,7 +531,7 @@ else:
                         os.path.join(out_dir, f"{{door_name}}_02_rescan_fail.png"), rs_f, rs_seg, None,
                         [f"{{door_name}} | sha={{git_sha}} | RESCAN NO DET (" + "; ".join(logs2) + ")"],
                     )
-                trace.append("[4/7] RESCAN 미검출(" + "; ".join(logs2) + ") -> 초기 수직 PCA 유지")
+                _emit("[M4/Rescan] 미검출(" + "; ".join(logs2) + ") -> 초기 수직 PCA 유지")
 
     # [Track B - vertical_repos] 수직 Top-Down IK 미수렴 시 M4 재배치
     elif vp_mode == "vertical_repos" and not plan.ok:
@@ -516,7 +577,7 @@ else:
                 f"desc={{len(plan.q_descend_path or [])}} lift={{len(plan.q_lift_path or [])}}"
             )
     else:
-        trace.append(f"[4/7] 재배치/재스캔: 생략 (mode={{vp_mode}}, plan_ok={{plan.ok}}, pitch={{plan.used_pitch_deg:.1f}}deg)")
+        _emit(f"[M4/Rescan] 생략 (mode={{vp_mode}}, plan_ok={{plan.ok}}, pitch={{plan.used_pitch_deg:.1f}}deg)")
 
     _telem_ctx["kin"] = kin
     _telem_ctx["T_ba"] = last_T_base_arm0
@@ -587,8 +648,8 @@ else:
             if hit:
                 hit_wp = _wi
                 break
-        trace.append(
-            f"[5/7] PRE_GRASP/DESCEND: strat={{plan.used_strategy}} pitch={{plan.used_pitch_deg:.1f}}deg "
+        _emit(
+            f"[M5 Descend] strat={{plan.used_strategy}}@{{plan.used_pitch_deg:.1f}}deg "
             f"wps={{len(plan.q_descend_path)}} early_hit={{hit_wp >= 0}} (wp={{hit_wp}})"
         )
 
@@ -609,8 +670,8 @@ else:
         ok_grip, grip_why = evaluate_grasp_success(
             act_slides, act_forces, cfg.motion, slide_cmd_m=np.array([hold_slide, -hold_slide])
         )
-        trace.append(
-            f"[6/7] GRASP: ok={{ok_grip}} why={{grip_why}} cmd={{hold_slide*100:.2f}}cm "
+        _emit(
+            f"[M5 Grasp] ok={{ok_grip}} why={{grip_why}} cmd={{hold_slide*100:.2f}}cm "
             f"slides={{np.round(act_slides*100, 2).tolist()}}cm forces={{np.round(act_forces, 1).tolist()}}N"
         )
         if not ok_grip:
@@ -638,8 +699,19 @@ else:
             }}))
         else:
             # 5) LIFT (초기 +0.8cm 프리로드 + 힘 피드백 유지 제어로 인양 중 미끄러짐 차단)
+            _slide_before_lift = hold_slide
             hold_slide = min(0.118, hold_slide + 0.008)
             hold_slide = _move_arm_trajectory_smooth(plan.q_lift_path, hold_slide, frames_per_wp=5, phase="LIFT", force_hold=True)
+            lift_forces = _read_forces()
+            gt_bag_after_lift = _read_gt_bag_pos()
+            gt_bag_dz_cm = ""
+            if gt_bag_before is not None and gt_bag_after_lift is not None:
+                gt_bag_dz_cm = round(float((gt_bag_after_lift[2] - gt_bag_before[2]) * 100.0), 2)
+            _emit(
+                f"[M5 Lift] wps={{len(plan.q_lift_path)}} slide={{_slide_before_lift*100:.1f}}->{{hold_slide*100:.1f}}cm "
+                f"force_hold={{_fh_counter[0]}}회 lift_forces={{np.round(lift_forces, 1).tolist()}}N"
+                + (f" GT_dZ={{gt_bag_dz_cm:+.1f}}cm" if gt_bag_dz_cm != "" else "")
+            )
             grasp_img_path = _capture_viewport_snap(f"{{door_name}}_03_grasp_lift.png")
 
             # 6) TRAY LOAD (Arm 쪽 바구니 앞칸 선택 + 경사 투입 IK로 리치 확보)
@@ -688,9 +760,8 @@ else:
                 if q_drop is not None:
                     break
 
-            trace.append(
-                f"[7/7] LIFT/TRAY_LOAD: lift_wps={{len(plan.q_lift_path)}} "
-                f"drop_base={{np.round(p_drop_base, 3).tolist() if p_drop_base is not None else None}} "
+            _emit(
+                f"[Tray Load] slot={{slot_idx}} drop_base={{np.round(p_drop_base, 3).tolist() if p_drop_base is not None else None}} "
                 f"drop_pitch={{drop_pitch}} q_above={{q_above is not None}} q_drop={{q_drop is not None}}"
             )
             if q_drop is None or q_above is None:
@@ -708,7 +779,12 @@ else:
                     "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
                     "grip_why": grip_why,
                     "forces_n": np.round(act_forces, 1).tolist(),
+                    "lift_forces_n": np.round(lift_forces, 1).tolist(),
+                    "force_hold_steps": int(_fh_counter[0]),
                     "drop_ik_ok": False,
+                    "gt_pos_err_cm": gt_pos_err_cm,
+                    "gt_bag_dz_cm": gt_bag_dz_cm,
+                    "gt_in_basket": False,
                     "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
                     "observe_img": observe_img_path,
                     "rescan_img": rescan_img_path,
@@ -738,6 +814,19 @@ else:
                 _move_arm_wait(q_above_s, 0.0, max_frames=60)
                 _move_arm_wait(q_carry, 0.0, max_frames=75)
                 _move_arm_wait(q_obs, 0.0, max_frames=75)
+                gt_bag_after_drop = _read_gt_bag_pos()
+                gt_in_basket = ""
+                if gt_bag_after_drop is not None:
+                    _rel_b = gt_bag_after_drop[:2] - basket_c_xy
+                    gt_in_basket = bool(
+                        gt_bag_after_drop[2] > 0.45
+                        and abs(float(np.dot(_rel_b, to_arm))) < 0.34
+                        and abs(float(np.dot(_rel_b, to_left))) < 0.42
+                    )
+                _emit(
+                    f"[Sim GT] pos_err={{gt_pos_err_cm}}cm, bag_dz={{gt_bag_dz_cm}}cm, "
+                    f"in_basket={{gt_in_basket}}, total_force_hold={{_fh_counter[0]}}회"
+                )
                 ts_img_path = _flush_telemetry()
 
                 print("VP_FULL_RES:" + json.dumps({{
@@ -752,9 +841,14 @@ else:
                     "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
                     "grip_why": grip_why,
                     "forces_n": np.round(act_forces, 1).tolist(),
+                    "lift_forces_n": np.round(lift_forces, 1).tolist(),
+                    "force_hold_steps": int(_fh_counter[0]),
                     "n_frames": len(ests),
                     "drop_ik_ok": True,
                     "drop_pitch_deg": drop_pitch,
+                    "gt_pos_err_cm": gt_pos_err_cm,
+                    "gt_bag_dz_cm": gt_bag_dz_cm,
+                    "gt_in_basket": gt_in_basket,
                     "min_clr_cm": round(plan.min_clearance_m * 100.0, 2),
                     "observe_img": observe_img_path,
                     "rescan_img": rescan_img_path,
@@ -764,7 +858,44 @@ else:
                     "trace": trace,
                 }}))
 """
-    res = exec_remote(code, host=host, port=port, timeout=140.0)
+    live_log_file = out_dir / "live_trace.log"
+    start_off = live_log_file.stat().st_size if live_log_file.is_file() else 0
+    stop_evt = threading.Event()
+
+    def _tail_live_log() -> None:
+        off = start_off
+        while not stop_evt.is_set():
+            if live_log_file.is_file():
+                try:
+                    with live_log_file.open("r", encoding="utf-8") as f:
+                        f.seek(off)
+                        chunk = f.read()
+                        off = f.tell()
+                    for ln in chunk.splitlines():
+                        if ln.strip():
+                            print(f"[VP-LIVE] {ln}", flush=True)
+                            if on_live_line is not None:
+                                on_live_line(ln)
+                except Exception:
+                    pass
+            stop_evt.wait(0.2)
+
+    tail_thr = threading.Thread(target=_tail_live_log, daemon=True)
+    tail_thr.start()
+    try:
+        res = exec_remote(code, host=host, port=port, timeout=140.0)
+    finally:
+        stop_evt.set()
+        tail_thr.join(timeout=1.0)
+        # 마지막 남은 줄 flush
+        if live_log_file.is_file():
+            try:
+                with live_log_file.open("r", encoding="utf-8") as f:
+                    f.seek(start_off)
+                    for ln in f.read().splitlines():
+                        pass
+            except Exception:
+                pass
     elapsed_s = time.perf_counter() - t_start
     if res.get("traceback"):
         out = {"ok": False, "reason": "vp_exec_error", "detail": "\n".join(res["traceback"])}

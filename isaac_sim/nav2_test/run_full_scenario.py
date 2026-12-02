@@ -318,7 +318,7 @@ def main() -> int:
     pick_mode = (
         args[args.index("--pick") + 1]
         if "--pick" in args
-        else ("vision_pick" if use_vision_alias else os.environ.get("ECHO_PICK", "camera"))
+        else ("vision_pick" if use_vision_alias else os.environ.get("ECHO_PICK", "vision_pick"))
     )
     if pick_mode not in ("camera", "pointcloud", "classic", "vision_pick"):
         sys.exit(f"--pick {pick_mode}: camera | pointcloud | classic | vision_pick 중 하나")
@@ -391,7 +391,26 @@ def main() -> int:
                     sys.exit(f"Nav2 기동 {k}회 실패 → 로그 확인: {log_dir}")
                 say(f"Nav2 기동 실패 → 껐다가 다시 띄움 ({k + 1}/{NAV2_LAUNCH_TRIES}) — Isaac 은 계속 Play 중이라 이번엔 TF 가 바로 있음")
         if "--socket-cmd" not in mission_args:
-            adapter = start_adapter(log_dir / "isaac_sim_adapter.log")
+            _ad_log = log_dir / "isaac_sim_adapter.log"
+            adapter = start_adapter(_ad_log)
+            import threading as _th
+            _ad_stop = _th.Event()
+            def _tail_vp_live():
+                _off = 0
+                while not _ad_stop.is_set():
+                    if _ad_log.is_file():
+                        try:
+                            with _ad_log.open("r", encoding="utf-8", errors="replace") as _f:
+                                _f.seek(_off)
+                                _ch = _f.read()
+                                _off = _f.tell()
+                            for _ln in _ch.splitlines():
+                                if "[VP-LIVE]" in _ln:
+                                    print(f"\033[1;33m{_ln}\033[0m", flush=True)
+                        except Exception:
+                            pass
+                    _ad_stop.wait(0.25)
+            _th.Thread(target=_tail_vp_live, daemon=True).start()
         if yolo_view:
             views = start_yolo_view(log_dir)
         if ui:

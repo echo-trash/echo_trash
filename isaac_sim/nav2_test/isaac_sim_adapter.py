@@ -150,7 +150,7 @@ class IsaacSimAdapter(Node):
         self.create_service(PickTrash, SRV_PICK, self._on_pick, callback_group=cb)
         ActionServer(self, PressButton, ACT_PRESS, execute_callback=self._on_press, goal_callback=self._press_goal, callback_group=cb)
         self.picking = False
-        self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "camera")).value
+        self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "vision_pick")).value
         self.detect_mode = self.declare_parameter("detect_mode", os.environ.get("ECHO_DETECT", "yolo")).value
         self.vp_mode = os.environ.get("ECHO_VP_MODE", "pitch_fallback")
         self.vp_model = os.environ.get("ECHO_VP_MODEL", "v6")
