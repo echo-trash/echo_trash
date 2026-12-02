@@ -157,6 +157,7 @@ importlib.invalidate_caches()
 
 from src.part3_perception.vision_pick.base_positioning import plan_amr_base_goal
 from src.part3_perception.vision_pick.config import VisionPickConfig
+from src.part3_perception.vision_pick.debug_viz import hide_debug_markers, show_grasp_debug_markers
 from src.part3_perception.vision_pick.grasp_pose_estimator import (
     build_pitched_2fgp20_rotation,
     estimate_grasp_single_frame,
@@ -331,6 +332,7 @@ rescan_delta_pos_cm = ""
 rescan_delta_yaw_deg = ""
 
 def _capture_multiframe(n_frames=3):
+    hide_debug_markers()
     sensor = IsaacD455SensorInterface(cfg.camera, cfg.robot)
     sensor.initialize()
     _step_sim(6)
@@ -554,6 +556,18 @@ else:
             "trace": trace,
         }}))
     else:
+        # 초소형 점군 스타일 3D 마커 표시 (YOLO/Depth 캡처 완료 후이므로 간섭 0%)
+        try:
+            _Tw_g = last_T_world_base @ (plan.T_base_grasp if plan.T_base_grasp is not None else T_base_tcp)
+            _Tw_p = (last_T_world_base @ plan.T_base_pre) if plan.T_base_pre is not None else None
+            show_grasp_debug_markers(
+                _Tw_g[:3, 3], _Tw_g[:3, :3],
+                pre_grasp_offset_z_m=cfg.motion.pre_grasp_offset_z_m,
+                pos_pre_world_m=(_Tw_p[:3, 3] if _Tw_p is not None else None),
+                tiny=True,
+            )
+        except Exception:
+            pass
         # 3) PRE_GRASP -> DESCEND (촉각 조기 종료)
         _move_arm_wait(plan.q_pre, 0.0, max_frames=90, phase="PRE_GRASP")
         hit_wp = -1
