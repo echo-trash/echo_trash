@@ -22,7 +22,7 @@
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bag_offset:="3:0.12,0"   # 봉투를 점선 구역 가장자리로
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bags:="3:3" bag_kg:=5   # 문 3 구역에 5 kg 봉투 3개 → 만재 → 배출 뒤 나머지 문 (WORKLOG 65)
 인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port,
-      bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), monitor(팔 부하 감시)
+      bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), bag_gap(2개 사이 틈 m), monitor(팔 부하 감시)
 ⚠ 새 이름 /echo_trash/yolo/image_annotated, /arm_robot/wrist_camera/* 는 ICD 미기재 (팀장 합의 필요)
 """
 import os
@@ -59,7 +59,7 @@ def _launch(context):
         return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} (camera|pointcloud|classic)"), EmitEvent(event=Shutdown())]
     env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port")}
     # 장면 설정 → scene_prepare 가 Isaac 쪽 os.environ 으로 넘김 (run_full_scenario.FORWARD_ENV)
-    for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET")):
+    for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET"), ("bag_gap", "ECHO_BAG_GAP")):
         if g(arg).strip():
             env[key] = g(arg).strip()
 
@@ -123,6 +123,7 @@ def generate_launch_description():
         DeclareLaunchArgument("bags", default_value=os.environ.get("ECHO_BAG_COUNT", ""), description='구역별 봉투 개수 (예 "3:3" = 문 3 에 3개). 비우면 문마다 1개'),
         DeclareLaunchArgument("bag_kg", default_value=os.environ.get("ECHO_BAG_KG", ""), description="봉투 질량 kg (비우면 2.5, 20 L 기준 시험 = 5)"),
         DeclareLaunchArgument("bag_offset", default_value=os.environ.get("ECHO_BAG_OFFSET", ""), description='구역 중심에서 봉투 옮김 (예 "3:0.12,0")'),
+        DeclareLaunchArgument("bag_gap", default_value=os.environ.get("ECHO_BAG_GAP", ""), description="구역에 봉투 2개일 때 사이 틈 m (비우면 0.05)"),
         DeclareLaunchArgument("monitor", default_value="false", description="true = 팔 부하 감시 (관절 오차·토크 %·쥐는 힘 → logs/arm_load)"),
         DeclareLaunchArgument("isaac_port", default_value=os.environ.get("ECHO_ISAAC_PORT", "8226"), description="Isaac 코드 소켓 포트"),
         OpaqueFunction(function=_launch),

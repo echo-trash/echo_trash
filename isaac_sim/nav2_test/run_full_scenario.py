@@ -59,7 +59,7 @@ ISAAC_HOST = "127.0.0.1"
 ISAAC_PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8226"))   # Isaac 코드 소켓 (12-02: 혼자 쓰므로 기본 8226, 바꾸려면 ECHO_ISAAC_PORT)
 # 12-02: 장면 스크립트는 Isaac 안에서 돌아 이 터미널의 환경변수를 못 봄 → 이 값들은 실행 전에 Isaac 쪽 os.environ 에 넣어 줌
 #   (예전엔 ECHO_BAG_OFFSET 을 이 터미널에만 줘서 Isaac 에선 안 먹었음). 이 터미널에 없으면 Isaac 쪽에서도 지움 (이전 값 남지 않게)
-FORWARD_ENV = ("ECHO_BAG_OFFSET", "ECHO_BAG_COUNT", "ECHO_BAG_KG", "ECHO_DOORS", "ECHO_SIDE_PICK")
+FORWARD_ENV = ("ECHO_BAG_GAP", "ECHO_BAG_OFFSET", "ECHO_BAG_COUNT", "ECHO_BAG_KG", "ECHO_DOORS", "ECHO_SIDE_PICK")
 PLAY_SETTLE_S = 8.0           # Play 후 센서·TF 가 나오기까지 (12-01: 4 s 로는 Tray TF 가 늦어 Tray Nav2 기동 실패)
 NAV2_READY_TIMEOUT_S = 60.0   # 한 번 띄운 Nav2 가 '활성'이 될 때까지 대기
 NAV2_LAUNCH_TRIES = 2         # 기동 실패(활성 안 됨) 시 껐다가 다시 띄우는 횟수 포함 총 시도

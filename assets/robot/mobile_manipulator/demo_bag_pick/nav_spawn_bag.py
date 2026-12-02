@@ -81,7 +81,11 @@ BAG = ("bag20L", (0.27, 0.27, 0.45), 5.0)   # 이름, 크기(폭,폭,높이), �
 #   (대각선은 문 1·2 구역이 벽에 붙어 있어 문 쪽 봉투가 벽에 닿음 — 지도상 구역 중심→벽 0.20 / 0.28 m)
 #   3개 이상은 점선(0.5 m)에 안 들어가 2개로 줄임. 이름: bag_d3, bag_d3_2 (첫 봉투는 예전 이름 그대로)
 MAX_BAGS_PER_ZONE = 2
-BAG_EDGE_MARGIN_M = 0.005       # 봉투 바깥면 ↔ 점선 안쪽 여유
+BAG_EDGE_MARGIN_M = 0.005       # (1 cm 붙임 배치 때 쓰던 값) 봉투 바깥면 ↔ 점선 안쪽 여유
+# 12-02 오후: 1 cm 로 붙이면 손목 점군에서 두 봉투가 한 덩어리 (pc_scan 격자 2 cm) → 옆 봉투 점이 섞여 파지 계획이 빗나가
+#   다가갈 때 먼저 닿고 미끄러짐 (3번째 시험). 사용자 결정: 간격을 넓힘 → 봉투 사이 틈 BAG_GAP_M.
+#   점선(0.5 m)은 그대로, 두 봉투 바깥면이 점선 밖으로 (BAG_GAP_M − 0.02)/2 씩 나감 (5 cm 면 각 1.5 cm)
+BAG_GAP_M = float(os.environ.get("ECHO_BAG_GAP") or 0.05)
 BAG_COUNTS = dict(getattr(builtins, "_bag_counts", None) or {})
 for _it in filter(None, os.environ.get("ECHO_BAG_COUNT", "").split(";")):
     if ":" in _it:
@@ -154,8 +158,11 @@ for TARGET_DOOR in TARGET_DOORS:
         if abs(float(np.dot(_off, along_w))) > 1e-9:
             print(f"[nav_bag] {TARGET_DOOR}: 봉투 2개는 벽 방향을 꽉 써서 그 방향 옮김 무시")
             bag_xy = zone_xy + n[:2] * float(np.dot(_off, n[:2]))
-        d = ZONE_SIZE_M / 2 - _bag_half - BAG_EDGE_MARGIN_M
+        d = _bag_half + BAG_GAP_M / 2                   # 중심 간격 = 봉투 폭 + 틈
         offs = [-d * along_w, d * along_w]
+        _out = _bag_half + d - ZONE_SIZE_M / 2
+        print(f"[nav_bag] {TARGET_DOOR}: 봉투 2개 틈 {BAG_GAP_M * 100:.1f} cm (중심 간격 {2 * d:.3f} m)"
+              + (f", 점선 밖으로 각 {_out * 100:.1f} cm" if _out > 0 else ""))
 
     # 2) 봉투 스폰 (spawn_bags.py 와 같은 방식: 원본 모델을 크기에 맞게 스케일). 이름 = bag_d<문번호>[_2, _3 ...]
     _, size, mass = BAG
