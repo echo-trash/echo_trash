@@ -264,40 +264,51 @@ def _rec_telem(phase, slide_cmd_m):
         "s_pos_cm": round(float(sl[1]) * 100.0, 2),
     }})
 
-def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0, phase=""):
+def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0, phase="", force_hold=False):
     q_start = _read_q()
     ramp = max(1, int(max_frames * 0.45))
+    cur_slide = float(slide_m)
     for k in range(1, max_frames + 1):
         alpha = min(1.0, k / ramp)
-        _send_arm_grip(q_start + (q_tgt - q_start) * alpha, slide_m)
+        if force_hold and (k == 1 or k % 3 == 0):
+            f_min = float(np.min(_read_forces()))
+            if f_min < 65.0 and cur_slide < 0.118:
+                cur_slide = min(0.118, cur_slide + 0.0025)
+        _send_arm_grip(q_start + (q_tgt - q_start) * alpha, cur_slide)
         app.update()
         if phase and (k == 1 or k % 3 == 0):
-            _rec_telem(phase, slide_m)
+            _rec_telem(phase, cur_slide)
         if stop_force_n > 0.0 and float(np.max(_read_forces())) >= stop_force_n:
-            _send_arm_grip(_read_q(), slide_m)
+            _send_arm_grip(_read_q(), cur_slide)
             if phase:
-                _rec_telem(phase, slide_m)
-            return True, True
+                _rec_telem(phase, cur_slide)
+            return True, True, cur_slide
         if float(np.max(np.abs(_read_q() - q_tgt))) < tol_rad:
             if phase:
-                _rec_telem(phase, slide_m)
-            return True, False
-    return True, False
+                _rec_telem(phase, cur_slide)
+            return True, False, cur_slide
+    return True, False, cur_slide
 
-def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5, phase="LIFT"):
-    \"\"\"웨이포인트 간 정지 없이 연속 보간 구동 (LIFT 뚝뚝 끊김 방지).\"\"\"
+def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5, phase="LIFT", force_hold=True):
+    \"\"\"웨이포인트 간 정지 없이 연속 보간 구동 + 힘 피드백 유지 제어.\"\"\"
+    cur_slide = float(slide_m)
     if not q_path:
-        return
+        return cur_slide
     q_prev = _read_q()
     for q_wp in q_path:
         for k in range(1, frames_per_wp + 1):
             a = k / float(frames_per_wp)
-            _send_arm_grip(q_prev + (q_wp - q_prev) * a, slide_m)
+            if force_hold and (k == 1 or k == frames_per_wp):
+                f_min = float(np.min(_read_forces()))
+                if f_min < 65.0 and cur_slide < 0.118:
+                    cur_slide = min(0.118, cur_slide + 0.003)
+            _send_arm_grip(q_prev + (q_wp - q_prev) * a, cur_slide)
             app.update()
             if phase and k == frames_per_wp:
-                _rec_telem(phase, slide_m)
+                _rec_telem(phase, cur_slide)
         q_prev = np.asarray(q_wp, dtype=np.float64)
-    _move_arm_wait(q_path[-1], slide_m, max_frames=25, tol_rad=0.05, phase=phase)
+    _, _, cur_slide = _move_arm_wait(q_path[-1], cur_slide, max_frames=25, tol_rad=0.05, phase=phase, force_hold=force_hold)
+    return cur_slide
 
 def _capture_viewport_snap(filename):
     try:
@@ -572,7 +583,7 @@ else:
         _move_arm_wait(plan.q_pre, 0.0, max_frames=90, phase="PRE_GRASP")
         hit_wp = -1
         for _wi, q_wp in enumerate(plan.q_descend_path):
-            _, hit = _move_arm_wait(q_wp, 0.0, max_frames=18, tol_rad=0.05, stop_force_n=cfg.motion.early_contact_force_n, phase="DESCEND")
+            _, hit, _ = _move_arm_wait(q_wp, 0.0, max_frames=18, tol_rad=0.05, stop_force_n=cfg.motion.early_contact_force_n, phase="DESCEND")
             if hit:
                 hit_wp = _wi
                 break
@@ -626,8 +637,9 @@ else:
                 "trace": trace,
             }}))
         else:
-            # 5) LIFT (웨이포인트 간 정지 없이 연속 부드러운 인양, 그리퍼 홀드 유지)
-            _move_arm_trajectory_smooth(plan.q_lift_path, hold_slide, frames_per_wp=5)
+            # 5) LIFT (초기 +0.8cm 프리로드 + 힘 피드백 유지 제어로 인양 중 미끄러짐 차단)
+            hold_slide = min(0.118, hold_slide + 0.008)
+            hold_slide = _move_arm_trajectory_smooth(plan.q_lift_path, hold_slide, frames_per_wp=5, phase="LIFT", force_hold=True)
             grasp_img_path = _capture_viewport_snap(f"{{door_name}}_03_grasp_lift.png")
 
             # 6) TRAY LOAD (Arm 쪽 바구니 앞칸 선택 + 경사 투입 IK로 리치 확보)
@@ -717,9 +729,9 @@ else:
                 q_drop_s = q_drop.copy()
                 q_drop_s[0] = q_above_s[0] + float((q_drop[0] - q_above[0] + np.pi) % (2.0 * np.pi) - np.pi)
 
-                _move_arm_wait(q_carry, hold_slide, max_frames=75, phase="CARRY")
-                _move_arm_wait(q_above_s, hold_slide, max_frames=85, phase="CARRY")
-                _move_arm_wait(q_drop_s, hold_slide, max_frames=60, phase="DROP")
+                _, _, hold_slide = _move_arm_wait(q_carry, hold_slide, max_frames=75, phase="CARRY", force_hold=True)
+                _, _, hold_slide = _move_arm_wait(q_above_s, hold_slide, max_frames=85, phase="CARRY", force_hold=True)
+                _, _, hold_slide = _move_arm_wait(q_drop_s, hold_slide, max_frames=60, phase="DROP", force_hold=True)
                 _send_arm_grip(_read_q(), 0.0)
                 _step_sim(20)
                 _rec_telem("DROP", 0.0)
