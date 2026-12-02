@@ -164,3 +164,198 @@ def save_perception_report(
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     cv2.imwrite(out_path, np.vstack([banner, body]))
     return out_path
+
+
+def save_kinematics_plan_report(
+    out_path: str,
+    kin,
+    robot_cfg,
+    T_base_arm0: np.ndarray,
+    plan,
+    pts_base: Optional[np.ndarray] = None,
+    title: str = "",
+) -> str:
+    """측면(XZ) + 평면(XY) 팔 링크 스켈레톤, 차체·상판 충돌 박스, TCP 경로 및 IK 후보 로그 시각화."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import Rectangle
+    except Exception:
+        return ""
+
+    fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.2), dpi=120, gridspec_kw={"width_ratios": [1.2, 1.0, 1.05]})
+    ax_xz, ax_xy, ax_tbl = axes
+
+    def _fk_pts(q):
+        Ts = kin.fk_links(T_base_arm0, q)
+        p_links = np.array([T[:3, 3] for T in Ts], dtype=np.float64)
+        T_h = Ts[-1]
+        p_tcp = T_h[:3, 3] + T_h[:3, :3] @ kin.tcp_in_housing
+        return np.vstack([p_links, p_tcp.reshape(1, 3)])
+
+    # 1) 측면(XZ): 차체 + 2-박스 상판 + 바닥 + 점군 + 팔 스켈레톤
+    for (bmin, bmax), col_b, lbl_b in (
+        ((robot_cfg.chassis_aabb_min, robot_cfg.chassis_aabb_max), "#475569", "Chassis"),
+        ((robot_cfg.stand_box1_min, robot_cfg.stand_box1_max), "#64748b", "Stand"),
+        ((robot_cfg.stand_box2_min, robot_cfg.stand_box2_max), "#94a3b8", "Controller"),
+    ):
+        ax_xz.add_patch(Rectangle((bmin[0], bmin[2]), bmax[0] - bmin[0], bmax[2] - bmin[2],
+                                  facecolor=col_b, alpha=0.45, edgecolor="#1e293b", lw=1.2, label=lbl_b))
+    ax_xz.axhline(0.0, color="#0f172a", lw=1.5, ls="--", label="Floor (z=0)")
+
+    if pts_base is not None and len(pts_base) > 0:
+        pb = np.asarray(pts_base, dtype=np.float64)
+        st_p = max(1, len(pb) // 600)
+        ax_xz.scatter(pb[::st_p, 0], pb[::st_p, 2], s=4, c="#22c55e", alpha=0.35, label="Bag 3D pts")
+        ax_xy.scatter(pb[::st_p, 0], pb[::st_p, 1], s=4, c="#22c55e", alpha=0.35, label="Bag 3D pts")
+
+    # 2) 평면(XY): 차체 + 상판
+    for (bmin, bmax), col_b in (
+        ((robot_cfg.chassis_aabb_min, robot_cfg.chassis_aabb_max), "#475569"),
+        ((robot_cfg.stand_box1_min, robot_cfg.stand_box1_max), "#64748b"),
+    ):
+        ax_xy.add_patch(Rectangle((bmin[0], bmin[1]), bmax[0] - bmin[0], bmax[1] - bmin[1],
+                                  facecolor=col_b, alpha=0.40, edgecolor="#1e293b", lw=1.2))
+
+    if plan is not None and plan.ok:
+        for q_pose, col_l, ls_l, name_l in (
+            (plan.q_pre, "#3b82f6", "--", "PRE_GRASP"),
+            (plan.q_grasp, "#ef4444", "-", "GRASP"),
+            (plan.q_lift_path[-1] if plan.q_lift_path else None, "#a855f7", "-.", "LIFT_END"),
+        ):
+            if q_pose is None:
+                continue
+            pts_k = _fk_pts(q_pose)
+            ax_xz.plot(pts_k[:, 0], pts_k[:, 2], color=col_l, ls=ls_l, lw=2.2, marker="o", ms=3.5, label=name_l)
+            ax_xy.plot(pts_k[:, 0], pts_k[:, 1], color=col_l, ls=ls_l, lw=2.0, marker="o", ms=3.0, label=name_l)
+
+        # 하강/인양 TCP 궤적
+        if plan.q_descend_path:
+            tcp_d = np.array([_fk_pts(q)[-1] for q in plan.q_descend_path])
+            ax_xz.plot(tcp_d[:, 0], tcp_d[:, 2], color="#f59e0b", lw=2.8, label="Descend TCP")
+            ax_xy.plot(tcp_d[:, 0], tcp_d[:, 1], color="#f59e0b", lw=2.5)
+        if plan.q_lift_path:
+            tcp_l = np.array([_fk_pts(q)[-1] for q in plan.q_lift_path])
+            ax_xz.plot(tcp_l[:, 0], tcp_l[:, 2], color="#10b981", lw=2.4, ls=":", label="Lift TCP")
+
+    ax_xz.set_title("1) Side View (Base XZ): Arm Skeleton & Clearance", fontsize=10, fontweight="bold")
+    ax_xz.set_xlabel("X (m)"); ax_xz.set_ylabel("Z (m)")
+    ax_xz.set_xlim(-0.50, 1.15); ax_xz.set_ylim(-0.08, 1.35)
+    ax_xz.grid(True, alpha=0.3); ax_xz.set_aspect("equal", adjustable="box")
+    ax_xz.legend(loc="upper left", fontsize=7, ncol=2)
+
+    ax_xy.set_title("2) Top View (Base XY): Approach Footprint", fontsize=10, fontweight="bold")
+    ax_xy.set_xlabel("X (m)"); ax_xy.set_ylabel("Y (m)")
+    ax_xy.set_xlim(-0.50, 1.10); ax_xy.set_ylim(-0.65, 0.65)
+    ax_xy.grid(True, alpha=0.3); ax_xy.set_aspect("equal", adjustable="box")
+    ax_xy.legend(loc="upper left", fontsize=7)
+
+    # 3) IK 후보 탐색 스코어카드
+    ax_tbl.axis("off")
+    ax_tbl.set_title("3) IK Candidate Search Scorecard", fontsize=10, fontweight="bold")
+    cands = getattr(plan, "candidate_log", None) or []
+    lines = []
+    if plan is not None:
+        lines.append(f"Selected: {plan.used_strategy} @ {plan.used_pitch_deg:.1f} deg")
+        lines.append(f"Status  : {'PASS' if plan.ok else 'FAIL'} ({plan.reason})")
+        lines.append(f"Min Clr : {plan.min_clearance_m*100:.2f} cm | Max LatDev: {plan.max_lateral_dev_m*1000:.2f} mm")
+        lines.append("-" * 46)
+    lines.append(f"{'#':>2} {'Strategy':<13} {'Pitch':>5} {'Res':>4} {'Clr(cm)':>7} {'ms':>5}  Reason")
+    for idx_c, c in enumerate(cands[:12], start=1):
+        res_s = "OK" if c.get("ok") else "NO"
+        lines.append(
+            f"{idx_c:>2} {str(c.get('strategy','')):<13} {c.get('pitch_deg',0):>5.1f} {res_s:>4} "
+            f"{c.get('clr_cm',-99):>7.1f} {c.get('ms',0):>5.1f}  {str(c.get('reason',''))[:18]}"
+        )
+    ax_tbl.text(
+        0.02, 0.96, "\n".join(lines), transform=ax_tbl.transAxes,
+        va="top", ha="left", family="monospace", fontsize=8.0,
+        bbox=dict(boxstyle="round,pad=0.5", facecolor="#f8fafc", edgecolor="#cbd5e1"),
+    )
+
+    if title:
+        fig.suptitle(title, fontsize=11, fontweight="bold")
+    plt.tight_layout()
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    fig.savefig(out_path, dpi=120)
+    plt.close(fig)
+    return out_path
+
+
+def save_execution_timeseries_report(
+    out_path: str,
+    telemetry: List[dict],
+    title: str = "",
+    early_contact_n: float = 12.0,
+    target_force_n: float = 85.0,
+) -> str:
+    """실행 시계열 3단 프로파일: TCP 높이 Z(t) | 좌/우 접촉력 F(t) | 그리퍼 슬라이드 cmd vs act(t)."""
+    if not telemetry:
+        return ""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except Exception:
+        return ""
+
+    t_idx = np.arange(len(telemetry))
+    tcp_z = np.array([row.get("tcp_z", np.nan) for row in telemetry], dtype=np.float64)
+    f_neg = np.array([row.get("f_neg", 0.0) for row in telemetry], dtype=np.float64)
+    f_pos = np.array([row.get("f_pos", 0.0) for row in telemetry], dtype=np.float64)
+    s_cmd = np.array([row.get("s_cmd_cm", 0.0) for row in telemetry], dtype=np.float64)
+    s_neg = np.array([row.get("s_neg_cm", 0.0) for row in telemetry], dtype=np.float64)
+    s_pos = np.array([row.get("s_pos_cm", 0.0) for row in telemetry], dtype=np.float64)
+    phases = [str(row.get("phase", "")) for row in telemetry]
+
+    # 페이즈 전환 구간 계산
+    spans = []
+    cur_p, st_i = phases[0], 0
+    for i, ph in enumerate(phases):
+        if ph != cur_p:
+            spans.append((st_i, i, cur_p))
+            cur_p, st_i = ph, i
+    spans.append((st_i, len(phases) - 1, cur_p))
+
+    phase_colors = {
+        "PRE_GRASP": "#e0f2fe", "DESCEND": "#fef3c7", "GRASP": "#fee2e2",
+        "LIFT": "#dcfce7", "CARRY": "#f3e8ff", "DROP": "#e2e8f0",
+    }
+
+    fig, axes = plt.subplots(3, 1, figsize=(12.5, 7.6), sharex=True, dpi=120)
+    for ax in axes:
+        for s0, s1, ph in spans:
+            ax.axvspan(s0, s1, color=phase_colors.get(ph, "#f8fafc"), alpha=0.55)
+        ax.grid(True, alpha=0.3)
+
+    # Row 1: TCP Z(t)
+    axes[0].plot(t_idx, tcp_z, color="#2563eb", lw=2.0, label="TCP Z (base_link, m)")
+    axes[0].axhline(0.83, color="#64748b", ls="--", lw=1.2, label="Tray Rim (0.83m)")
+    axes[0].set_ylabel("TCP Z (m)"); axes[0].legend(loc="upper left", fontsize=8)
+    for s0, s1, ph in spans:
+        if s1 - s0 >= 3:
+            axes[0].text(0.5 * (s0 + s1), 0.96, ph, transform=axes[0].get_xaxis_transform(),
+                         ha="center", va="top", fontsize=7.5, fontweight="bold", color="#334155")
+
+    # Row 2: Contact Forces
+    axes[1].plot(t_idx, f_neg, color="#ef4444", lw=1.8, label="FingerNeg Force (N)")
+    axes[1].plot(t_idx, f_pos, color="#f97316", lw=1.8, label="FingerPos Force (N)")
+    axes[1].axhline(early_contact_n, color="#eab308", ls=":", lw=1.3, label=f"Early Stop ({early_contact_n:.0f}N)")
+    axes[1].axhline(target_force_n, color="#dc2626", ls="--", lw=1.3, label=f"Target Grasp ({target_force_n:.0f}N)")
+    axes[1].set_ylabel("Contact Force (N)"); axes[1].legend(loc="upper left", fontsize=8, ncol=2)
+
+    # Row 3: Gripper Slides
+    axes[2].plot(t_idx, s_cmd, color="#0f172a", ls="--", lw=1.8, label="Slide Cmd (cm)")
+    axes[2].plot(t_idx, s_neg, color="#10b981", lw=1.8, label="FingerNeg Act (cm)")
+    axes[2].plot(t_idx, np.abs(s_pos), color="#06b6d4", lw=1.8, label="|FingerPos Act| (cm)")
+    axes[2].set_ylabel("Gripper Slide (cm)"); axes[2].set_xlabel("Control Sample Step")
+    axes[2].legend(loc="upper left", fontsize=8, ncol=3)
+
+    if title:
+        fig.suptitle(title, fontsize=11, fontweight="bold")
+    plt.tight_layout()
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    fig.savefig(out_path, dpi=120)
+    plt.close(fig)
+    return out_path

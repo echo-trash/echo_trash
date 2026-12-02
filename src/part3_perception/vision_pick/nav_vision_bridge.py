@@ -49,6 +49,8 @@ HISTORY_FIELDS = [
     "observe_img",
     "rescan_img",
     "grasp_img",
+    "kin_img",
+    "ts_img",
 ]
 
 
@@ -167,7 +169,11 @@ from src.part3_perception.vision_pick.motion_controller import (
     plan_rescan_view_pose,
 )
 from src.part3_perception.vision_pick.perception_yolo import YoloSegPerceptor
-from src.part3_perception.vision_pick.report_viz import save_perception_report
+from src.part3_perception.vision_pick.report_viz import (
+    save_execution_timeseries_report,
+    save_kinematics_plan_report,
+    save_perception_report,
+)
 from src.part3_perception.vision_pick.sensor_interface import IsaacD455SensorInterface
 from src.part3_perception.vision_pick.transforms import invert_se3, physx_pose7_xyzw_to_mat
 
@@ -234,21 +240,50 @@ def _send_arm_grip(q_tgt, slide_m):
     tg[0, si[1]] = -float(slide_m)
     v.set_dof_position_targets(tg, idx0)
 
-def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0):
+telemetry = []
+_telem_ctx = {{"kin": None, "T_ba": None}}
+
+def _rec_telem(phase, slide_cmd_m):
+    if not phase:
+        return
+    q_now = _read_q()
+    sl = _read_slides()
+    fc = _read_forces()
+    tz = float("nan")
+    if _telem_ctx["kin"] is not None and _telem_ctx["T_ba"] is not None:
+        Th = _telem_ctx["kin"].fk_links(_telem_ctx["T_ba"], q_now)[-1]
+        tz = float((Th[:3, 3] + Th[:3, :3] @ _telem_ctx["kin"].tcp_in_housing)[2])
+    telemetry.append({{
+        "phase": phase,
+        "tcp_z": round(tz, 4) if np.isfinite(tz) else None,
+        "f_neg": round(float(fc[0]), 2),
+        "f_pos": round(float(fc[1]), 2),
+        "s_cmd_cm": round(float(slide_cmd_m) * 100.0, 2),
+        "s_neg_cm": round(float(sl[0]) * 100.0, 2),
+        "s_pos_cm": round(float(sl[1]) * 100.0, 2),
+    }})
+
+def _move_arm_wait(q_tgt, slide_m, max_frames=90, tol_rad=0.04, stop_force_n=0.0, phase=""):
     q_start = _read_q()
     ramp = max(1, int(max_frames * 0.45))
     for k in range(1, max_frames + 1):
         alpha = min(1.0, k / ramp)
         _send_arm_grip(q_start + (q_tgt - q_start) * alpha, slide_m)
         app.update()
+        if phase and (k == 1 or k % 3 == 0):
+            _rec_telem(phase, slide_m)
         if stop_force_n > 0.0 and float(np.max(_read_forces())) >= stop_force_n:
             _send_arm_grip(_read_q(), slide_m)
+            if phase:
+                _rec_telem(phase, slide_m)
             return True, True
         if float(np.max(np.abs(_read_q() - q_tgt))) < tol_rad:
+            if phase:
+                _rec_telem(phase, slide_m)
             return True, False
     return True, False
 
-def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5):
+def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5, phase="LIFT"):
     \"\"\"웨이포인트 간 정지 없이 연속 보간 구동 (LIFT 뚝뚝 끊김 방지).\"\"\"
     if not q_path:
         return
@@ -258,8 +293,10 @@ def _move_arm_trajectory_smooth(q_path, slide_m, frames_per_wp=5):
             a = k / float(frames_per_wp)
             _send_arm_grip(q_prev + (q_wp - q_prev) * a, slide_m)
             app.update()
+            if phase and k == frames_per_wp:
+                _rec_telem(phase, slide_m)
         q_prev = np.asarray(q_wp, dtype=np.float64)
-    _move_arm_wait(q_path[-1], slide_m, max_frames=25, tol_rad=0.05)
+    _move_arm_wait(q_path[-1], slide_m, max_frames=25, tol_rad=0.05, phase=phase)
 
 def _capture_viewport_snap(filename):
     try:
@@ -468,6 +505,37 @@ else:
     else:
         trace.append(f"[4/7] 재배치/재스캔: 생략 (mode={{vp_mode}}, plan_ok={{plan.ok}}, pitch={{plan.used_pitch_deg:.1f}}deg)")
 
+    _telem_ctx["kin"] = kin
+    _telem_ctx["T_ba"] = last_T_base_arm0
+
+    # [시각 리포트 2] 측면(XZ)·평면(XY) 팔 스켈레톤 + 충돌 박스 + IK 후보 스코어카드 저장
+    pts_base_viz = None
+    if obs_f is not None and obs_seg is not None and len(obs_seg.pts_opt) > 0:
+        _Tbc = np.asarray(obs_f.T_base_cam_opt, dtype=np.float64)
+        pts_base_viz = (np.asarray(obs_seg.pts_opt, dtype=np.float64) @ _Tbc[:3, :3].T) + _Tbc[:3, 3]
+    kin_img_path = save_kinematics_plan_report(
+        os.path.join(out_dir, f"{{door_name}}_04_kinematics_plan.png"),
+        kin, cfg.robot, last_T_base_arm0, plan, pts_base=pts_base_viz,
+        title=f"{{door_name}} | sha={{git_sha}} | mode={{vp_mode}} | {{plan.used_strategy}} @ {{plan.used_pitch_deg:.1f}}deg",
+    )
+    ts_img_path = ""
+
+    def _flush_telemetry():
+        if not telemetry:
+            return ""
+        try:
+            with open(os.path.join(out_dir, f"{{door_name}}_telemetry.json"), "w", encoding="utf-8") as _tf:
+                json.dump(telemetry, _tf, indent=2)
+        except Exception:
+            pass
+        return save_execution_timeseries_report(
+            os.path.join(out_dir, f"{{door_name}}_05_execution_timeseries.png"),
+            telemetry,
+            title=f"{{door_name}} | sha={{git_sha}} | mode={{vp_mode}} | Execution Profile",
+            early_contact_n=cfg.motion.early_contact_force_n,
+            target_force_n=cfg.robot.target_pad_force_n,
+        )
+
     if not plan.ok:
         print("VP_FULL_RES:" + json.dumps({{
             "ok": False,
@@ -475,20 +543,22 @@ else:
             "pos_base": np.round(T_base_tcp[:3, 3], 3).tolist(),
             "used_strategy": plan.used_strategy,
             "used_pitch_deg": round(plan.used_pitch_deg, 1),
+            "candidate_log": plan.candidate_log,
             "repositioned": repositioned,
             "rescan_applied": rescan_applied,
             "rescan_delta_pos_cm": rescan_delta_pos_cm,
             "rescan_delta_yaw_deg": rescan_delta_yaw_deg,
             "observe_img": observe_img_path,
             "rescan_img": rescan_img_path,
+            "kin_img": kin_img_path,
             "trace": trace,
         }}))
     else:
         # 3) PRE_GRASP -> DESCEND (촉각 조기 종료)
-        _move_arm_wait(plan.q_pre, 0.0, max_frames=90)
+        _move_arm_wait(plan.q_pre, 0.0, max_frames=90, phase="PRE_GRASP")
         hit_wp = -1
         for _wi, q_wp in enumerate(plan.q_descend_path):
-            _, hit = _move_arm_wait(q_wp, 0.0, max_frames=18, tol_rad=0.05, stop_force_n=cfg.motion.early_contact_force_n)
+            _, hit = _move_arm_wait(q_wp, 0.0, max_frames=18, tol_rad=0.05, stop_force_n=cfg.motion.early_contact_force_n, phase="DESCEND")
             if hit:
                 hit_wp = _wi
                 break
@@ -504,9 +574,11 @@ else:
             _send_arm_grip(q_hold, float(s_cmd))
             _step_sim(6)
             hold_slide = float(s_cmd)
+            _rec_telem("GRASP", hold_slide)
             if float(np.max(_read_forces())) >= cfg.robot.target_pad_force_n:
                 break
         _step_sim(10)
+        _rec_telem("GRASP", hold_slide)
         act_slides = _read_slides()
         act_forces = _read_forces()
         ok_grip, grip_why = evaluate_grasp_success(
@@ -519,11 +591,13 @@ else:
         if not ok_grip:
             _move_arm_wait(plan.q_pre, 0.0, max_frames=60)
             _move_arm_wait(q_obs, 0.0, max_frames=60)
+            ts_img_path = _flush_telemetry()
             print("VP_FULL_RES:" + json.dumps({{
                 "ok": False,
                 "reason": f"grasp_failed:{{grip_why}}",
                 "used_strategy": plan.used_strategy,
                 "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                "candidate_log": plan.candidate_log,
                 "repositioned": repositioned,
                 "rescan_applied": rescan_applied,
                 "rescan_delta_pos_cm": rescan_delta_pos_cm,
@@ -533,6 +607,8 @@ else:
                 "forces_n": np.round(act_forces, 1).tolist(),
                 "observe_img": observe_img_path,
                 "rescan_img": rescan_img_path,
+                "kin_img": kin_img_path,
+                "ts_img": ts_img_path,
                 "trace": trace,
             }}))
         else:
@@ -593,11 +669,13 @@ else:
             )
             if q_drop is None or q_above is None:
                 _move_arm_wait(q_obs, 0.0, max_frames=80)
+                ts_img_path = _flush_telemetry()
                 print("VP_FULL_RES:" + json.dumps({{
                     "ok": False,
                     "reason": "tray_drop_ik_failed",
                     "used_strategy": plan.used_strategy,
                     "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                    "candidate_log": plan.candidate_log,
                     "repositioned": repositioned,
                     "rescan_applied": rescan_applied,
                     "rescan_delta_pos_cm": rescan_delta_pos_cm,
@@ -609,6 +687,8 @@ else:
                     "observe_img": observe_img_path,
                     "rescan_img": rescan_img_path,
                     "grasp_img": grasp_img_path,
+                    "kin_img": kin_img_path,
+                    "ts_img": ts_img_path,
                     "trace": trace,
                 }}))
             else:
@@ -623,20 +703,23 @@ else:
                 q_drop_s = q_drop.copy()
                 q_drop_s[0] = q_above_s[0] + float((q_drop[0] - q_above[0] + np.pi) % (2.0 * np.pi) - np.pi)
 
-                _move_arm_wait(q_carry, hold_slide, max_frames=75)
-                _move_arm_wait(q_above_s, hold_slide, max_frames=85)
-                _move_arm_wait(q_drop_s, hold_slide, max_frames=60)
+                _move_arm_wait(q_carry, hold_slide, max_frames=75, phase="CARRY")
+                _move_arm_wait(q_above_s, hold_slide, max_frames=85, phase="CARRY")
+                _move_arm_wait(q_drop_s, hold_slide, max_frames=60, phase="DROP")
                 _send_arm_grip(_read_q(), 0.0)
                 _step_sim(20)
+                _rec_telem("DROP", 0.0)
                 _move_arm_wait(q_above_s, 0.0, max_frames=60)
                 _move_arm_wait(q_carry, 0.0, max_frames=75)
                 _move_arm_wait(q_obs, 0.0, max_frames=75)
+                ts_img_path = _flush_telemetry()
 
                 print("VP_FULL_RES:" + json.dumps({{
                     "ok": True,
                     "door": door_name,
                     "used_strategy": plan.used_strategy,
                     "used_pitch_deg": round(plan.used_pitch_deg, 1),
+                    "candidate_log": plan.candidate_log,
                     "repositioned": repositioned,
                     "rescan_applied": rescan_applied,
                     "rescan_delta_pos_cm": rescan_delta_pos_cm,
@@ -650,6 +733,8 @@ else:
                     "observe_img": observe_img_path,
                     "rescan_img": rescan_img_path,
                     "grasp_img": grasp_img_path,
+                    "kin_img": kin_img_path,
+                    "ts_img": ts_img_path,
                     "trace": trace,
                 }}))
 """

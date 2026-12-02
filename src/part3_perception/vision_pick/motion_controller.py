@@ -15,8 +15,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from dataclasses import dataclass, field
+import time
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from .config import MotionConfig, RobotGeometryConfig
@@ -40,6 +41,7 @@ class PickPlan:
     used_strategy: str = "vertical_pca"               # "vertical_pca" | "pitched_pca" | "pitched_horiz"
     T_base_grasp: Optional[np.ndarray] = None         # 채택된 최종 파지 TCP 포즈 (base_link 기준)
     T_base_pre: Optional[np.ndarray] = None           # 채택된 PRE_GRASP TCP 포즈 (base_link 기준)
+    candidate_log: List[Dict[str, Any]] = field(default_factory=list)  # 각 후보 시도·탈락 사유·이격거리·시간 로그
 
 
 def _plan_single_pose_trajectory(
@@ -157,11 +159,20 @@ def plan_pick_trajectory(
       3단계 계층형 완화 (Stage 1 수직 90° -> Stage 2 거리 연동 Pitch + PCA yaw -> Stage 3 수평 손가락 perp_out + Pitch)
     """
     T_base_tcp = np.asarray(T_base_tcp, dtype=np.float64)
+    cand_log: List[Dict[str, Any]] = []
     if motion_cfg.approach_mode == "vertical_only":
-        return _plan_single_pose_trajectory(
+        t0 = time.perf_counter()
+        p = _plan_single_pose_trajectory(
             T_base_tcp, T_base_arm0, q_current, kin, col_checker, motion_cfg,
             used_pitch_deg=90.0, used_strategy="vertical_pca",
         )
+        cand_log.append({
+            "strategy": "vertical_pca", "pitch_deg": 90.0, "ok": p.ok,
+            "reason": p.reason, "clr_cm": round(p.min_clearance_m * 100.0, 2),
+            "ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        })
+        p.candidate_log = cand_log
+        return p
 
     pos = T_base_tcp[:3, 3]
     v_xy = np.array([pos[0] - T_base_arm0[0, 3], pos[1] - T_base_arm0[1, 3], 0.0], dtype=np.float64)
@@ -196,11 +207,18 @@ def plan_pick_trajectory(
             T_cand[:3, :3] = R_cand
             T_cand[:3, 3] = pos
             strat = "pitched_pca"
+        t0 = time.perf_counter()
         plan = _plan_single_pose_trajectory(
             T_cand, T_base_arm0, q_current, kin, col_checker, motion_cfg,
             used_pitch_deg=float(pitch_deg), used_strategy=strat,
         )
+        cand_log.append({
+            "strategy": strat, "pitch_deg": float(pitch_deg), "ok": plan.ok,
+            "reason": plan.reason, "clr_cm": round(plan.min_clearance_m * 100.0, 2),
+            "ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        })
         if plan.ok:
+            plan.candidate_log = cand_log
             return plan
         last_fail = plan
 
@@ -215,15 +233,24 @@ def plan_pick_trajectory(
             T_cand = np.eye(4, dtype=np.float64)
             T_cand[:3, :3] = R_cand
             T_cand[:3, 3] = pos
+            t0 = time.perf_counter()
             plan = _plan_single_pose_trajectory(
                 T_cand, T_base_arm0, q_current, kin, col_checker, motion_cfg,
                 used_pitch_deg=float(pitch_deg), used_strategy="pitched_horiz",
             )
+            cand_log.append({
+                "strategy": "pitched_horiz", "pitch_deg": float(pitch_deg), "ok": plan.ok,
+                "reason": plan.reason, "clr_cm": round(plan.min_clearance_m * 100.0, 2),
+                "ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            })
             if plan.ok:
+                plan.candidate_log = cand_log
                 return plan
             last_fail = plan
 
-    return last_fail if last_fail is not None else PickPlan(ok=False, reason="all_pitch_candidates_failed")
+    out = last_fail if last_fail is not None else PickPlan(ok=False, reason="all_pitch_candidates_failed")
+    out.candidate_log = cand_log
+    return out
 
 
 def plan_rescan_view_pose(
