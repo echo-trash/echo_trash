@@ -1277,4 +1277,8 @@
     · 끝나면 디버그 마커 숨김 (다시 인식 화면 오염 방지).
   - 실행: `ros2 launch isaac_sim/nav2_test/echo_trash.launch.py pick:=vision_pick doors:="2" elevator:=false` (+ vp_mode, vision_model, wrist_cam)
     기본 pick 은 camera 그대로. run_full_scenario 도 기본 camera·detect yolo 로 되돌림, vision_pick 도 같은 봉투 설정 적용.
-  - 단위 시험 9/9 통과 (vision_pick tests m2_m3·m4_m5·transforms). Isaac 시험은 아직 — Isaac 파이썬에 ultralytics 없음 (설치 필요).
+  - **YOLO 는 Isaac 밖에서 (사용자 결정)**: 원본은 Isaac 파이썬 안에서 ultralytics 로 추론 → 우리 PC Isaac 에는 없음, 깔지 않기로.
+    우리 yolo_detect 처럼 ~/venvs/yolo 파이썬에서 돌림. isaac_pick_job 을 '촬영마다 멈추는' 제너레이터로 바꿈:
+    start → 관측·촬영 → 프레임 .npz (frame_io.py, 피클 없이) → 바깥 YOLO(BagDetector) → segs .npz → resume → 추정·계획·파지 → 결과.
+    어댑터는 브리지를 `YOLO_PY -m src.part3_perception.vision_pick.nav_vision_bridge` 로 실행하고 [VP-LIVE] 줄을 그대로 로그로.
+  - 단위 시험 9/9 통과 + 프레임 파일 왕복 시험 + 바깥 v9 BagDetector 추론 확인 (door3 사진, trash_bag 만). Isaac 실행 시험은 아직.

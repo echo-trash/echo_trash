@@ -7,6 +7,12 @@
 - 구조 (12-02 jhk 정리): 이 파일 = 바깥(호스트) 쪽 — 인자 정리·Isaac 소켓 호출·실시간 로그·결과 기록.
   Isaac 안에서 도는 알고리즘 본체는 `isaac_pick_job.py` (보통 파이썬 모듈, 단계별 함수).
   예전에는 본체 약 700줄이 이 파일의 f-문자열이었음.
+- YOLO-Seg(M2)는 이 파일(바깥, ~/venvs/yolo 파이썬)에서 돌림 — Isaac 파이썬엔 ultralytics 없음 (우리 yolo_detect 와 같은 방식).
+  Isaac 이 촬영할 때마다 멈춤 → 프레임 .npz → 여기서 YOLO → segs .npz → Isaac 이어서 (isaac_pick_job.start/resume).
+- 실행 (어댑터가 부름, YOLO 가상환경 파이썬으로):
+    ~/venvs/yolo/bin/python -m src.part3_perception.vision_pick.nav_vision_bridge --door Door_2_South --target -3.07,-2.91 \
+        [--slot 0] [--model v9경로|v6|v2] [--vp-mode pitch_fallback] [--gt-bag-path /World/...] [--run-dir ...]
+  마지막 줄 'VP_RESULT:{json}' 이 결과.
 - 모든 실행은 `captures/vision_pick/scenario_runs/<YYYYMMDD_HHMMSS>_<git_sha>_<vp_mode>/`에
   3-패널 리포트 이미지(RGB+Mask | Depth | XY 2D PCA), 파지 스냅샷, `results.json`, 누적 `history.csv`를 자동 저장한다.
 """
@@ -106,34 +112,43 @@ MODEL_FILES = {
     "v6": REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt",
     "v2": REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt",
 }
-EXEC_TIMEOUT_S = 140.0
+EXEC_TIMEOUT_S = 140.0          # Isaac 한 단계(촬영까지·파지 전체) 최대
 
-# Isaac 에 보내는 짧은 호출 코드: 모듈 캐시를 지우고(.pyc 재사용 방지) isaac_pick_job.run(params)
-_STUB = r"""
-import importlib, json, os, shutil, site, sys
-_pyver = f"python{sys.version_info.major}.{sys.version_info.minor}"
-for _sp in (os.path.expanduser(f"~/isaacsim/kit/python/lib/{_pyver}/site-packages"),
-            os.path.abspath(os.path.join(os.path.dirname(sys.executable), "python", "lib", _pyver, "site-packages")),
-            os.path.abspath(os.path.join(os.path.dirname(sys.executable), "..", "lib", _pyver, "site-packages"))):
-    if os.path.isdir(_sp) and _sp not in sys.path:
-        site.addsitedir(_sp)
+# Isaac 에 보내는 짧은 호출 코드. 시작 때만 모듈 캐시를 지움 (Isaac Kit 이 구버전 .pyc 재사용하는 현상 차단)
+_STUB_HEAD = r"""
+import importlib, json, os, shutil, sys
 _repo = __REPO__
 if _repo in sys.path:
     sys.path.remove(_repo)
 sys.path.insert(0, _repo)
-# Isaac Sim(Kit)의 SourceFileLoader.path_stats 캐시가 구버전 .pyc 를 재사용하는 현상 차단
-shutil.rmtree(os.path.join(_repo, "src", "part3_perception", "vision_pick", "__pycache__"), ignore_errors=True)
-for _mk in [k for k in list(sys.modules) if k == "src.part3_perception.vision_pick" or k.startswith("src.part3_perception.vision_pick.")]:
-    del sys.modules[_mk]
-importlib.invalidate_caches()
-from src.part3_perception.vision_pick.isaac_pick_job import run as _vp_run
-print("VP_FULL_RES:" + json.dumps(_vp_run(json.loads(__PARAMS__)), default=str))
+if __FRESH__:
+    shutil.rmtree(os.path.join(_repo, "src", "part3_perception", "vision_pick", "__pycache__"), ignore_errors=True)
+    for _mk in [k for k in list(sys.modules) if k == "src.part3_perception.vision_pick" or k.startswith("src.part3_perception.vision_pick.")]:
+        del sys.modules[_mk]
+    importlib.invalidate_caches()
+from src.part3_perception.vision_pick import isaac_pick_job as _J
 """
 
 
 def resolve_model(model_name: str) -> str:
     """'v6'·'v2' → 저장소 파일, 그 밖에는 경로로 봄 (v9 는 어댑터가 경로로 넘김)"""
     return str(MODEL_FILES.get(model_name, model_name))
+
+
+def _isaac_step(host: str, port: int, call: str, fresh: bool = False) -> Dict[str, Any]:
+    """isaac_pick_job.<call> 실행 → 결과 dict. 소켓 오류·Isaac 예외면 {'error': ...}"""
+    code = (_STUB_HEAD.replace("__REPO__", repr(str(REPO_ROOT))).replace("__FRESH__", "True" if fresh else "False")
+            + f"print('VP_STEP:' + json.dumps(_J.{call}, default=str))\n")
+    try:
+        res = exec_remote(code, host=host, port=port, timeout=EXEC_TIMEOUT_S)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"socket: {e!r}"}
+    if res.get("traceback"):
+        return {"error": "\n".join(res["traceback"])[-1500:]}
+    lines = [l for l in (res.get("output") or "").splitlines() if l.startswith("VP_STEP:")]
+    if not lines:
+        return {"error": "빈 응답: " + (res.get("output") or "")[-300:]}
+    return json.loads(lines[-1][len("VP_STEP:"):])
 
 
 def _tail_live_log(path: Path, start_off: int, stop_evt: threading.Event,
@@ -157,6 +172,30 @@ def _tail_live_log(path: Path, start_off: int, stop_evt: threading.Event,
         stop_evt.wait(0.2)
 
 
+class BagDetector:
+    """M2 YOLO-Seg (바깥 파이썬). 4클래스 모델이면 봉투 클래스만, 목표 봉투 근처 우선"""
+
+    def __init__(self, model_path: str, bag_class: str = "trash_bag") -> None:
+        from dataclasses import replace
+
+        from .config import VisionPickConfig
+        from .perception_yolo import YoloSegPerceptor
+        cfg = VisionPickConfig().perception
+        self.per = YoloSegPerceptor(replace(cfg, yolo_model_path=model_path))
+        self.per.load()
+        names = getattr(self.per._model, "names", {}) or {}
+        ids = tuple(int(k) for k, n in names.items() if n == bag_class)
+        # v9 는 그리퍼 손가락을 fire_extinguisher 로 높게 잡음 → 봉투 클래스만
+        self.per.cfg = replace(self.per.cfg, target_class_ids=ids)
+        self.class_ids = ids
+
+    def detect_file(self, frames_file: str, target_xy_world=None) -> str:
+        from .frame_io import load_frames, save_segs
+        frames = load_frames(frames_file)
+        segs = [self.per.detect(f, target_xy_world=target_xy_world) for f in frames]
+        return save_segs(frames_file.replace("_frames.npz", "_segs.npz"), segs)
+
+
 def run_full_vision_pick_and_load(
     host: str,
     port: int,
@@ -170,7 +209,7 @@ def run_full_vision_pick_and_load(
     gt_bag_path: Optional[str] = None,
     bag_class: str = "trash_bag",
 ) -> Dict[str, Any]:
-    """Isaac Sim 안에서 vision_pick 풀 알고리즘(M1~M6)으로 파지 후 Tray AMR 바구니에 적재.
+    """vision_pick 풀 알고리즘(M1~M6)으로 파지 후 Tray AMR 바구니에 적재. YOLO 는 이 프로세스에서.
 
     target_xy_world: 미션이 고른 봉투 월드 XY (한 구역 여러 개일 때 그 봉투 우선). gt_bag_path: 평가 기록용 정답 봉투 prim.
     실패 시 결과에 suggested_base_pose(월드)가 있으면 '그 자리로 가면 잡힘' (이동은 호출 쪽이).
@@ -183,35 +222,68 @@ def run_full_vision_pick_and_load(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_dir = REPO_ROOT / "captures" / "vision_pick" / "scenario_runs" / make_run_dir_name(ts, git_sha, vp_mode)
     out_dir.mkdir(parents=True, exist_ok=True)
-
+    model_path = resolve_model(model_name)
+    target = (float(target_xy_world[0]), float(target_xy_world[1])) if target_xy_world is not None else None
     params = {
         "door_name": door_name, "slot_idx": int(slot_idx), "vp_mode": vp_mode, "git_sha": git_sha,
-        "model_path": resolve_model(model_name), "out_dir": str(out_dir), "bag_class": bag_class,
-        "target_xy_world": [float(target_xy_world[0]), float(target_xy_world[1])] if target_xy_world is not None else None,
-        "gt_bag_path": gt_bag_path,
+        "model_path": model_path, "out_dir": str(out_dir), "bag_class": bag_class,
+        "target_xy_world": list(target) if target else None, "gt_bag_path": gt_bag_path,
     }
-    code = _STUB.replace("__REPO__", repr(str(REPO_ROOT))).replace("__PARAMS__", repr(json.dumps(params)))
 
     live = out_dir / "live_trace.log"
     stop_evt = threading.Event()
     thr = threading.Thread(target=_tail_live_log, daemon=True,
                            args=(live, live.stat().st_size if live.is_file() else 0, stop_evt, on_live_line))
     thr.start()
+    out: Dict[str, Any]
     try:
-        res = exec_remote(code, host=host, port=port, timeout=EXEC_TIMEOUT_S)
+        t0 = time.perf_counter()
+        det = BagDetector(model_path, bag_class)        # Isaac 시작 전에 모델부터 (실패하면 팔 안 움직임)
+        print(f"[VP-LIVE] [M2 YOLO] 바깥 파이썬 모델 {Path(model_path).name} 클래스 {det.class_ids} "
+              f"({time.perf_counter() - t0:.1f} s)", flush=True)
+        step = _isaac_step(host, port, f"start(json.loads({json.dumps(params)!r}))", fresh=True)
+        while "need_detect" in step:
+            req = step["need_detect"]
+            t0 = time.perf_counter()
+            segs_file = det.detect_file(req["frames_file"], target)
+            print(f"[VP-LIVE] [M2 YOLO] {req['stage']} 추론 {time.perf_counter() - t0:.2f} s", flush=True)
+            step = _isaac_step(host, port, f"resume({segs_file!r})")
+        if "error" in step:
+            out = {"ok": False, "reason": "vp_exec_error", "detail": step["error"]}
+            _isaac_step(host, port, "abort()")
+        else:
+            out = step.get("result") or {"ok": False, "reason": "vp_empty_result"}
+    except Exception as e:  # noqa: BLE001  (YOLO 모델 로드 실패 등)
+        out = {"ok": False, "reason": "vp_host_error", "detail": repr(e)}
+        _isaac_step(host, port, "abort()")
     finally:
         stop_evt.set()
         thr.join(timeout=1.0)
-
-    elapsed_s = time.perf_counter() - t_start
-    if res.get("traceback"):
-        out = {"ok": False, "reason": "vp_exec_error", "detail": "\n".join(res["traceback"])}
-    else:
-        lines = [l for l in (res.get("output") or "").splitlines() if l.startswith("VP_FULL_RES:")]
-        if lines:
-            out = json.loads(lines[-1][len("VP_FULL_RES:"):])
-            out["run_dir"] = str(out_dir)
-        else:
-            out = {"ok": False, "reason": "vp_empty_response", "output": (res.get("output") or "")[-300:]}
-    _append_run_logs(out_dir, git_sha, git_subject, vp_mode, door_name, out, elapsed_s)
+    out["run_dir"] = str(out_dir)
+    _append_run_logs(out_dir, git_sha, git_subject, vp_mode, door_name, out, time.perf_counter() - t_start)
     return out
+
+
+def main() -> int:
+    import argparse
+    import os
+    ap = argparse.ArgumentParser(description="vision_pick 한 번 (YOLO 는 이 파이썬에서)")
+    ap.add_argument("--door", required=True)
+    ap.add_argument("--target", default="", help="목표 봉투 월드 x,y")
+    ap.add_argument("--slot", type=int, default=0)
+    ap.add_argument("--model", default="v6")
+    ap.add_argument("--vp-mode", default="pitch_fallback")
+    ap.add_argument("--gt-bag-path", default=None)
+    ap.add_argument("--run-dir", default=None)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("ECHO_ISAAC_PORT", "8226")))
+    a = ap.parse_args()
+    target = tuple(float(x) for x in a.target.split(",")) if a.target else None
+    res = run_full_vision_pick_and_load(a.host, a.port, a.door, slot_idx=a.slot, model_name=a.model, vp_mode=a.vp_mode,
+                                        run_dir=a.run_dir, target_xy_world=target, gt_bag_path=a.gt_bag_path)
+    print("VP_RESULT:" + json.dumps(res, ensure_ascii=False, default=str), flush=True)
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

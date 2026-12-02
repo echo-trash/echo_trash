@@ -477,23 +477,39 @@ class IsaacSimAdapter(Node):
         - 끝나면 팔을 홈으로 접음: vision_pick 은 관측 자세(팔을 앞으로 든 자세)에서 끝남 → 그대로 주행하면 Tray·벽에 걸림
         - 실패 + 갈 자리 제안(M4)이 있으면 need_reposition → 미션 REPOSITION (최대 3회, 방향까지 맞춤 use_yaw)
         - 접기 실패면 arm_not_stowed → 미션 정지"""
-        if str(REPO_ROOT) not in sys.path:
-            sys.path.insert(0, str(REPO_ROOT))
-        from src.part3_perception.vision_pick.nav_vision_bridge import run_full_vision_pick_and_load
         import yolo_detect
         model = str(yolo_detect.weights_path()) if self.vp_model == "v9" else self.vp_model
         self.get_logger().info(f"[pick] vision_pick 시작 ({door}, 목표 월드 ({wx:.2f}, {wy:.2f}), 칸 {slot}, "
-                               f"vp_mode={self.vp_mode}, 모델 {self.vp_model})")
+                               f"vp_mode={self.vp_mode}, 모델 {self.vp_model}, YOLO = {YOLO_PY})")
         t0 = time.time()
-        try:
-            vres = run_full_vision_pick_and_load(self.host, self.port, door, slot_idx=slot, model_name=model,
-                                                 vp_mode=self.vp_mode, run_dir=self.vp_run_dir,
-                                                 target_xy_world=(wx, wy), gt_bag_path=bag_path)
-        except Exception as e:  # noqa: BLE001
-            vres = {"ok": False, "reason": f"vp_bridge_error: {e}"}
-        for tl in vres.get("trace", []):
-            self.get_logger().info(f"  [VP] {tl}")
-        ok = bool(vres.get("ok"))
+        # YOLO 는 Isaac 밖 (yolo_detect 와 같은 가상환경): 브리지를 그 파이썬으로 실행, 실시간 줄은 그대로 로그로
+        cmd = [YOLO_PY, "-m", "src.part3_perception.vision_pick.nav_vision_bridge", "--door", door, "--target", f"{wx},{wy}",
+               "--slot", str(slot), "--model", model, "--vp-mode", self.vp_mode, "--gt-bag-path", bag_path,
+               "--host", self.host, "--port", str(self.port)] + (["--run-dir", self.vp_run_dir] if self.vp_run_dir else [])
+        vres = {"ok": False, "reason": "vp_no_result"}
+        if not Path(YOLO_PY).is_file():
+            vres = {"ok": False, "reason": f"vp_no_yolo_python ({YOLO_PY}, ECHO_YOLO_PY 로 지정)"}
+        else:
+            try:
+                proc = subprocess.Popen(cmd, cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                for line in proc.stdout:
+                    line = line.rstrip()
+                    if line.startswith("VP_RESULT:"):
+                        vres = json.loads(line[len("VP_RESULT:"):])
+                    elif line.startswith("[VP-LIVE]"):
+                        self.get_logger().info("  " + line)
+                    elif line and ("Error" in line or "Traceback" in line):
+                        self.get_logger().warn("  [VP] " + line[-300:])
+                    if time.time() - t0 > PICK_TIMEOUT_S:
+                        proc.kill()
+                        vres = {"ok": False, "reason": "vp_timeout"}
+                        break
+                proc.wait(timeout=10)
+            except Exception as e:  # noqa: BLE001
+                vres = {"ok": False, "reason": f"vp_bridge_error: {e}"}
+        if not vres.get("ok") and vres.get("detail"):
+            self.get_logger().error(f"  [VP] {vres.get('reason')}: {str(vres['detail'])[-600:]}")
+        ok = bool(vres.get("ok"))       # 단계별 줄은 위 [VP-LIVE] 로 이미 찍힘
         try:
             err = self._fold_home("vision_pick 끝")
         except Exception as e:  # noqa: BLE001

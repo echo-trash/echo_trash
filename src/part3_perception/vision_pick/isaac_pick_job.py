@@ -2,9 +2,15 @@
 
 왜 따로 뺐나:
   예전에는 이 내용 전체(약 700줄)가 nav_vision_bridge.py 안의 f-문자열이었음 → 중괄호를 {{ }} 로 써야 하고,
-  문법 검사·읽기가 어려웠음. 이제는 보통 파이썬 모듈이고, 브리지는 짧은 호출 코드만 Isaac 소켓으로 보냄:
-      from src.part3_perception.vision_pick.isaac_pick_job import run
-      res = run({...params...})
+  문법 검사·읽기가 어려웠음. 이제는 보통 파이썬 모듈이고, 브리지는 짧은 호출 코드만 Isaac 소켓으로 보냄.
+
+YOLO 는 Isaac 밖에서 (12-02 사용자: 우리 yolo_detect 처럼 ~/venvs/yolo):
+  Isaac 파이썬에는 ultralytics 를 안 깜. 그래서 실행을 '촬영할 때마다 멈추는' 제너레이터로 만듦.
+      start(params)      → 관측 자세·촬영 → {"need_detect": {"stage", "frames_file"}}   (프레임 .npz)
+      바깥(브리지)        → frames_file 로 YOLO-Seg → segs .npz
+      resume(segs_file)  → 추정·계획·(재스캔이면 또 need_detect)·파지·적재 → {"done": True, "result": {...}}
+      abort()            → 중간 실패 시 정리
+  Isaac 은 바깥 YOLO 도는 동안 물리 스텝을 안 하므로 (소켓 호출 사이) 장면은 그대로 멈춰 있음.
 
 단계 (원본과 같은 순서·값):
   M0 준비 → M1/M2 관측(손목 D455 3프레임 + YOLO-Seg) → M3 PCA Lock → M5 계획
@@ -46,7 +52,6 @@ class _Job:
         from isaacsim.core.simulation_manager import SimulationManager
 
         from .config import VisionPickConfig
-        from .perception_yolo import YoloSegPerceptor
 
         self.p = p
         self.app = omni.kit.app.get_app()
@@ -87,22 +92,7 @@ class _Job:
         self.cv_pos = self.sv.create_rigid_contact_view(f"{arm}/Tool_2FGP20/FingerPositive", [])
         self.kin_ctx: Dict[str, Any] = {"kin": None, "T_ba": None}
 
-        # YOLO 모델은 Isaac 안에 캐시 (매 문마다 다시 올리지 않음)
-        cache = getattr(builtins, "_vp_yolo_cache", None)
-        if cache is None:
-            cache = {}
-            builtins._vp_yolo_cache = cache
-        mp = p["model_path"]
-        if mp not in cache:
-            per = YoloSegPerceptor(self.cfg.perception)
-            per.load()
-            cache[mp] = per
-        self.perceptor = cache[mp]
-        # 4클래스 모델이면 봉투 클래스만 (이름으로 찾음; 단일 클래스 모델이면 그대로)
-        names = getattr(self.perceptor._model, "names", {}) or {}
-        ids = tuple(int(k) for k, n in names.items() if n == p.get("bag_class", "trash_bag"))
-        self.perceptor.cfg = replace(self.perceptor.cfg, yolo_model_path=mp, target_class_ids=ids)
-
+        self.n_capture = 0                # 촬영 요청 번호 (파일 이름)
         self.gt_path = p.get("gt_bag_path")
         self.gt_before = self.gt_bag_pos()
 
@@ -228,8 +218,11 @@ class _Job:
         return slide
 
     # --- 관측 (M1 센서 + M2 YOLO + M3 추정) ----------------------------------------
-    def capture(self, n_frames: int = 3) -> Dict[str, Any]:
+    def capture(self, n_frames: int, stage: str):
+        """[제너레이터] 손목 D455 n장 촬영 → .npz 저장 → yield (바깥에서 YOLO) → segs 받아 M3 추정.
+        반환 dict: ests, logs, frame, seg, Twb, Twa, Tba (원본 capture 와 같은 뜻)"""
         from .debug_viz import hide_debug_markers
+        from .frame_io import save_frames
         from .grasp_pose_estimator import estimate_grasp_single_frame
         from .sensor_interface import IsaacD455SensorInterface
         from .transforms import invert_se3, physx_pose7_xyzw_to_mat
@@ -238,28 +231,33 @@ class _Job:
         sensor = IsaacD455SensorInterface(self.cfg.camera, self.cfg.robot)
         sensor.initialize()
         self.step(6)
-        o: Dict[str, Any] = {"ests": [], "logs": [], "frame": None, "seg": None, "Twb": None, "Twa": None, "Tba": None}
-        target = self.p.get("target_xy_world")
+        frames, twas = [], []
         try:
-            for fi in range(n_frames):
+            for _ in range(n_frames):
                 self.step(3)
                 Tl = np.asarray(self.v.get_link_transforms(), dtype=np.float64).reshape(len(self.lnks), 7)
-                T_wa = physx_pose7_xyzw_to_mat(Tl[self.lnks.index(self.cfg.robot.arm_base_link_name)])
-                frame = sensor.capture(self.v)
-                o.update(frame=frame, Twb=frame.T_world_base, Twa=T_wa, Tba=invert_se3(frame.T_world_base) @ T_wa)
-                seg = self.perceptor.detect(frame, target_xy_world=target)
-                if seg is None:
-                    o["logs"].append(f"f{fi}:no_det")
-                    continue
-                est = estimate_grasp_single_frame(frame, seg, T_wa, self.cfg.estimator, robot_cfg=self.cfg.robot)
-                if est is None:
-                    o["logs"].append(f"f{fi}:conf={seg.conf:.2f},pts={len(seg.pts_opt)},m3=None")
-                else:
-                    o["ests"].append(est)
-                    o["seg"] = seg
-                    o["logs"].append(f"f{fi}:conf={seg.conf:.2f},pts={len(seg.pts_opt)},m3=ok")
+                twas.append(physx_pose7_xyzw_to_mat(Tl[self.lnks.index(self.cfg.robot.arm_base_link_name)]))
+                frames.append(sensor.capture(self.v))
         finally:
             sensor.close()           # [FPS] 캡처 끝나면 D455 RenderProduct 해제
+        self.n_capture += 1
+        path = save_frames(os.path.join(self.out_dir, f"{self.door}_{self.n_capture:02d}_{stage}_frames.npz"), frames)
+        segs = yield {"stage": stage, "frames_file": path}      # ← 바깥 YOLO 결과 (프레임마다 seg 또는 None)
+
+        o: Dict[str, Any] = {"ests": [], "logs": [], "frame": None, "seg": None, "Twb": None, "Twa": None, "Tba": None}
+        for fi, (frame, T_wa) in enumerate(zip(frames, twas)):
+            seg = segs[fi] if fi < len(segs) else None
+            o.update(frame=frame, Twb=frame.T_world_base, Twa=T_wa, Tba=invert_se3(frame.T_world_base) @ T_wa)
+            if seg is None:
+                o["logs"].append(f"f{fi}:no_det")
+                continue
+            est = estimate_grasp_single_frame(frame, seg, T_wa, self.cfg.estimator, robot_cfg=self.cfg.robot)
+            if est is None:
+                o["logs"].append(f"f{fi}:conf={seg.conf:.2f},pts={len(seg.pts_opt)},m3=None")
+            else:
+                o["ests"].append(est)
+                o["seg"] = seg
+                o["logs"].append(f"f{fi}:conf={seg.conf:.2f},pts={len(seg.pts_opt)},m3=ok")
         return o
 
     # --- 결과 ---------------------------------------------------------------------
@@ -304,7 +302,8 @@ class _Job:
                 "yaw_deg": round(float(np.degrees(bg.amr_world_yaw_rad)), 1)}
 
     # --- 전체 실행 -------------------------------------------------------------------
-    def run(self) -> Dict[str, Any]:
+    def run(self):
+        """[제너레이터] 촬영마다 yield {"stage", "frames_file"} → send(segs). 끝나면 return 결과 dict"""
         from .grasp_pose_estimator import fuse_multiframe_estimates
         from .kinematics_ik import CollisionChecker, M0609Kinematics
         from .motion_controller import plan_pick_trajectory
@@ -313,13 +312,13 @@ class _Job:
 
         cfg, door = self.cfg, self.door
         self.emit(f"[M0 Init] mode={self.mode} sha={self.sha} door={door} slot={self.slot} "
-                  f"target={self.p.get('target_xy_world')} classes={self.perceptor.cfg.target_class_ids}")
+                  f"target={self.p.get('target_xy_world')} model={os.path.basename(str(self.p.get('model_path')))}")
 
         # 1) 관측 자세 → 3프레임 Lock
         self.q_obs = np.radians(cfg.motion.observe_joints_deg)
         self.move(self.q_obs, 0.0, max_frames=90)
         self.step(10)
-        o = self.capture(3)
+        o = yield from self.capture(3, "observe")
         ests, f, seg = o["ests"], o["frame"], o["seg"]
         T_wb, T_wa, T_ba = o["Twb"], o["Twa"], o["Tba"]
         if f is not None and T_wb is not None:
@@ -358,7 +357,7 @@ class _Job:
                   f"clr={plan.min_clearance_m * 100:.2f}cm desc={len(plan.q_descend_path or [])} "
                   f"lift={len(plan.q_lift_path or [])} | {cand}")
         if self.mode == "pitch_rescan" and plan.ok and plan.used_pitch_deg < 89.5 and plan.T_base_grasp is not None:
-            plan, T_base_tcp, T_wb, T_wa, T_ba = self._rescan(plan, locked, T_base_tcp, T_wb, T_wa, T_ba, kin, col)
+            plan, T_base_tcp, T_wb, T_wa, T_ba = yield from self._rescan(plan, locked, T_base_tcp, T_wb, T_wa, T_ba, kin, col)
         else:
             self.emit(f"[M4/Rescan] 생략 (mode={self.mode}, plan_ok={plan.ok}, pitch={plan.used_pitch_deg:.1f}deg)")
         self.kin_ctx.update(kin=kin, T_ba=T_ba)
@@ -405,7 +404,7 @@ class _Job:
         return self._tray_load(slide, T_wb, T_ba, kin, col, common)
 
     def _rescan(self, plan, locked, T_base_tcp, T_wb, T_wa, T_ba, kin, col):
-        """[Track A - pitch_rescan] 경사 접근각이면 그 각도에서 다시 찍어 PCA/중심 보정 후 재계획"""
+        """[제너레이터] [Track A - pitch_rescan] 경사 접근각이면 그 각도에서 다시 찍어 PCA/중심 보정 후 재계획"""
         from .grasp_pose_estimator import fuse_multiframe_estimates
         from .motion_controller import plan_pick_trajectory, plan_rescan_view_pose
         from .report_viz import save_perception_report
@@ -418,7 +417,7 @@ class _Job:
             return keep
         self.move(q_view, 0.0, max_frames=80)
         self.step(8)
-        o = self.capture(2)
+        o = yield from self.capture(2, "rescan")
         f2, seg2 = o["frame"], o["seg"]
         if not (o["ests"] and o["Twb"] is not None and o["Twa"] is not None):
             if f2 is not None:
@@ -575,14 +574,46 @@ def _capture_viewport_snap(path: str) -> str:
         return ""
 
 
-def run(params: Dict[str, Any]) -> Dict[str, Any]:
-    """Isaac 안에서 vision_pick 한 번. 어떤 경우에도 dict 를 돌려주고, 끝나면 디버그 마커를 숨김"""
+def _finish() -> None:
+    """실행 끝·중단: 상태 지우고 디버그 마커 숨김 (다음 YOLO 다시 인식 화면에 색 점이 찍히지 않게)"""
+    builtins._vp_job = None
     try:
-        job = _Job(params)
-        return job.run()
-    finally:
-        try:   # 다음 YOLO(다시 인식) 화면에 색 점이 찍히지 않게
-            from .debug_viz import hide_debug_markers
-            hide_debug_markers()
-        except Exception:  # noqa: BLE001
-            pass
+        from .debug_viz import hide_debug_markers
+        hide_debug_markers()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _advance(job: "_Job", segs: Optional[List[Any]]) -> Dict[str, Any]:
+    try:
+        req = next(job.gen) if segs is None else job.gen.send(segs)
+        return {"need_detect": req}
+    except StopIteration as e:
+        _finish()
+        return {"done": True, "result": e.value}
+    except Exception:
+        _finish()
+        raise
+
+
+def start(params: Dict[str, Any]) -> Dict[str, Any]:
+    """새 실행 시작 → 첫 촬영 요청까지 진행"""
+    builtins._vp_job = None
+    job = _Job(params)
+    job.gen = job.run()
+    builtins._vp_job = job
+    return _advance(job, None)
+
+
+def resume(segs_file: str) -> Dict[str, Any]:
+    """바깥 YOLO 결과(.npz)를 받아 이어서 진행 → 다음 촬영 요청 또는 끝"""
+    from .frame_io import load_segs
+    job = getattr(builtins, "_vp_job", None)
+    if job is None:
+        return {"done": True, "result": {"ok": False, "reason": "vp_no_job", "trace": []}}
+    return _advance(job, load_segs(segs_file))
+
+
+def abort() -> Dict[str, Any]:
+    _finish()
+    return {"aborted": True}
