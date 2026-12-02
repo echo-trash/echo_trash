@@ -38,7 +38,7 @@ def run_full_vision_pick_and_load(
     repo_str = str(REPO_ROOT)
 
     code = f"""
-import builtins, importlib, json, os, site, sys, numpy as np
+import builtins, importlib, json, os, shutil, site, sys, numpy as np
 from dataclasses import replace
 import omni.kit.app
 import omni.usd
@@ -58,12 +58,17 @@ importlib.invalidate_caches()
 if {repo_str!r} in sys.path:
     sys.path.remove({repo_str!r})
 sys.path.insert(0, {repo_str!r})
-# Isaac Sim이 켜진 상태에서 git pull로 모듈이 갱신돼도 즉시 반영되도록 캐시 모듈 초기화
+# Isaac Sim(Kit)의 SourceFileLoader.path_stats 캐시가 구버전 .pyc를 재사용하는 현상 차단
+shutil.rmtree(
+    os.path.join({repo_str!r}, "src", "part3_perception", "vision_pick", "__pycache__"),
+    ignore_errors=True,
+)
 for _mk in [
     k for k in list(sys.modules.keys())
     if k == "src.part3_perception.vision_pick" or k.startswith("src.part3_perception.vision_pick.")
 ]:
     del sys.modules[_mk]
+importlib.invalidate_caches()
 
 from src.part3_perception.vision_pick.base_positioning import plan_amr_base_goal
 from src.part3_perception.vision_pick.config import VisionPickConfig
