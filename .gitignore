@@ -39,3 +39,9 @@ assets/robot/external/
 datasets/
 runs/
 docs/benchmark_results/*/vis/
+
+# Perception model weights (tracked via models/registry.yaml only)
+models/**/*.pt
+models/**/*.pth
+models/**/*.ckpt
+!models/registry.yaml

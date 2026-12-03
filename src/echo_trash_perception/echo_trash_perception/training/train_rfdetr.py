@@ -18,6 +18,9 @@ def train_rfdetr_model(
     batch_size: int = 2,
     grad_accum_steps: int = 4,
     seed: int = 42,
+    checkpoint_interval: int = 10,
+    early_stopping: bool = True,
+    lr: float = 1e-4,
 ) -> Path:
     """Train RF-DETR-Seg from COCO pretrained base weights."""
     from rfdetr import (
@@ -54,8 +57,10 @@ def train_rfdetr_model(
         epochs=epochs,
         batch_size=batch_size,
         grad_accum_steps=grad_accum_steps,
+        lr=lr,
+        checkpoint_interval=checkpoint_interval,
         num_workers=2,
-        early_stopping=True,
+        early_stopping=early_stopping,
         early_stopping_patience=5,
         eval_backend="faster_coco_eval",
         tensorboard=False,
@@ -94,6 +99,9 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--grad-accum", type=int, default=4)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--checkpoint-interval", type=int, default=10, help="Save periodic checkpoint every N epochs")
+    parser.add_argument("--no-early-stopping", action="store_true", help="Disable early stopping to run all epochs")
+    parser.add_argument("--lr", type=float, default=1e-4, help="AdamW learning rate (default 1e-4)")
     args = parser.parse_args()
 
     train_rfdetr_model(
@@ -105,6 +113,9 @@ def main() -> None:
         batch_size=args.batch_size,
         grad_accum_steps=args.grad_accum,
         seed=args.seed,
+        checkpoint_interval=args.checkpoint_interval,
+        early_stopping=not args.no_early_stopping,
+        lr=args.lr,
     )
 
 

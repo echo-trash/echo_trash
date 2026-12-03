@@ -37,6 +37,13 @@ from echo_trash_perception.dataset.schema import (
     SampleMeta,
     ViewType,
 )
+from echo_trash_perception.dataset.spatial_prior import (
+    BIKE_COLOR_VARIANTS,
+    SpatialPriorConfig,
+    place_adjacent_at_overlap,
+    sample_xy_with_overlap,
+    scale_for_target_width,
+)
 from echo_trash_perception.dataset.split_manager import stratified_group_split
 
 # ---------------------------------------------------------------------------
@@ -58,6 +65,10 @@ PROP_ASSETS = {
     "parcel_box": [
         "assets/props/cardboard_boxes/cardboard_boxes.glb",
     ],
+    "parcel_box_single": [
+        "assets/props/parcel_box_cube/box_cube_a09/simready_usd/sm_box_cube_a09_01.usd",
+        "assets/props/parcel_box_flat/box_flat_a06/simready_usd/sm_box_flat_a06_01.usd",
+    ],
     "fire_extinguisher": [
         "assets/props/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.usdc",
     ],
@@ -77,6 +88,12 @@ TIER_WEIGHTS = [
     (ClutterTier.TIER0_ISOLATED.value, 0.25),
     (ClutterTier.TIER1_DISTRACTOR.value, 0.30),
     (ClutterTier.TIER2_OCCLUSION.value, 0.30),
+    (ClutterTier.TIER3_EMPTY.value, 0.15),
+]
+TIER_WEIGHTS_V2 = [
+    (ClutterTier.TIER0_ISOLATED.value, 0.40),
+    (ClutterTier.TIER1_DISTRACTOR.value, 0.30),
+    (ClutterTier.TIER2_OCCLUSION.value, 0.15),
     (ClutterTier.TIER3_EMPTY.value, 0.15),
 ]
 
@@ -213,15 +230,21 @@ def collect_dataset(
     height: int = 480,
     seed: int = 42,
     rt_subframes: int = 4,
+    profile: str = "v1",
+    max_overlap_ratio: float = 0.05,
+    bike_prob: float = 0.15,
+    frames_per_group: int = 0,
+    max_view_dot: float = 0.92,
 ) -> None:
     """Launch Headless Isaac Sim + Replicator and collect dual-format wrist dataset."""
     from isaacsim import SimulationApp
 
+    prior_cfg = SpatialPriorConfig(max_overlap_ratio=max_overlap_ratio, bike_prob=bike_prob)
     app = SimulationApp({"headless": True, "width": width, "height": height})
     try:
         import omni.replicator.core as rep
         import omni.usd
-        from pxr import Gf, Sdf, Semantics, Usd, UsdGeom, UsdLux
+        from pxr import Gf, Sdf, Semantics, Usd, UsdGeom, UsdLux, UsdPhysics
 
         rng = random.Random(seed)
         np_rng = np.random.default_rng(seed)
@@ -253,6 +276,10 @@ def collect_dataset(
             elif "bicycle" in p_low:
                 matched_cls = "bicycle"
             if matched_cls is not None:
+                if profile == "v2" and matched_cls == "fire_extinguisher":
+                    if prim.IsA(UsdGeom.Imageable):
+                        UsdGeom.Imageable(prim).MakeInvisible()
+                    continue
                 _set_semantics(prim, matched_cls)
                 # Register top-level obstacle bounding radius in XY plane
                 if "/obstacles/" in p_low and prim.GetParent().GetName().lower() == "obstacles":
@@ -282,6 +309,12 @@ def collect_dataset(
             if class_name:
                 _set_semantics(wrapper, class_name)
                 _set_semantics(child, class_name)
+            for p in Usd.PrimRange(wrapper):
+                if p.HasAPI(UsdPhysics.RigidBodyAPI):
+                    UsdPhysics.RigidBodyAPI(p).CreateRigidBodyEnabledAttr().Set(False)
+                attr = p.GetAttribute("physics:rigidBodyEnabled")
+                if attr.IsValid():
+                    attr.Set(False)
             return wrapper
 
         def _set_xform(prim, pos_xyz, quat_wxyz=(1.0, 0.0, 0.0, 0.0), scale_xyz=(1.0, 1.0, 1.0)) -> None:
@@ -294,15 +327,22 @@ def collect_dataset(
             o_op.Set(Gf.Quatd(float(quat_wxyz[0]), Gf.Vec3d(*[float(v) for v in quat_wxyz[1:]])))
             s_op.Set(Gf.Vec3d(*[float(v) for v in scale_xyz]))
 
-        # Pool: up to 3 trash bags, 2 parcel boxes, 1 fire extinguisher, 1 bicycle
+        # Pool: up to 3 trash bags, 2~3 parcel boxes, 1 fire extinguisher, 1 bicycle
         bag_prims = []
         for i in range(3):
             rel = PROP_ASSETS["trash_bag"][i % len(PROP_ASSETS["trash_bag"])]
             bag_prims.append((_spawn_ref(f"/World/SDG_Pool/Bag_{i}", rel, "trash_bag"), rel))
-        box_prims = [
-            _spawn_ref(f"/World/SDG_Pool/Box_{i}", PROP_ASSETS["parcel_box"][0], "parcel_box")
-            for i in range(2)
-        ]
+        if profile == "v2":
+            box_rels = PROP_ASSETS["parcel_box_single"]
+            box_prims = [
+                _spawn_ref(f"/World/SDG_Pool/Box_{i}", box_rels[i % len(box_rels)], "parcel_box")
+                for i in range(3)
+            ]
+        else:
+            box_prims = [
+                _spawn_ref(f"/World/SDG_Pool/Box_{i}", PROP_ASSETS["parcel_box"][0], "parcel_box")
+                for i in range(2)
+            ]
         ext_prim = _spawn_ref(
             "/World/SDG_Pool/Extinguisher_0",
             PROP_ASSETS["fire_extinguisher"][0],
@@ -314,24 +354,77 @@ def collect_dataset(
             "bicycle",
         )
 
+        def _measure_unit_xy_width(prim) -> float:
+            _set_xform(prim, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+            app.update()
+            cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+            bb = cache.ComputeWorldBound(prim).ComputeAlignedRange()
+            if bb.IsEmpty():
+                return 0.30
+            sz = bb.GetMax() - bb.GetMin()
+            return float(max(sz[0], sz[1]))
+
+        w_bag_unit = _measure_unit_xy_width(bag_prims[0][0]) if profile == "v2" else 0.79
+        w_box_units = [_measure_unit_xy_width(bp) for bp in box_prims] if profile == "v2" else [1.75] * len(box_prims)
+        w_ext_unit = _measure_unit_xy_width(ext_prim) if profile == "v2" else 0.37
+        w_bike_unit = _measure_unit_xy_width(bike_prim) if profile == "v2" else 3.61
+        if profile == "v2":
+            print(
+                f"[SDG-v2] Unit XY widths (m): bag={w_bag_unit:.3f}, boxes={[round(x, 3) for x in w_box_units]}, "
+                f"ext={w_ext_unit:.3f}, bike={w_bike_unit:.3f}",
+                flush=True,
+            )
+
         # Wrist camera (RealSense D455 approximate optics) + optional attached gripper
         cam_prim = UsdGeom.Camera.Define(stage, "/World/SDG_WristCam")
         cam_prim.CreateFocalLengthAttr(1.93)
         cam_prim.CreateHorizontalApertureAttr(3.896)
         cam_prim.CreateClippingRangeAttr(Gf.Vec2f(0.05, 50.0))
 
-        # Procedural wrist-mounted gripper fingers matching real D455 lower-frame occlusion
+        # Wrist-mounted gripper rig matching real D455 lower-frame occlusion
         gripper_prim = UsdGeom.Xform.Define(stage, "/World/SDG_WristCam/GripperRig").GetPrim()
-        for fname, sx_pos in (("FingerLeft", -0.095), ("FingerRight", 0.095)):
-            fc = UsdGeom.Cube.Define(stage, f"/World/SDG_WristCam/GripperRig/{fname}")
-            fc.CreateSizeAttr(1.0)
-            fc.CreateDisplayColorAttr([Gf.Vec3f(0.08, 0.09, 0.11)])
-            _set_xform(fc.GetPrim(), pos_xyz=(sx_pos, -0.095, -0.17), scale_xyz=(0.032, 0.09, 0.12))
-        housing = UsdGeom.Cube.Define(stage, "/World/SDG_WristCam/GripperRig/Housing")
-        housing.CreateSizeAttr(1.0)
-        housing.CreateDisplayColorAttr([Gf.Vec3f(0.65, 0.67, 0.70)])
-        _set_xform(housing.GetPrim(), pos_xyz=(0.0, -0.115, -0.13), scale_xyz=(0.14, 0.05, 0.06))
-        _set_xform(gripper_prim, pos_xyz=(0.0, 0.0, 0.0), scale_xyz=(1.0, 1.0, 1.0))
+        if profile == "v2":
+            # Exact T_cam_to_part row-major 4x4 transforms measured directly from live Arm AMR (mobile_manipulator.usd)
+            grip_dir = _REPO_ROOT / "assets/robots/grippers/2fgp20_custom"
+            R_cam_grip = [
+                (0.0, 0.1736, -0.9848, 0.0),
+                (-1.0, 0.0, 0.0, 0.0),
+                (0.0, 0.9848, 0.1736, 0.0),
+            ]
+            parts = [
+                ("HousingCAD", grip_dir / "2FGP20_original_cad.usd", (-0.0115, -0.1306, 0.0785, 1.0)),
+                ("FingerLeft", grip_dir / "2fgp20_curved_finger_left.usd", (-0.0715, -0.1306, 0.0785, 1.0)),
+                ("FingerRight", grip_dir / "2fgp20_curved_finger.usd", (0.0485, -0.1306, 0.0785, 1.0)),
+            ]
+            for pname, ppath, t_row in parts:
+                if ppath.is_file():
+                    cp = stage.DefinePrim(f"/World/SDG_WristCam/GripperRig/{pname}", "Xform")
+                    cp.GetReferences().AddReference(str(ppath))
+                    m4 = Gf.Matrix4d(
+                        *R_cam_grip[0],
+                        *R_cam_grip[1],
+                        *R_cam_grip[2],
+                        *t_row,
+                    )
+                    UsdGeom.Xformable(cp).AddTransformOp().Set(m4)
+            for p in Usd.PrimRange(gripper_prim):
+                if p.HasAPI(UsdPhysics.RigidBodyAPI):
+                    UsdPhysics.RigidBodyAPI(p).CreateRigidBodyEnabledAttr().Set(False)
+                attr = p.GetAttribute("physics:rigidBodyEnabled")
+                if attr.IsValid():
+                    attr.Set(False)
+            _set_xform(gripper_prim, pos_xyz=(0.0, 0.0, 0.0), scale_xyz=(1.0, 1.0, 1.0))
+        else:
+            for fname, sx_pos in (("FingerLeft", -0.095), ("FingerRight", 0.095)):
+                fc = UsdGeom.Cube.Define(stage, f"/World/SDG_WristCam/GripperRig/{fname}")
+                fc.CreateSizeAttr(1.0)
+                fc.CreateDisplayColorAttr([Gf.Vec3f(0.08, 0.09, 0.11)])
+                _set_xform(fc.GetPrim(), pos_xyz=(sx_pos, -0.095, -0.17), scale_xyz=(0.032, 0.09, 0.12))
+            housing = UsdGeom.Cube.Define(stage, "/World/SDG_WristCam/GripperRig/Housing")
+            housing.CreateSizeAttr(1.0)
+            housing.CreateDisplayColorAttr([Gf.Vec3f(0.65, 0.67, 0.70)])
+            _set_xform(housing.GetPrim(), pos_xyz=(0.0, -0.115, -0.13), scale_xyz=(0.14, 0.05, 0.06))
+            _set_xform(gripper_prim, pos_xyz=(0.0, 0.0, 0.0), scale_xyz=(1.0, 1.0, 1.0))
 
         # Corridor randomization light
         dr_light = UsdLux.SphereLight.Define(stage, "/World/SDG_DR_Light")
@@ -394,9 +487,13 @@ def collect_dataset(
         metas: List[SampleMeta] = []
 
         door_names = list(DOOR_ZONES.keys())
-        # Group every 3 frames into one scene_group for leak-free splitting
-        frames_per_group = 3
+        # Group frames into scene_groups for leak-free splitting (v1 default 3, v2 default 2)
+        if frames_per_group <= 0:
+            frames_per_group = 2 if profile == "v2" else 3
         n_groups = math.ceil(num_frames / frames_per_group)
+        viewpoint_records: List[Dict[str, object]] = []
+        within_group_dots: List[float] = []
+        rejected_view_count = 0
         frame_idx = 0
 
         print(f"[SDG] Collecting {num_frames} frames ({n_groups} scene groups)...", flush=True)
@@ -410,7 +507,7 @@ def collect_dataset(
             inward = np.array(inward_xy_t, dtype=float)
             side = np.array([-inward[1], inward[0]], dtype=float)
 
-            tier = _weighted_choice(rng, TIER_WEIGHTS)
+            tier = _weighted_choice(rng, TIER_WEIGHTS_V2 if profile == "v2" else TIER_WEIGHTS)
             primary_view = _weighted_choice(rng, VIEW_WEIGHTS)
             scene_group = f"g{g_idx:04d}_{door}_{primary_view}_{tier}"
 
@@ -425,98 +522,257 @@ def collect_dataset(
             occupied: List[Tuple[np.ndarray, float]] = list(static_occupied)
             bag_positions: List[np.ndarray] = []
 
-            # 1. Place trash bag(s) according to ClutterTier
-            if tier == ClutterTier.TIER3_EMPTY.value:
-                n_bags = 0
-                bag_pose = BagPose.NONE.value
-            elif tier == ClutterTier.TIER2_OCCLUSION.value:
-                n_bags = rng.choice([1, 2, 3])
-                bag_pose = BagPose.FALLEN.value if rng.random() < 0.35 else BagPose.STANDING.value
-            else:
-                n_bags = 1
-                bag_pose = BagPose.FALLEN.value if rng.random() < 0.30 else BagPose.STANDING.value
+            if profile == "v2":
+                ov = prior_cfg.max_overlap_ratio
+                FLOOR_Z = 0.010
+                w_bag_diam = 0.550  # full-trash-bag-tied.usd is Y-up (X diam = 0.550m, Y height = 0.791m)
 
-            for bi in range(n_bags):
-                bp, rel = bag_prims[bi]
-                xy = _sample_non_overlapping(
-                    zone_xy, inward, side, occupied, radius=0.13,
-                    inward_range=(-0.02, 0.30 if bi == 0 else 0.42),
-                    side_range=(-0.22, 0.22) if bi == 0 else (-0.34, 0.34),
+                def _ground_v2(prim, pos_xy, quat_wxyz, scale_xyz) -> None:
+                    _set_xform(prim, (pos_xy[0], pos_xy[1], 0.20), quat_wxyz, scale_xyz)
+                    app.update()
+                    gc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+                    g_bb = gc.ComputeWorldBound(prim).ComputeAlignedRange()
+                    if not g_bb.IsEmpty():
+                        min_z = float(g_bb.GetMin()[2])
+                        _set_xform(prim, (pos_xy[0], pos_xy[1], 0.20 + (FLOOR_Z - min_z)), quat_wxyz, scale_xyz)
+
+                # 1. Extinguisher: 1 per door near left or right side anchor with small jitter
+                # Use square-base diagonal radius (~1.35x half-width) so corners never clip neighbors
+                ext_sign = rng.choice([-1.0, 1.0])
+                ext_xy = (
+                    zone_xy
+                    + side * (ext_sign * prior_cfg.ext_side_offset_m + rng.uniform(-prior_cfg.ext_jitter_m, prior_cfg.ext_jitter_m))
+                    + inward * (prior_cfg.ext_inward_offset_m + rng.uniform(-0.04, 0.06))
                 )
-                if xy is None:
-                    continue
-                occupied.append((xy, 0.13))
-                bag_positions.append(xy)
+                r_ext = 0.5 * w_ext_unit * 1.35
+                occupied.append((ext_xy, r_ext))
+                _ground_v2(ext_prim, ext_xy, _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)), (1.0, 1.0, 1.0))
 
-                yaw = rng.uniform(0.0, 360.0)
-                if bag_pose == BagPose.FALLEN.value:
-                    tilt = rng.uniform(65.0, 90.0)
-                    q = _euler_xyz_to_quat_wxyz(tilt, 0.0, yaw)
-                    z_h = 0.11
+                # 2. Trash bag(s): width 30~40 cm, Y-up asset (STANDING=rx90, FALLEN=rx0, LEANING=rx68)
+                if tier == ClutterTier.TIER3_EMPTY.value:
+                    n_bags = 0
+                    bag_pose = BagPose.NONE.value
+                elif tier == ClutterTier.TIER2_OCCLUSION.value:
+                    n_bags = rng.choice([1, 2, 3])
+                    bag_pose = BagPose.FALLEN.value if rng.random() < 0.35 else BagPose.STANDING.value
                 else:
-                    q = _euler_xyz_to_quat_wxyz(rng.uniform(-5.0, 5.0), rng.uniform(-5.0, 5.0), yaw)
-                    z_h = 0.0
-                jitter = rng.uniform(0.85, 1.15)
-                _set_xform(bp, (xy[0], xy[1], z_h), q, _bag_scale(rel, jitter))
+                    n_bags = 1
+                    bag_pose = BagPose.FALLEN.value if rng.random() < 0.30 else BagPose.STANDING.value
 
-            # 2. Place distractors according to ClutterTier (strictly inside corridor half-space)
-            if tier in (ClutterTier.TIER1_DISTRACTOR.value, ClutterTier.TIER2_OCCLUSION.value, ClutterTier.TIER3_EMPTY.value):
-                # Parcel boxes (1~2)
-                n_boxes = rng.choice([1, 2]) if tier != ClutterTier.TIER1_DISTRACTOR.value else 1
-                for bxi in range(n_boxes):
-                    xy = _sample_non_overlapping(
-                        zone_xy, inward, side, occupied, radius=0.22,
-                        inward_range=(0.08, 0.58),
-                        side_range=(-0.55, 0.55),
-                    )
-                    if xy is not None:
-                        occupied.append((xy, 0.22))
-                        sc = rng.uniform(0.24, 0.36)
-                        _set_xform(
-                            box_prims[bxi],
-                            (xy[0], xy[1], 0.0),
-                            _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
-                            (sc, sc, sc),
+                for bi in range(n_bags):
+                    bp, _ = bag_prims[bi]
+                    w_bag = rng.uniform(prior_cfg.bag_width_min_m, prior_cfg.bag_width_max_m)
+                    r_bag = 0.5 * w_bag
+                    # Fallen bags occupy ~1.35x larger footprint along their length
+                    r_bag_eff = r_bag * 1.35 if bag_pose == BagPose.FALLEN.value else r_bag
+                    s_bag = scale_for_target_width(w_bag_diam, w_bag)
+                    # Occasional leaning on extinguisher (15% on first bag, standing only)
+                    leaning = (bi == 0 and bag_pose == BagPose.STANDING.value and tier != ClutterTier.TIER0_ISOLATED.value and rng.random() < 0.15)
+                    if leaning:
+                        xy = place_adjacent_at_overlap(ext_xy, r_ext, r_bag, -ext_sign * side, overlap_ratio=ov)
+                    else:
+                        xy = sample_xy_with_overlap(
+                            rng, zone_xy, inward, side, occupied, radius=r_bag_eff,
+                            inward_range=(-0.02, prior_cfg.bag_zone_inward_max_m if bi == 0 else 0.42),
+                            side_range=(-prior_cfg.bag_zone_side_max_m, prior_cfg.bag_zone_side_max_m) if bi == 0 else (-0.36, 0.36),
+                            max_overlap_ratio=ov,
                         )
-                # Fire extinguisher (50% chance, non-overlapping with existing fixed ones)
-                if rng.random() < 0.50:
+                    if xy is None:
+                        continue
+                    occupied.append((xy, r_bag_eff))
+                    bag_positions.append(xy)
+                    yaw = rng.uniform(0.0, 360.0)
+                    if leaning:
+                        lean_yaw = math.degrees(math.atan2(ext_sign * side[1], ext_sign * side[0]))
+                        q = _euler_xyz_to_quat_wxyz(rng.uniform(65.0, 75.0), 0.0, lean_yaw)
+                    elif bag_pose == BagPose.FALLEN.value:
+                        q = _euler_xyz_to_quat_wxyz(rng.uniform(-12.0, 12.0), 0.0, yaw)
+                    else:
+                        q = _euler_xyz_to_quat_wxyz(90.0 + rng.uniform(-5.0, 5.0), rng.uniform(-5.0, 5.0), yaw)
+                    _ground_v2(bp, xy, q, (s_bag, s_bag, s_bag))
+
+                # 3. Parcel boxes (mostly 0~1, rarely 2; clustered or spread, 20~50 cm width)
+                if tier in (ClutterTier.TIER1_DISTRACTOR.value, ClutterTier.TIER2_OCCLUSION.value, ClutterTier.TIER3_EMPTY.value):
+                    r_bc = rng.random()
+                    acc_bc = 0.0
+                    n_boxes = 0
+                    for cnt, wt in prior_cfg.box_count_weights:
+                        acc_bc += wt
+                        if r_bc <= acc_bc:
+                            n_boxes = cnt
+                            break
+                    clustered = (n_boxes > 1 and rng.random() < 0.50)
+                    corridor_yaw = math.degrees(math.atan2(side[1], side[0]))
+                    anchor_box: Optional[Tuple[np.ndarray, float]] = None
+                    for bxi in range(n_boxes):
+                        w_box = rng.uniform(prior_cfg.box_width_min_m, prior_cfg.box_width_max_m)
+                        # Use square diagonal radius (~1.35x half-width) so box corners never clip bags/extinguisher
+                        r_box = 0.5 * w_box * 1.35
+                        s_box = scale_for_target_width(w_box_units[bxi], w_box)
+                        xy = None
+                        if clustered and anchor_box is not None:
+                            for d_vec in (side, -side, inward):
+                                cand = place_adjacent_at_overlap(anchor_box[0], anchor_box[1], r_box, d_vec, overlap_ratio=ov)
+                                if float(np.dot(cand - zone_xy, inward)) >= -0.18 + r_box:
+                                    xy = cand
+                                    break
+                        if xy is None:
+                            xy = sample_xy_with_overlap(
+                                rng, zone_xy, inward, side, occupied, radius=r_box,
+                                inward_range=(0.04, 0.52),
+                                side_range=(-0.62, 0.62),
+                                max_overlap_ratio=ov,
+                            )
+                        if xy is not None:
+                            occupied.append((xy, r_box))
+                            if anchor_box is None:
+                                anchor_box = (xy, r_box)
+                            yaw = corridor_yaw + rng.uniform(-15.0, 15.0)
+                            _ground_v2(box_prims[bxi], xy, _euler_xyz_to_quat_wxyz(0.0, 0.0, yaw), (s_box, s_box, s_box))
+
+                # 4. Bicycle (1 per door, ~15% prob, 1.65m ±10%, wall-parallel, tint, STRICT AABB overlap & wall check)
+                if rng.random() < prior_cfg.bike_prob:
+                    s_bike = scale_for_target_width(w_bike_unit, 1.65) * rng.uniform(prior_cfg.bike_scale_min, prior_cfg.bike_scale_max)
+                    bike_sign = -ext_sign
+                    tint = rng.choice(BIKE_COLOR_VARIANTS)
+                    for p in Usd.PrimRange(bike_prim):
+                        if p.IsA(UsdGeom.Gprim):
+                            UsdGeom.Gprim(p).CreateDisplayColorAttr([Gf.Vec3f(*tint)])
+                    placed_bike = False
+                    # Compute AABBs of all currently placed props for strict <=5% overlap verification
+                    app.update()
+                    ab_cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+                    placed_bbs = []
+                    for pp in [ext_prim] + [bp for bp, _ in bag_prims] + box_prims:
+                        bb = ab_cache.ComputeWorldBound(pp).ComputeAlignedRange()
+                        if not bb.IsEmpty() and float(bb.GetMin()[2]) > -2.0:
+                            placed_bbs.append((np.array(bb.GetMin()[:2], dtype=float), np.array(bb.GetMax()[:2], dtype=float)))
+                    for _ in range(18):
+                        # Keep bike further inward (0.42~0.65m) and away from side corner walls (0.45~0.62m)
+                        bike_xy = zone_xy + side * (bike_sign * rng.uniform(0.45, 0.62)) + inward * rng.uniform(0.42, 0.65)
+                        corridor_yaw = math.degrees(math.atan2(side[1], side[0])) + rng.uniform(-6.0, 6.0)
+                        _set_xform(bike_prim, (bike_xy[0], bike_xy[1], FLOOR_Z), _euler_xyz_to_quat_wxyz(90.0, 0.0, corridor_yaw), (s_bike, s_bike, s_bike))
+                        app.update()
+                        ab_cache.Clear()
+                        bbb = ab_cache.ComputeWorldBound(bike_prim).ComputeAlignedRange()
+                        if bbb.IsEmpty():
+                            continue
+                        bmn, bmx = np.array(bbb.GetMin()[:2], dtype=float), np.array(bbb.GetMax()[:2], dtype=float)
+                        # Check wall plane: all 4 AABB corners must stay >= 0.04m inside corridor (wall at inward = -0.22)
+                        corners = [np.array([bmn[0], bmn[1]]), np.array([bmn[0], bmx[1]]), np.array([bmx[0], bmn[1]]), np.array([bmx[0], bmx[1]])]
+                        if min(float(np.dot(c - zone_xy, inward)) for c in corners) < -0.18:
+                            continue
+                        # Check strict <=5% 2D AABB overlap against every placed object
+                        overlap_bad = False
+                        b_area = max(1e-6, float((bmx[0] - bmn[0]) * (bmx[1] - bmn[1])))
+                        for pmn, pmx in placed_bbs:
+                            ox = max(0.0, min(bmx[0], pmx[0]) - max(bmn[0], pmn[0]))
+                            oy = max(0.0, min(bmx[1], pmx[1]) - max(bmn[1], pmn[1]))
+                            if ox * oy > 0.0:
+                                p_area = max(1e-6, float((pmx[0] - pmn[0]) * (pmx[1] - pmn[1])))
+                                if (ox * oy) / min(b_area, p_area) > prior_cfg.max_overlap_ratio:
+                                    overlap_bad = True
+                                    break
+                        if not overlap_bad:
+                            placed_bike = True
+                            break
+                    if not placed_bike:
+                        _hide(bike_prim)
+            else:
+                # --- v1 legacy placement (100% preserved) ---
+                # 1. Place trash bag(s) according to ClutterTier
+                if tier == ClutterTier.TIER3_EMPTY.value:
+                    n_bags = 0
+                    bag_pose = BagPose.NONE.value
+                elif tier == ClutterTier.TIER2_OCCLUSION.value:
+                    n_bags = rng.choice([1, 2, 3])
+                    bag_pose = BagPose.FALLEN.value if rng.random() < 0.35 else BagPose.STANDING.value
+                else:
+                    n_bags = 1
+                    bag_pose = BagPose.FALLEN.value if rng.random() < 0.30 else BagPose.STANDING.value
+
+                for bi in range(n_bags):
+                    bp, rel = bag_prims[bi]
                     xy = _sample_non_overlapping(
-                        zone_xy, inward, side, occupied, radius=0.16,
-                        inward_range=(0.06, 0.55),
-                        side_range=(-0.55, 0.55),
+                        zone_xy, inward, side, occupied, radius=0.13,
+                        inward_range=(-0.02, 0.30 if bi == 0 else 0.42),
+                        side_range=(-0.22, 0.22) if bi == 0 else (-0.34, 0.34),
                     )
-                    if xy is not None:
-                        occupied.append((xy, 0.16))
-                        _set_xform(
-                            ext_prim,
-                            (xy[0], xy[1], 0.0),
-                            _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
-                            (1.0, 1.0, 1.0),
+                    if xy is None:
+                        continue
+                    occupied.append((xy, 0.13))
+                    bag_positions.append(xy)
+
+                    yaw = rng.uniform(0.0, 360.0)
+                    if bag_pose == BagPose.FALLEN.value:
+                        tilt = rng.uniform(65.0, 90.0)
+                        q = _euler_xyz_to_quat_wxyz(tilt, 0.0, yaw)
+                        z_h = 0.11
+                    else:
+                        q = _euler_xyz_to_quat_wxyz(rng.uniform(-5.0, 5.0), rng.uniform(-5.0, 5.0), yaw)
+                        z_h = 0.0
+                    jitter = rng.uniform(0.85, 1.15)
+                    _set_xform(bp, (xy[0], xy[1], z_h), q, _bag_scale(rel, jitter))
+
+                # 2. Place distractors according to ClutterTier (strictly inside corridor half-space)
+                if tier in (ClutterTier.TIER1_DISTRACTOR.value, ClutterTier.TIER2_OCCLUSION.value, ClutterTier.TIER3_EMPTY.value):
+                    # Parcel boxes (1~2)
+                    n_boxes = rng.choice([1, 2]) if tier != ClutterTier.TIER1_DISTRACTOR.value else 1
+                    for bxi in range(n_boxes):
+                        xy = _sample_non_overlapping(
+                            zone_xy, inward, side, occupied, radius=0.22,
+                            inward_range=(0.08, 0.58),
+                            side_range=(-0.55, 0.55),
                         )
-                # Bicycle (55% chance, kept well inside corridor & parallel-ish to wall so wheels never clip wall)
-                if rng.random() < 0.55:
-                    xy = _sample_non_overlapping(
-                        zone_xy, inward, side, occupied, radius=0.38,
-                        inward_range=(0.28, 0.72),
-                        side_range=(-0.65, 0.65),
-                    )
-                    if xy is not None:
-                        occupied.append((xy, 0.38))
-                        # Align roughly along corridor direction (±35 deg) & stand upright (Y-up GLB -> rx=90 deg)
-                        corridor_yaw = math.degrees(math.atan2(side[1], side[0])) + rng.uniform(-35.0, 35.0)
-                        _set_xform(
-                            bike_prim,
-                            (xy[0], xy[1], 0.0),
-                            _euler_xyz_to_quat_wxyz(90.0, 0.0, corridor_yaw),
-                            (1.0, 1.0, 1.0),
+                        if xy is not None:
+                            occupied.append((xy, 0.22))
+                            sc = rng.uniform(0.24, 0.36)
+                            _set_xform(
+                                box_prims[bxi],
+                                (xy[0], xy[1], 0.0),
+                                _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
+                                (sc, sc, sc),
+                            )
+                    # Fire extinguisher (50% chance, non-overlapping with existing fixed ones)
+                    if rng.random() < 0.50:
+                        xy = _sample_non_overlapping(
+                            zone_xy, inward, side, occupied, radius=0.16,
+                            inward_range=(0.06, 0.55),
+                            side_range=(-0.55, 0.55),
                         )
+                        if xy is not None:
+                            occupied.append((xy, 0.16))
+                            _set_xform(
+                                ext_prim,
+                                (xy[0], xy[1], 0.0),
+                                _euler_xyz_to_quat_wxyz(0.0, 0.0, rng.uniform(0.0, 360.0)),
+                                (1.0, 1.0, 1.0),
+                            )
+                    # Bicycle (55% chance, kept well inside corridor & parallel-ish to wall so wheels never clip wall)
+                    if rng.random() < 0.55:
+                        xy = _sample_non_overlapping(
+                            zone_xy, inward, side, occupied, radius=0.38,
+                            inward_range=(0.28, 0.72),
+                            side_range=(-0.65, 0.65),
+                        )
+                        if xy is not None:
+                            occupied.append((xy, 0.38))
+                            # Align roughly along corridor direction (±35 deg) & stand upright (Y-up GLB -> rx=90 deg)
+                            corridor_yaw = math.degrees(math.atan2(side[1], side[0])) + rng.uniform(-35.0, 35.0)
+                            _set_xform(
+                                bike_prim,
+                                (xy[0], xy[1], 0.0),
+                                _euler_xyz_to_quat_wxyz(90.0, 0.0, corridor_yaw),
+                                (1.0, 1.0, 1.0),
+                            )
 
             # 3. Capture frames_per_group camera variations within this scene_group
             focus_xy = bag_positions[0] if bag_positions else zone_xy
+            group_rays: List[np.ndarray] = []
+            group_views: List[str] = []
             for sub_i in range(frames_per_group):
                 if frame_idx >= num_frames:
                     break
-                view = primary_view if sub_i == 0 else _weighted_choice(rng, VIEW_WEIGHTS)
 
                 # Randomize corridor lighting intensity & position
                 light_xy = zone_xy + inward * rng.uniform(-0.4, 0.8) + side * rng.uniform(-0.8, 0.8)
@@ -525,32 +781,83 @@ def collect_dataset(
                 temp_rgb = rng.choice([(1.0, 0.96, 0.90), (0.94, 0.97, 1.0), (1.0, 1.0, 1.0)])
                 dr_light.GetColorAttr().Set(Gf.Vec3f(*temp_rgb))
 
-                # Place wrist camera inside operational envelope (matching real M0609 wrist height)
-                if view == ViewType.TOPDOWN.value:
-                    cam_h = rng.uniform(0.74, 1.05)
-                    cam_xy = focus_xy + np.array([rng.uniform(-0.16, 0.16), rng.uniform(-0.16, 0.16)])
-                    cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
-                    target_pos = np.array([focus_xy[0] + rng.uniform(-0.08, 0.08), focus_xy[1] + rng.uniform(-0.08, 0.08), 0.10])
-                    roll_deg = rng.uniform(0.0, 360.0)
-                    show_gripper = True
-                elif view == ViewType.TILTED.value:
-                    dist_h = rng.uniform(0.42, 0.78)
-                    cam_h = rng.uniform(0.55, 0.85)
-                    lat = rng.uniform(-0.25, 0.25)
-                    cam_xy = focus_xy + inward * dist_h + side * lat
-                    cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
-                    target_pos = np.array([focus_xy[0], focus_xy[1], rng.uniform(0.08, 0.18)])
-                    roll_deg = rng.uniform(-20.0, 20.0)
-                    show_gripper = True
-                else:  # ViewType.SCAN
-                    dist_h = rng.uniform(0.70, 1.40)
-                    cam_h = rng.uniform(0.78, 1.10)
-                    lat = rng.uniform(-0.35, 0.35)
-                    cam_xy = focus_xy + inward * dist_h + side * lat
-                    cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
-                    target_pos = np.array([focus_xy[0], focus_xy[1], rng.uniform(0.10, 0.20)])
-                    roll_deg = rng.uniform(-8.0, 8.0)
-                    show_gripper = rng.random() < 0.7
+                # Sample camera pose; in v2 enforce view-ray dot-product deduplication (dot <= max_view_dot)
+                max_tries = 25 if profile == "v2" else 1
+                chosen_ray = np.array([0.0, 0.0, 1.0])
+                for attempt in range(max_tries):
+                    if sub_i == 0:
+                        view = primary_view
+                    elif profile == "v2" and frames_per_group <= 3:
+                        remaining = [v for v, _ in VIEW_WEIGHTS if v not in group_views]
+                        view = rng.choice(remaining) if remaining else _weighted_choice(rng, VIEW_WEIGHTS)
+                    else:
+                        view = _weighted_choice(rng, VIEW_WEIGHTS)
+
+                    if view == ViewType.TOPDOWN.value:
+                        cam_h = rng.uniform(0.74, 1.08)
+                        xy_span = 0.24 if profile == "v2" else 0.16
+                        cam_xy = focus_xy + np.array([rng.uniform(-xy_span, xy_span), rng.uniform(-xy_span, xy_span)])
+                        if profile == "v2":
+                            # Keep camera + attached gripper >= 30 cm clear of wall plane (wall at inward = -0.22)
+                            d_in_cam = float(np.dot(cam_xy - zone_xy, inward))
+                            if d_in_cam < 0.08:
+                                cam_xy = cam_xy + inward * (0.08 - d_in_cam)
+                        cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
+                        target_pos = np.array([focus_xy[0] + rng.uniform(-0.08, 0.08), focus_xy[1] + rng.uniform(-0.08, 0.08), 0.10])
+                        roll_deg = rng.uniform(0.0, 360.0)
+                        show_gripper = True
+                    elif view == ViewType.TILTED.value:
+                        dist_h = rng.uniform(0.35, 0.95) if profile == "v2" else rng.uniform(0.42, 0.78)
+                        cam_h = rng.uniform(0.52, 0.88)
+                        lat = rng.uniform(-0.35, 0.35) if profile == "v2" else rng.uniform(-0.25, 0.25)
+                        cam_xy = focus_xy + inward * dist_h + side * lat
+                        if profile == "v2":
+                            d_in_cam = float(np.dot(cam_xy - zone_xy, inward))
+                            if d_in_cam < 0.12:
+                                cam_xy = cam_xy + inward * (0.12 - d_in_cam)
+                        cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
+                        target_pos = np.array([focus_xy[0], focus_xy[1], rng.uniform(0.08, 0.18)])
+                        roll_deg = rng.uniform(-20.0, 20.0)
+                        show_gripper = True
+                    else:  # ViewType.SCAN
+                        dist_h = rng.uniform(0.55, 1.65) if profile == "v2" else rng.uniform(0.70, 1.40)
+                        cam_h = rng.uniform(0.75, 1.12)
+                        lat = rng.uniform(-0.45, 0.45) if profile == "v2" else rng.uniform(-0.35, 0.35)
+                        cam_xy = focus_xy + inward * dist_h + side * lat
+                        cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
+                        target_pos = np.array([focus_xy[0], focus_xy[1], rng.uniform(0.10, 0.20)])
+                        roll_deg = rng.uniform(-8.0, 8.0)
+                        show_gripper = rng.random() < 0.7
+
+                    ray = cam_pos - target_pos
+                    ray = ray / max(1e-6, float(np.linalg.norm(ray)))
+                    chosen_ray = ray
+                    if profile != "v2" or not group_rays:
+                        break
+                    max_d = max(float(np.dot(ray, prev)) for prev in group_rays)
+                    if max_d <= max_view_dot:
+                        break
+                    rejected_view_count += 1
+
+                for prev in group_rays:
+                    within_group_dots.append(float(np.dot(chosen_ray, prev)))
+                group_rays.append(chosen_ray)
+                group_views.append(view)
+                # Express ray in door-local (inward, side, up) coordinates for presentation visualization
+                ray_local = [
+                    float(np.dot(chosen_ray[:2], inward)),
+                    float(np.dot(chosen_ray[:2], side)),
+                    float(chosen_ray[2]),
+                ]
+                viewpoint_records.append(
+                    {
+                        "frame_idx": frame_idx,
+                        "scene_group": scene_group,
+                        "view_type": view,
+                        "ray_local": [round(v, 4) for v in ray_local],
+                        "roll_deg": round(float(roll_deg), 1),
+                    }
+                )
 
                 if show_gripper:
                     _set_xform(gripper_prim, pos_xyz=(0.0, 0.0, 0.0), scale_xyz=(1.0, 1.0, 1.0))
@@ -614,6 +921,28 @@ def collect_dataset(
         splits = stratified_group_split(metas, train_ratio=0.70, val_ratio=0.15, test_ratio=0.15, seed=seed)
         counts = export_dual_dataset(out_dir, splits, raw_images, raw_instances)
         _save_gt_sanity_grid(out_dir / "gt_sanity_grid.png", raw_images, raw_instances, metas)
+        import json as _json
+        (out_dir / "viewpoint_stats.json").write_text(
+            _json.dumps(
+                {
+                    "profile": profile,
+                    "frames_per_group": frames_per_group,
+                    "n_groups": n_groups,
+                    "max_view_dot": max_view_dot,
+                    "rejected_duplicate_views": rejected_view_count,
+                    "within_group_dots": [round(d, 4) for d in within_group_dots],
+                    "records": viewpoint_records,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(
+            f"[SDG] Viewpoint stats saved: {len(within_group_dots)} pairs, "
+            f"max_dot={max(within_group_dots) if within_group_dots else 0.0:.3f}, "
+            f"rejected={rejected_view_count}",
+            flush=True,
+        )
 
         print(
             f"[SDG] DONE -> {out_dir} | total={counts['images']} imgs, {counts['annotations']} anns | "
@@ -639,6 +968,11 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rt-subframes", type=int, default=4)
+    parser.add_argument("--profile", choices=("v1", "v2"), default="v1", help="Placement grammar profile (v1=legacy, v2=spatial prior)")
+    parser.add_argument("--max-overlap-ratio", type=float, default=0.05, help="v2 surface overlap ratio (default 0.05)")
+    parser.add_argument("--bike-prob", type=float, default=0.15, help="v2 bicycle spawn probability per door")
+    parser.add_argument("--frames-per-group", type=int, default=0, help="Frames per scene_group (0=auto: 3 for v1, 2 for v2)")
+    parser.add_argument("--max-view-dot", type=float, default=0.92, help="v2 max allowed view-ray dot product within a group")
     args = parser.parse_args()
     collect_dataset(
         out_dir=args.out.resolve(),
@@ -647,6 +981,11 @@ def main() -> None:
         height=args.height,
         seed=args.seed,
         rt_subframes=args.rt_subframes,
+        profile=args.profile,
+        max_overlap_ratio=args.max_overlap_ratio,
+        bike_prob=args.bike_prob,
+        frames_per_group=args.frames_per_group,
+        max_view_dot=args.max_view_dot,
     )
 
 

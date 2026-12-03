@@ -39,7 +39,7 @@ TOPIC_DEPTH = "/arm_robot/wrist_camera/depth/image_rect_raw"
 TOPIC_INFO = "/arm_robot/wrist_camera/camera_info"
 CAM_PRIM = "/World/arm_amr/m0609_2fgp20/Tool_2FGP20/Housing/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
 BAG_CLASS = "trash_bag"
-CONF_MIN = 0.35
+CONF_MIN = float(os.environ.get("ECHO_VISION_CONF", "0.35"))
 IMGSZ = 640
 MASK_ERODE_PX = 3                 # 마스크 가장자리(바닥·벽 섞임) 깎기
 # 화면 양쪽 가장자리 = 열린 그리퍼 손가락 패드가 항상 보이는 곳 (640x360 기준 x < 110, x > 530)
@@ -63,10 +63,53 @@ TARGET_JSON = ROOT / "assets/robot/mobile_manipulator/test_results/nav_bag_targe
 OUT_DIR = ROOT / "assets/robot/mobile_manipulator/test_results/yolo"
 
 
-def weights_path() -> Path:
-    """v9 가중치 위치. 없으면 Part 3 브랜치에서 캐시로 꺼냄 (git show, 저장소 파일은 안 바꿈)"""
-    if os.environ.get("ECHO_YOLO_WEIGHTS"):
-        return Path(os.environ["ECHO_YOLO_WEIGHTS"])
+MODEL_ALIASES = {
+    "v2": "legacy_v2",
+    "v6": "legacy_v6",
+    "v9": "legacy_v9",
+}
+MODEL_REGISTRY_PATH = ROOT / "models/registry.yaml"
+
+
+def _load_model_registry() -> dict:
+    if not MODEL_REGISTRY_PATH.is_file():
+        return {}
+    try:
+        import yaml
+        data = yaml.safe_load(MODEL_REGISTRY_PATH.read_text(encoding="utf-8")) or {}
+        return data.get("models", {}) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def weights_path(model_spec: str = "") -> Path:
+    """통일된 모델 경로 해석 (detect / yolo_view / vision_pick 공용).
+    우선순위: 인자 model_spec → ECHO_YOLO_WEIGHTS → ECHO_VP_MODEL → models/registry.yaml → 기본 v9."""
+    raw = (model_spec or os.environ.get("ECHO_YOLO_WEIGHTS") or os.environ.get("ECHO_VP_MODEL") or "v9").strip()
+    alias = MODEL_ALIASES.get(raw, raw)
+    reg = _load_model_registry()
+    if alias in reg:
+        entry = reg[alias]
+        for key in ("path", "fallback_path"):
+            val = entry.get(key)
+            if not val:
+                continue
+            p = Path(val).expanduser()
+            p = p if p.is_absolute() else (ROOT / p)
+            if p.is_file():
+                print(
+                    f"[MODEL] alias={alias} | backend={entry.get('backend', 'auto')} | "
+                    f"dataset={entry.get('dataset', '?')} | path={p}",
+                    file=sys.stderr,
+                )
+                return p
+    if raw == "v2":
+        return ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt"
+    if raw == "v6":
+        return ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt"
+    if raw != "v9":
+        p = Path(raw).expanduser()
+        return p if p.is_absolute() else (ROOT / p)
     if (ROOT / YOLO_REL).is_file():
         return ROOT / YOLO_REL
     out = YOLO_CACHE / Path(YOLO_REL).name
@@ -117,7 +160,7 @@ class BagDetector:
         from src.part3_perception.vision_pick.config import PerceptionConfig
         from src.part3_perception.vision_pick.perception_rfdetr import create_perceptor
 
-        cfg = PerceptionConfig(yolo_model_path=str(weights), conf_threshold=0.25)
+        cfg = PerceptionConfig(yolo_model_path=str(weights), conf_threshold=min(CONF_MIN, 0.35))
         self.perceptor = create_perceptor(cfg)
         self.perceptor.load()
 

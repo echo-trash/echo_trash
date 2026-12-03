@@ -271,7 +271,7 @@ class IsaacSimAdapter(Node):
         try:
             cmd = [YOLO_PY, str(YOLO_SCRIPT), "--door", str(door), "--json", "--zone", f"{zone[0]},{zone[1]}",
                    "--host", str(self.host), "--port", str(self.port)]
-            self.get_logger().info(f"[detect] 문{door} 손목 카메라로 구역 {zone} 인식 (YOLO v9)")
+            self.get_logger().info(f"[detect] 문{door} 손목 카메라로 구역 {zone} 인식 ({self.vp_model})")
             scanned = True
             try:
                 r = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=YOLO_TIMEOUT_S)
@@ -478,7 +478,7 @@ class IsaacSimAdapter(Node):
         - 실패 + 갈 자리 제안(M4)이 있으면 need_reposition → 미션 REPOSITION (최대 3회, 방향까지 맞춤 use_yaw)
         - 접기 실패면 arm_not_stowed → 미션 정지"""
         import yolo_detect
-        model = str(yolo_detect.weights_path()) if self.vp_model == "v9" else self.vp_model
+        model = str(yolo_detect.weights_path(self.vp_model))
         self.get_logger().info(f"[pick] vision_pick 시작 ({door}, 목표 월드 ({wx:.2f}, {wy:.2f}), 칸 {slot}, "
                                f"vp_mode={self.vp_mode}, 모델 {self.vp_model}, YOLO = {YOLO_PY})")
         t0 = time.time()

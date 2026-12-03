@@ -181,6 +181,9 @@ class BagDetector:
         from .config import VisionPickConfig
         from .perception_rfdetr import RfDetrSegPerceptor, create_perceptor
         cfg = VisionPickConfig().perception
+        env_conf = os.environ.get("ECHO_VISION_CONF", "").strip()
+        if env_conf:
+            cfg = replace(cfg, conf_threshold=float(env_conf))
         self.per = create_perceptor(replace(cfg, yolo_model_path=model_path))
         if isinstance(self.per, RfDetrSegPerceptor):
             self.per.target_class_name = bag_class
@@ -190,7 +193,7 @@ class BagDetector:
         # v9 는 그리퍼 손가락을 fire_extinguisher 로 높게 잡음 → 봉투 클래스만
         if ids:
             self.per.cfg = replace(self.per.cfg, target_class_ids=ids)
-        self.class_ids = ids
+        self.class_ids = ids if ids else (bag_class,)
 
     def detect_file(self, frames_file: str, target_xy_world=None) -> str:
         from .frame_io import load_frames, save_segs

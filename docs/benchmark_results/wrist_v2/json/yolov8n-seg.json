@@ -1,0 +1,211 @@
+{
+  "model_name": "yolov8n-seg",
+  "dataset_version": "wrist_v2",
+  "weights": "/home/rokey/echo_trash_vision/runs/wrist_v2/yolo/yolov8n-seg/weights/best.pt",
+  "model_size_mb": 6.7,
+  "peak_vram_mb": 62.5,
+  "latency_median_ms": 13.6,
+  "latency_p95_ms": 18.3,
+  "fps": 73.5,
+  "thresholds": {
+    "trash_bag": 0.55,
+    "parcel_box": 0.55,
+    "fire_extinguisher": 0.55,
+    "bicycle": 0.55
+  },
+  "val_metrics": {
+    "trash_bag": {
+      "precision": 0.9545,
+      "recall": 0.875,
+      "f1": 0.913,
+      "mean_iou": 0.9583,
+      "tp": 21,
+      "fp": 1,
+      "fn": 3
+    },
+    "parcel_box": {
+      "precision": 1.0,
+      "recall": 0.8333,
+      "f1": 0.9091,
+      "mean_iou": 0.9295,
+      "tp": 10,
+      "fp": 0,
+      "fn": 2
+    },
+    "fire_extinguisher": {
+      "precision": 0.9231,
+      "recall": 0.96,
+      "f1": 0.9412,
+      "mean_iou": 0.9472,
+      "tp": 24,
+      "fp": 2,
+      "fn": 1
+    },
+    "bicycle": {
+      "precision": 1.0,
+      "recall": 0.1667,
+      "f1": 0.2857,
+      "mean_iou": 0.7484,
+      "tp": 1,
+      "fp": 0,
+      "fn": 5
+    }
+  },
+  "test_metrics": {
+    "trash_bag": {
+      "precision": 1.0,
+      "recall": 0.9615,
+      "f1": 0.9804,
+      "mean_iou": 0.9766,
+      "tp": 25,
+      "fp": 0,
+      "fn": 1
+    },
+    "parcel_box": {
+      "precision": 1.0,
+      "recall": 0.8,
+      "f1": 0.8889,
+      "mean_iou": 0.9635,
+      "tp": 8,
+      "fp": 0,
+      "fn": 2
+    },
+    "fire_extinguisher": {
+      "precision": 0.9643,
+      "recall": 1.0,
+      "f1": 0.9818,
+      "mean_iou": 0.9539,
+      "tp": 27,
+      "fp": 1,
+      "fn": 0
+    },
+    "bicycle": {
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "mean_iou": 0.6255,
+      "tp": 3,
+      "fp": 0,
+      "fn": 1
+    }
+  },
+  "macro_f1": 0.927,
+  "slices": {
+    "by_view": {
+      "scan": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9634,
+        "tp": 7,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 7
+      },
+      "tilted": {
+        "precision": 1.0,
+        "recall": 0.8333,
+        "f1": 0.9091,
+        "mean_iou": 0.9754,
+        "tp": 5,
+        "fp": 0,
+        "fn": 1,
+        "n_images": 8
+      },
+      "topdown": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9842,
+        "tp": 13,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 13
+      }
+    },
+    "by_tier": {
+      "tier0_isolated": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9753,
+        "tp": 10,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 10
+      },
+      "tier1_distractor": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.981,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 6
+      },
+      "tier2_occlusion": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "mean_iou": 0.9751,
+        "tp": 9,
+        "fp": 0,
+        "fn": 1,
+        "n_images": 6
+      },
+      "tier3_empty": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 6
+      }
+    },
+    "by_pose": {
+      "fallen": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9763,
+        "tp": 4,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 4
+      },
+      "none": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 6
+      },
+      "standing": {
+        "precision": 1.0,
+        "recall": 0.9545,
+        "f1": 0.9767,
+        "mean_iou": 0.9767,
+        "tp": 21,
+        "fp": 0,
+        "fn": 1,
+        "n_images": 18
+      }
+    }
+  },
+  "overlays": {
+    "frame_00110": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00110.png",
+    "frame_00111": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00111.png",
+    "frame_00052": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00052.png",
+    "frame_00053": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00053.png",
+    "frame_00094": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00094.png",
+    "frame_00095": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00095.png",
+    "frame_00022": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00022.png",
+    "frame_00023": "/home/rokey/echo_trash_vision/docs/benchmark_results/wrist_v2/vis/yolov8n-seg/frame_00023.png"
+  }
+}

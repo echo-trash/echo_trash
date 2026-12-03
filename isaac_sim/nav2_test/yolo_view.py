@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -30,7 +31,7 @@ import yolo_detect as Y  # noqa: E402
 # ---------------------------------------------------------------------------
 TOPIC_OUT = "/echo_trash/yolo/image_annotated"
 VIEW_HZ = 5.0                  # 화면 갱신 주기 (CPU 추론 ~25 ms → 여유)
-CONF_SHOW = 0.25               # 화면에 그릴 최소 신뢰도 (판단 기준 Y.CONF_MIN 0.35 보다 낮게 → 애매한 것도 보임)
+CONF_SHOW = float(os.environ.get("ECHO_VISION_CONF", "0.45"))   # 화면에 그릴 최소 신뢰도 (vision_conf 로 조절)
 EDGE_SHADE = 0.45              # 손가락 구역 어둡게 (0 = 그대로, 1 = 검정)
 
 

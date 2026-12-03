@@ -1,0 +1,121 @@
+# Echo Trash — Perception Model Registry (Git Tracked)
+# Large weight files (.pt / .pth) live under models/<group>/ and are .gitignored.
+# Usage:
+#   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py pick:=vision_pick vision_model:=<alias>
+
+default_alias: legacy_v9
+
+models:
+  # --- Legacy / Team Baseline Models ---
+  legacy_v2:
+    path: models/legacy/echo_trash_yolov8n_seg_v2.pt
+    fallback_path: src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt
+    backend: yolo
+    dataset: team_v2
+    author: team_perception
+    branch: main
+    commit: 35e1dba
+    notes: "초기 4클래스 YOLOv8n-seg (Door2 conf=0.923 실기 확인)"
+
+  legacy_v6:
+    path: models/legacy/echo_trash_yolov8n_seg_v6.pt
+    fallback_path: src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt
+    backend: yolo
+    dataset: team_v6
+    author: team_perception
+    branch: main
+    commit: 35e1dba
+    notes: "중간 4클래스 YOLOv8n-seg"
+
+  legacy_v9:
+    path: models/legacy/echo_trash_yolov8n_seg_v9_stationary.pt
+    fallback_path: ~/.cache/echo_trash/yolo/echo_trash_yolov8n_seg_v9_stationary.pt
+    backend: yolo
+    dataset: team_v9_stationary
+    author: team_perception
+    branch: feat/yolo-dataset-synth
+    commit: 0557395
+    notes: "기존 팀 최종 YOLO v9"
+
+  legacy_rfdetr_L:
+    path: models/legacy/rfdetr_seg_L_baseline.pth
+    fallback_path: /home/rokey/RF-DETR_학습완료_공유용/runs/checkpoint_best_ema.pth
+    backend: rfdetr
+    dataset: team_corridors
+    author: team_perception
+    branch: feat/yolo-dataset-synth
+    commit: 0557395
+    notes: "기존 팀 RF-DETR-Seg-L (대각선 강점, 탑다운 도메인 갭 존재)"
+
+  # --- Wrist v1 Benchmark Models (150 frames) ---
+  v1_rfdetr_nano:
+    path: models/wrist_v1/rfdetr_nano.pth
+    fallback_path: runs/wrist_v1/rfdetr_nano/checkpoint_best_ema.pth
+    backend: rfdetr
+    dataset: wrist_v1
+    author: jsb
+    branch: feat/wrist-dataset-benchmark
+    commit: 7e5ef5f
+    notes: "v1 150장 학습 (trash_bag F1=94.44%, topdown 96.77%, 69.8 FPS, Door2 0.918)"
+
+  v1_yolo11n:
+    path: models/wrist_v1/yolo11n_seg.pt
+    fallback_path: runs/wrist_v1/yolo/yolo11n-seg/weights/best.pt
+    backend: yolo
+    dataset: wrist_v1
+    author: jsb
+    branch: feat/wrist-dataset-benchmark
+    commit: 7e5ef5f
+    notes: "v1 150장 학습 (trash_bag F1=94.12%, P=100%, 96.0 FPS, 5.8 MB)"
+
+  # --- Wrist v2 Refined Models (150 frames: Spatial Prior + 5% Overlap + Dot<=0.92 + Real Gripper) ---
+  v2_yolov8n:
+    path: models/wrist_v2/yolov8n_seg.pt
+    fallback_path: runs/wrist_v2/yolo/yolov8n-seg/weights/best.pt
+    backend: yolo
+    dataset: wrist_v2
+    author: jsb
+    branch: feat/wrist-dataset-benchmark
+    commit: 7e5ef5f
+    notes: "v2 150장 학습 (trash_bag F1=98.0%, IoU=0.977, macroF1=92.7%, 73.5 FPS, 6.7 MB)"
+
+  v2_yolo11n:
+    path: models/wrist_v2/yolo11n_seg.pt
+    fallback_path: runs/wrist_v2/yolo/yolo11n-seg/weights/best.pt
+    backend: yolo
+    dataset: wrist_v2
+    author: jsb
+    branch: feat/wrist-dataset-benchmark
+    commit: 7e5ef5f
+    notes: "v2 우승 모델 (trash_bag F1=100.0%, IoU=0.966, macroF1=94.5%, 71.0 FPS, 5.7 MB)"
+
+  v2_yolo26n:
+    path: models/wrist_v2/yolo26n_seg.pt
+    fallback_path: runs/wrist_v2/yolo/yolo26n-seg/weights/best.pt
+    backend: yolo
+    dataset: wrist_v2
+    author: jsb
+    branch: feat/wrist-dataset-benchmark
+    commit: 7e5ef5f
+    notes: "v2 150장 학습 (trash_bag F1=100.0%, IoU=0.972, macroF1=86.6%, 67.1 FPS, 6.3 MB)"
+
+  v2_rfdetr_nano:
+    path: models/wrist_v2/rfdetr_nano.pth
+    fallback_path: runs/wrist_v2/rfdetr_nano/checkpoint_best_ema.pth
+    backend: rfdetr
+    dataset: wrist_v2
+    author: jsb
+    branch: feat/wrist-dataset-benchmark
+    commit: 7e5ef5f
+    notes: "v2 150장 학습 (trash_bag F1=100.0%, IoU=0.971, macroF1=73.7%, 46.4 FPS, 127.3 MB)"
+
+  # --- Production Alias ---
+  prod:
+    path: models/production/best.pt
+    fallback_path: models/wrist_v2/yolo11n_seg.pt
+    backend: yolo
+    dataset: wrist_v2
+    author: jsb
+    branch: main
+    commit: 7e5ef5f
+    notes: "최종 실전 배포용 1군 모델 (v2_yolo11n)"

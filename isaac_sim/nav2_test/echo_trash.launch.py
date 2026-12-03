@@ -64,9 +64,13 @@ def _launch(context):
     if detect not in ("yolo", "truth") or pick not in PICK_MODES or vp_mode not in VP_MODES:
         return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} ({'|'.join(PICK_MODES)}), vp_mode={vp_mode} ({'|'.join(VP_MODES)})"),
                 EmitEvent(event=Shutdown())]
+    vm = g("vision_model").strip() or "v9"
+    vc = g("vision_conf").strip()
     env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port"),
-           "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": g("vision_model").strip() or "v9",
-           "ECHO_IK_MARKERS": "1" if _true(g("ik_markers")) else "0"}   # vision_pick·IK 마커 표시 옵션
+           "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": vm, "ECHO_YOLO_WEIGHTS": vm,
+           "ECHO_IK_MARKERS": "1" if _true(g("ik_markers")) else "0"}   # detect·yolo_view·vision_pick 모델 통일
+    if vc:
+        env["ECHO_VISION_CONF"] = vc
     # 장면 설정 → scene_prepare 가 Isaac 쪽 os.environ 으로 넘김 (run_full_scenario.FORWARD_ENV)
     for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET"), ("bag_gap", "ECHO_BAG_GAP")):
         if g(arg).strip():
@@ -126,7 +130,8 @@ def generate_launch_description():
         DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "camera"), description="camera | pointcloud | classic | vision_pick"),
         DeclareLaunchArgument("vp_mode", default_value=os.environ.get("ECHO_VP_MODE", "pitch_fallback"),
                               description="vision_pick 접근: pitch_fallback(3단계 접근각) | pitch_rescan(경사 재스캔) | vertical_repos(수직만, 안 되면 재배치)"),
-        DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "v9"), description="vision_pick 파지용 YOLO: v9(기본) | v6 | v2 | .pt 경로"),
+        DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "v9"), description="통일 인식 모델: v2_yolo11n | v2_rfdetr_nano | legacy_v2 | prod | .pt/.pth 경로"),
+        DeclareLaunchArgument("vision_conf", default_value=os.environ.get("ECHO_VISION_CONF", "0.45"), description="인식 신뢰도 임계값 (detect / yolo_view / vision_pick 공통)"),
         DeclareLaunchArgument("wrist_cam", default_value="false", description="true = Isaac 화면을 손목 D455 카메라 시점으로"),
         DeclareLaunchArgument("ik_markers", default_value=os.environ.get("ECHO_IK_MARKERS", "false"),
                               description="true = IK 목표점 디버그 마커(/World/IK_Targets) 표시 (false = 카메라 가림 방지)"),

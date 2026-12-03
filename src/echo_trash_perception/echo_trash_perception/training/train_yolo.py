@@ -18,6 +18,11 @@ def train_yolo_model(
     batch: int = 16,
     seed: int = 42,
     device: str = "0",
+    save_period: int = -1,
+    optimizer: str = "auto",
+    lr0: float = 0.001,
+    cos_lr: bool = False,
+    patience: int = 12,
 ) -> Path:
     """Train a single YOLO-Seg model from its COCO pretrained base checkpoint."""
     from ultralytics import YOLO
@@ -25,7 +30,7 @@ def train_yolo_model(
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     model = YOLO(base_model)
-    model.train(
+    train_kwargs = dict(
         data=str(data_yaml.resolve()),
         epochs=epochs,
         imgsz=imgsz,
@@ -39,10 +44,17 @@ def train_yolo_model(
         fliplr=0.5,
         flipud=0.5,
         hsv_v=0.35,          # Corridor lighting robustness
-        patience=12,
+        erasing=0.2,
+        optimizer=optimizer,
+        cos_lr=cos_lr,
+        patience=patience,
+        save_period=save_period,
         workers=4,
         verbose=True,
     )
+    if optimizer != "auto":
+        train_kwargs["lr0"] = lr0
+    model.train(**train_kwargs)
     elapsed_s = time.perf_counter() - t0
     best_pt = out_dir / run_name / "weights" / "best.pt"
     summary = {
@@ -78,6 +90,11 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", type=str, default="0")
+    parser.add_argument("--save-period", type=int, default=-1, help="Save checkpoint every N epochs (-1=disabled)")
+    parser.add_argument("--optimizer", type=str, default="auto", help="Optimizer (auto|AdamW|SGD)")
+    parser.add_argument("--lr0", type=float, default=0.001, help="Initial learning rate (used when optimizer != auto)")
+    parser.add_argument("--cos-lr", action="store_true", help="Enable cosine LR schedule")
+    parser.add_argument("--patience", type=int, default=12, help="EarlyStopping patience (0=disable)")
     args = parser.parse_args()
 
     for m in args.models:
@@ -92,6 +109,11 @@ def main() -> None:
             batch=args.batch,
             seed=args.seed,
             device=args.device,
+            save_period=args.save_period,
+            optimizer=args.optimizer,
+            lr0=args.lr0,
+            cos_lr=args.cos_lr,
+            patience=args.patience,
         )
 
 
