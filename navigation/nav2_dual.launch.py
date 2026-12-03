@@ -99,8 +99,8 @@ def _setup(context):
         print(f"[nav2_dual] {robot}: AMCL 초기 위치 (map) x={ip[0]:.3f} y={ip[1]:.3f} yaw={math.degrees(ip[2]):.1f}°")
         common = {"use_sim_time": "true", "namespace": robot, "use_composition": "False", "autostart": "true", "log_level": log_level}
         # localization(map_server+AMCL)이 /map과 TF를 먼저 올린 뒤 navigation을 순차 기동해
-        # 동시 autostart 레이스('활성 3/4' 간헐 멈춤)를 방지한다.
-        nav_delay_s = 3.5 + idx * 1.0
+        # 동시 autostart 레이스('활성 3/4' 간헐 멈춤)를 방지한다 (arm=2.0s, tray=7.0s).
+        nav_delay_s = 2.0 + idx * 5.0
         acts.append(GroupAction([
             # Jazzy nav2_bringup 은 namespace 인자를 파라미터 정리에만 쓰고 노드에 안 붙임 (12-01 확인: 두 벌이 같은 이름으로 뜸)
             #   → 여기서 직접 네임스페이스를 씌움
