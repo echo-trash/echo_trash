@@ -564,10 +564,16 @@ class EchoPerceptionNode(Node):
         conf_min = float(req.get("conf_threshold", self.conf_threshold))
         target_radius_m = float(req.get("target_radius_m", 0.25))
 
-        from src.part3_perception.vision_pick.config import VisionPickConfig
-        from src.part3_perception.vision_pick.frame_io import load_frames, save_segs
-        from src.part3_perception.vision_pick.perception_yolo import extract_segmentation_points
-        from src.part3_perception.vision_pick.transforms import transform_points
+        try:
+            from echo_trash_manipulation.vision_pick.config import VisionPickConfig
+            from echo_trash_manipulation.vision_pick.frame_io import load_frames, save_segs
+            from echo_trash_manipulation.vision_pick.perception_yolo import extract_segmentation_points
+            from echo_trash_manipulation.vision_pick.transforms import transform_points
+        except ImportError:
+            from src.part3_perception.vision_pick.config import VisionPickConfig
+            from src.part3_perception.vision_pick.frame_io import load_frames, save_segs
+            from src.part3_perception.vision_pick.perception_yolo import extract_segmentation_points
+            from src.part3_perception.vision_pick.transforms import transform_points
 
         cfg = VisionPickConfig().perception
         frames = load_frames(frames_file)
