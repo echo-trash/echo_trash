@@ -173,6 +173,74 @@ def _tail_live_log(path: Path, start_off: int, stop_evt: threading.Event,
         stop_evt.wait(0.2)
 
 
+class ResidentPerceptionClient:
+    """상주 인지 노드(/echo_trash/perception/infer, mode=segment_frames) 경량 클라이언트.
+    상주 노드가 떠 있으면 모델 중복 로드 없이 ~40ms 내에 세그멘테이션을 수행한다."""
+
+    def __init__(self, bag_class: str = "trash_bag", wait_s: float = 1.5) -> None:
+        self.bag_class = bag_class
+        self._ok = False
+        self._node = None
+        self._cli = None
+        self._own_rclpy = False
+        try:
+            import rclpy
+            from common_interfaces.srv import InferPerception
+
+            if not rclpy.ok():
+                rclpy.init()
+                self._own_rclpy = True
+            self._rclpy = rclpy
+            self._srv_type = InferPerception
+            self._node = rclpy.create_node("vision_pick_perception_client")
+            self._cli = self._node.create_client(InferPerception, "/echo_trash/perception/infer")
+            self._ok = bool(self._cli.wait_for_service(timeout_sec=wait_s))
+            if not self._ok:
+                self.close()
+        except Exception:
+            self.close()
+
+    @property
+    def available(self) -> bool:
+        return self._ok
+
+    def detect_file(self, frames_file: str, target_xy_world=None) -> str:
+        req = self._srv_type.Request()
+        req.mode = "segment_frames"
+        req.request_json = json.dumps(
+            {
+                "frames_file": str(frames_file),
+                "target_xy_world": [float(target_xy_world[0]), float(target_xy_world[1])] if target_xy_world else None,
+                "bag_class": self.bag_class,
+            },
+            ensure_ascii=False,
+        )
+        fut = self._cli.call_async(req)
+        self._rclpy.spin_until_future_complete(self._node, fut, timeout_sec=30.0)
+        if not fut.done():
+            raise RuntimeError("상주 인지 노드 segment_frames 응답 시간 초과")
+        resp = fut.result()
+        if not resp.success:
+            raise RuntimeError(f"상주 인지 노드 오류: {resp.message}")
+        data = json.loads(resp.result_json)
+        return str(data["segs_file"])
+
+    def close(self) -> None:
+        self._ok = False
+        if self._node is not None:
+            try:
+                self._node.destroy_node()
+            except Exception:
+                pass
+            self._node = None
+        if self._own_rclpy:
+            try:
+                self._rclpy.try_shutdown()
+            except Exception:
+                pass
+            self._own_rclpy = False
+
+
 class BagDetector:
     """M2 YOLO-Seg (바깥 파이썬). 4클래스 모델이면 봉투 클래스만, 목표 봉투 근처 우선"""
 
@@ -243,17 +311,23 @@ def run_full_vision_pick_and_load(
                            args=(live, live.stat().st_size if live.is_file() else 0, stop_evt, on_live_line))
     thr.start()
     out: Dict[str, Any]
+    resident_cli = None
     try:
         t0 = time.perf_counter()
-        det = BagDetector(model_path, bag_class)        # Isaac 시작 전에 모델부터 (실패하면 팔 안 움직임)
-        print(f"[VP-LIVE] [M2 YOLO] 바깥 파이썬 모델 {Path(model_path).name} 클래스 {det.class_ids} "
-              f"({time.perf_counter() - t0:.1f} s)", flush=True)
+        resident_cli = ResidentPerceptionClient(bag_class=bag_class, wait_s=1.5)
+        if resident_cli.available:
+            det = resident_cli
+            print(f"[VP-LIVE] [M2 PERCEPTION] 상주 인지 노드 연결 완료 (중복 모델 로드 0 s)", flush=True)
+        else:
+            det = BagDetector(model_path, bag_class)    # 단독 CLI 실행 시 로컬 모델 폴백
+            print(f"[VP-LIVE] [M2 PERCEPTION] 로컬 폴백 모델 {Path(model_path).name} 클래스 {det.class_ids} "
+                  f"({time.perf_counter() - t0:.1f} s)", flush=True)
         step = _isaac_step(host, port, f"start(json.loads({json.dumps(params)!r}))", fresh=True)
         while "need_detect" in step:
             req = step["need_detect"]
             t0 = time.perf_counter()
             segs_file = det.detect_file(req["frames_file"], target)
-            print(f"[VP-LIVE] [M2 YOLO] {req['stage']} 추론 {time.perf_counter() - t0:.2f} s", flush=True)
+            print(f"[VP-LIVE] [M2 PERCEPTION] {req['stage']} 추론 {time.perf_counter() - t0:.2f} s", flush=True)
             step = _isaac_step(host, port, f"resume({segs_file!r})")
         if "error" in step:
             out = {"ok": False, "reason": "vp_exec_error", "detail": step["error"]}
@@ -264,6 +338,8 @@ def run_full_vision_pick_and_load(
         out = {"ok": False, "reason": "vp_host_error", "detail": repr(e)}
         _isaac_step(host, port, "abort()")
     finally:
+        if resident_cli is not None:
+            resident_cli.close()
         stop_evt.set()
         thr.join(timeout=1.0)
     out["run_dir"] = str(out_dir)

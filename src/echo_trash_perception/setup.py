@@ -24,6 +24,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'perception_node = echo_trash_perception.nodes.perception_node:main',
+            'test_perception_node = echo_trash_perception.tools.test_perception_node:main',
             'live_frame_capturer = echo_trash_perception.tools.live_frame_capturer:main',
             'eval_live_samples = echo_trash_perception.tools.eval_live_samples:main',
         ],

@@ -113,13 +113,23 @@ def _launch(context):
     rest.append(ExecuteProcess(name="isaac_sim_adapter", output="screen", cwd=str(ROOT), additional_env=env,
                                cmd=[PY, str(HERE / "isaac_sim_adapter.py")]))
     rest.append(mission)
-    if detect == "yolo" and _true(g("yolo_view")):
+    if detect == "yolo":
         if Path(YOLO_PY).is_file():
-            rest.append(ExecuteProcess(name="yolo_view", output="log", cwd=str(ROOT), additional_env=env,
-                                       cmd=[YOLO_PY, str(HERE / "yolo_view.py")]))
-            rest.append(ExecuteProcess(name="rqt_image_view", output="log", cmd=["ros2", "run", "rqt_image_view", "rqt_image_view", YOLO_VIEW_TOPIC]))
+            perc_script = ROOT / "src/echo_trash_perception/echo_trash_perception/nodes/perception_node.py"
+            pub_dbg = "true" if _true(g("yolo_view")) else "false"
+            perc_cmd = [
+                YOLO_PY, str(perc_script), "--ros-args",
+                "-p", f"model:={env.get('ECHO_VP_MODEL', 'prod')}",
+                "-p", f"conf_threshold:={float(env.get('ECHO_VISION_CONF', '0.70'))}",
+                "-p", f"publish_debug_image:={pub_dbg}",
+            ]
+            if env.get("ECHO_SAVE_LIVE_FRAMES"):
+                perc_cmd += ["-p", f"save_viz_dir:={env['ECHO_SAVE_LIVE_FRAMES']}"]
+            rest.append(ExecuteProcess(name="perception_node", output="screen", cwd=str(ROOT), additional_env=env, cmd=perc_cmd))
+            if _true(g("yolo_view")):
+                rest.append(ExecuteProcess(name="rqt_image_view", output="log", cmd=["ros2", "run", "rqt_image_view", "rqt_image_view", YOLO_VIEW_TOPIC]))
         else:
-            rest.append(LogInfo(msg=f"⚠ YOLO 파이썬 없음 ({YOLO_PY}) → YOLO 화면 생략 (ECHO_YOLO_PY 로 지정)"))
+            rest.append(LogInfo(msg=f"⚠ 인지 venv 파이썬 없음 ({YOLO_PY}) → 상주 인지 노드 생략 (ECHO_YOLO_PY 로 지정)"))
     if _true(g("monitor")):     # 팔 부하 감시 (읽기만): 5 s 마다 터미널 요약, 끝나면 logs/arm_load/<시각>.csv·png
         rest.append(ExecuteProcess(name="arm_load_monitor", output="screen", cwd=str(ROOT), additional_env=env,
                                    sigterm_timeout="15", cmd=[PY, str(HERE / "arm_load_monitor.py")]))

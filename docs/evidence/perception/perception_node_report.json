@@ -1,0 +1,402 @@
+{
+  "model_meta": {
+    "alias": "prod",
+    "backend": "rfdetr",
+    "dataset": "wrist_v3",
+    "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+  },
+  "conf_threshold": 0.7,
+  "n_samples": 8,
+  "warm_mean_infer_ms": 25.8,
+  "warm_mean_rtt_ms": 36.7,
+  "debug_topic_frames_received": 4,
+  "detect_3d_test": {
+    "found": true,
+    "weights": "rfdetr_nano.pth",
+    "model_meta": {
+      "alias": "prod",
+      "backend": "rfdetr",
+      "dataset": "wrist_v3",
+      "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+    },
+    "infer_ms": 25.5,
+    "cam_xyz": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "others": [],
+    "n_bags": 1,
+    "image": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/door3_yolo.png",
+    "message": "봉투 감지",
+    "conf": 0.96,
+    "world_xy": [
+      -0.162,
+      -0.851
+    ],
+    "center_xy": [
+      -0.159,
+      -0.886
+    ],
+    "width_m": 0.707,
+    "top_z": 0.614,
+    "depth_m": 0.95,
+    "mask_px": 76992,
+    "n_pts": 13474,
+    "from_zone_cm": 25.8,
+    "_service_success": true,
+    "_service_message": "봉투 감지",
+    "_rtt_ms": 246.4
+  },
+  "infer_image_results": [
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/001_door3_154320.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 1292.0,
+      "n_detections": 1,
+      "detections": [
+        {
+          "class_name": "fire_extinguisher",
+          "class_id": 2,
+          "conf": 0.905,
+          "bbox_xyxy": [
+            158,
+            324,
+            215,
+            360
+          ],
+          "mask_px": 869,
+          "in_view": true
+        }
+      ],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/00_001_door3_154320_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 1305.3
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/006_corridor_154331.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 37.3,
+      "n_detections": 6,
+      "detections": [
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.9178,
+          "bbox_xyxy": [
+            291,
+            146,
+            372,
+            188
+          ],
+          "mask_px": 2740,
+          "in_view": true
+        },
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.9004,
+          "bbox_xyxy": [
+            243,
+            191,
+            299,
+            322
+          ],
+          "mask_px": 5765,
+          "in_view": true
+        },
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.8797,
+          "bbox_xyxy": [
+            293,
+            181,
+            373,
+            327
+          ],
+          "mask_px": 7370,
+          "in_view": true
+        },
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.8708,
+          "bbox_xyxy": [
+            338,
+            210,
+            440,
+            359
+          ],
+          "mask_px": 12183,
+          "in_view": true
+        },
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.8702,
+          "bbox_xyxy": [
+            362,
+            185,
+            394,
+            215
+          ],
+          "mask_px": 641,
+          "in_view": true
+        },
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.7164,
+          "bbox_xyxy": [
+            404,
+            169,
+            637,
+            358
+          ],
+          "mask_px": 6950,
+          "in_view": true
+        }
+      ],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/01_006_corridor_154331_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 51.4
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/012_door2_154350.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 25.8,
+      "n_detections": 0,
+      "detections": [],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/02_012_door2_154350_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 35.5
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/017_door2_154403.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 23.8,
+      "n_detections": 1,
+      "detections": [
+        {
+          "class_name": "trash_bag",
+          "class_id": 0,
+          "conf": 0.96,
+          "bbox_xyxy": [
+            3,
+            82,
+            426,
+            357
+          ],
+          "mask_px": 99724,
+          "in_view": true
+        }
+      ],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/03_017_door2_154403_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 37.0
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/023_door3_154452.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 20.8,
+      "n_detections": 0,
+      "detections": [],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/04_023_door3_154452_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 29.4
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/028_door3_154509.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 25.8,
+      "n_detections": 1,
+      "detections": [
+        {
+          "class_name": "trash_bag",
+          "class_id": 0,
+          "conf": 0.9703,
+          "bbox_xyxy": [
+            278,
+            26,
+            359,
+            125
+          ],
+          "mask_px": 6144,
+          "in_view": true
+        }
+      ],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/05_028_door3_154509_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 35.6
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/036_door3_154547.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 22.8,
+      "n_detections": 3,
+      "detections": [
+        {
+          "class_name": "fire_extinguisher",
+          "class_id": 2,
+          "conf": 0.9455,
+          "bbox_xyxy": [
+            190,
+            140,
+            282,
+            295
+          ],
+          "mask_px": 7353,
+          "in_view": true
+        },
+        {
+          "class_name": "fire_extinguisher",
+          "class_id": 2,
+          "conf": 0.9017,
+          "bbox_xyxy": [
+            290,
+            159,
+            317,
+            215
+          ],
+          "mask_px": 905,
+          "in_view": true
+        },
+        {
+          "class_name": "parcel_box",
+          "class_id": 1,
+          "conf": 0.8321,
+          "bbox_xyxy": [
+            489,
+            158,
+            608,
+            202
+          ],
+          "mask_px": 3242,
+          "in_view": false
+        }
+      ],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/06_036_door3_154547_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 35.6
+    },
+    {
+      "image_path": "/home/rokey/echo_trash_vision/datasets/live_benchmark/corridor_test_data/raw/042_door3_154559.png",
+      "shape": [
+        360,
+        640
+      ],
+      "conf_threshold": 0.7,
+      "infer_ms": 24.6,
+      "n_detections": 0,
+      "detections": [],
+      "overlay_path": "/home/rokey/echo_trash_vision/docs/evidence/perception/vis/07_042_door3_154559_overlay.png",
+      "weights": "rfdetr_nano.pth",
+      "model_meta": {
+        "alias": "prod",
+        "backend": "rfdetr",
+        "dataset": "wrist_v3",
+        "path": "/home/rokey/echo_trash_vision/models/wrist_v3/rfdetr_nano.pth"
+      },
+      "message": "ok",
+      "_service_success": true,
+      "_service_message": "ok",
+      "_rtt_ms": 32.4
+    }
+  ],
+  "artifacts": {
+    "grid": "/home/rokey/echo_trash_vision/docs/evidence/perception/grid_perception_node.png",
+    "latency_chart": "/home/rokey/echo_trash_vision/docs/evidence/perception/latency_before_vs_after.png"
+  }
+}
