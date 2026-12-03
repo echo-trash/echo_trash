@@ -1,0 +1,2586 @@
+{
+  "conf_threshold": 0.45,
+  "frames": [
+    "step_00_d3.80m_wrist_raw.png",
+    "step_01_d3.83m_wrist_raw.png",
+    "step_02_d3.81m_wrist_raw.png",
+    "step_03_d3.76m_wrist_raw.png",
+    "step_04_d3.69m_wrist_raw.png",
+    "step_05_d3.57m_wrist_raw.png",
+    "step_06_d3.43m_wrist_raw.png",
+    "step_07_d3.32m_wrist_raw.png",
+    "step_08_d3.22m_wrist_raw.png",
+    "step_09_d3.11m_wrist_raw.png"
+  ],
+  "models": {
+    "yolo11n_ep10": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.6849,
+            "bbox": [
+              307,
+              158,
+              329,
+              201
+            ],
+            "mask_px": 695
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5435,
+            "bbox": [
+              0,
+              0,
+              357,
+              267
+            ],
+            "mask_px": 17429
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.4897,
+            "bbox": [
+              76,
+              218,
+              436,
+              465
+            ],
+            "mask_px": 5582
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5177,
+            "bbox": [
+              0,
+              0,
+              346,
+              243
+            ],
+            "mask_px": 9377
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.4825,
+            "bbox": [
+              75,
+              217,
+              435,
+              465
+            ],
+            "mask_px": 6267
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.4672,
+            "bbox": [
+              306,
+              156,
+              329,
+              197
+            ],
+            "mask_px": 711
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5328,
+            "bbox": [
+              0,
+              0,
+              356,
+              264
+            ],
+            "mask_px": 17163
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5202,
+            "bbox": [
+              76,
+              221,
+              434,
+              465
+            ],
+            "mask_px": 6546
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.7193,
+            "bbox": [
+              307,
+              158,
+              330,
+              201
+            ],
+            "mask_px": 714
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5657,
+            "bbox": [
+              0,
+              0,
+              348,
+              243
+            ],
+            "mask_px": 13625
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.4936,
+            "bbox": [
+              64,
+              232,
+              385,
+              470
+            ],
+            "mask_px": 8422
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.5288,
+            "bbox": [
+              306,
+              158,
+              330,
+              202
+            ],
+            "mask_px": 730
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5096,
+            "bbox": [
+              76,
+              219,
+              433,
+              465
+            ],
+            "mask_px": 6020
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5088,
+            "bbox": [
+              0,
+              0,
+              347,
+              243
+            ],
+            "mask_px": 8857
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.5546,
+            "bbox": [
+              306,
+              159,
+              330,
+              205
+            ],
+            "mask_px": 811
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5503,
+            "bbox": [
+              0,
+              0,
+              347,
+              243
+            ],
+            "mask_px": 10038
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5144,
+            "bbox": [
+              75,
+              220,
+              433,
+              465
+            ],
+            "mask_px": 6019
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.4576,
+            "bbox": [
+              306,
+              158,
+              331,
+              204
+            ],
+            "mask_px": 801
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5874,
+            "bbox": [
+              76,
+              219,
+              434,
+              465
+            ],
+            "mask_px": 5603
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5801,
+            "bbox": [
+              0,
+              0,
+              348,
+              243
+            ],
+            "mask_px": 12324
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.4622,
+            "bbox": [
+              305,
+              157,
+              331,
+              207
+            ],
+            "mask_px": 842
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6283,
+            "bbox": [
+              305,
+              157,
+              332,
+              208
+            ],
+            "mask_px": 922
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.613,
+            "bbox": [
+              75,
+              224,
+              435,
+              465
+            ],
+            "mask_px": 5482
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5532,
+            "bbox": [
+              0,
+              0,
+              349,
+              243
+            ],
+            "mask_px": 12836
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5611,
+            "bbox": [
+              76,
+              222,
+              433,
+              465
+            ],
+            "mask_px": 4651
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5565,
+            "bbox": [
+              0,
+              0,
+              348,
+              243
+            ],
+            "mask_px": 11323
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.574,
+            "bbox": [
+              76,
+              222,
+              434,
+              465
+            ],
+            "mask_px": 5930
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5098,
+            "bbox": [
+              0,
+              0,
+              355,
+              263
+            ],
+            "mask_px": 13806
+          }
+        ]
+      }
+    ],
+    "yolo11n_ep20": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6125,
+            "bbox": [
+              308,
+              158,
+              332,
+              203
+            ],
+            "mask_px": 804
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.701,
+            "bbox": [
+              307,
+              159,
+              332,
+              205
+            ],
+            "mask_px": 841
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8041,
+            "bbox": [
+              307,
+              158,
+              332,
+              208
+            ],
+            "mask_px": 885
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7831,
+            "bbox": [
+              307,
+              157,
+              333,
+              208
+            ],
+            "mask_px": 951
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6423,
+            "bbox": [
+              307,
+              154,
+              333,
+              208
+            ],
+            "mask_px": 1025
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolo11n_ep30": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5494,
+            "bbox": [
+              307,
+              158,
+              333,
+              203
+            ],
+            "mask_px": 801
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6838,
+            "bbox": [
+              307,
+              158,
+              333,
+              206
+            ],
+            "mask_px": 851
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7854,
+            "bbox": [
+              307,
+              158,
+              333,
+              209
+            ],
+            "mask_px": 922
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7846,
+            "bbox": [
+              306,
+              157,
+              333,
+              210
+            ],
+            "mask_px": 974
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5931,
+            "bbox": [
+              306,
+              154,
+              335,
+              209
+            ],
+            "mask_px": 1032
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolo11n_ep40": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.4706,
+            "bbox": [
+              307,
+              158,
+              333,
+              205
+            ],
+            "mask_px": 836
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6399,
+            "bbox": [
+              307,
+              158,
+              333,
+              208
+            ],
+            "mask_px": 909
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6509,
+            "bbox": [
+              306,
+              157,
+              334,
+              209
+            ],
+            "mask_px": 964
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5578,
+            "bbox": [
+              306,
+              154,
+              335,
+              209
+            ],
+            "mask_px": 1011
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolov8n_ep10": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9898,
+            "bbox": [
+              0,
+              9,
+              260,
+              249
+            ],
+            "mask_px": 32004
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9778,
+            "bbox": [
+              0,
+              241,
+              139,
+              480
+            ],
+            "mask_px": 18019
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9499,
+            "bbox": [
+              107,
+              79,
+              424,
+              480
+            ],
+            "mask_px": 61085
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8768,
+            "bbox": [
+              185,
+              1,
+              612,
+              386
+            ],
+            "mask_px": 76998
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8703,
+            "bbox": [
+              0,
+              7,
+              220,
+              249
+            ],
+            "mask_px": 29796
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8364,
+            "bbox": [
+              336,
+              2,
+              640,
+              318
+            ],
+            "mask_px": 42791
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7951,
+            "bbox": [
+              447,
+              239,
+              640,
+              469
+            ],
+            "mask_px": 29303
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5362,
+            "bbox": [
+              442,
+              11,
+              636,
+              259
+            ],
+            "mask_px": 22409
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.4961,
+            "bbox": [
+              156,
+              200,
+              512,
+              480
+            ],
+            "mask_px": 47047
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9865,
+            "bbox": [
+              3,
+              1,
+              259,
+              245
+            ],
+            "mask_px": 24632
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9818,
+            "bbox": [
+              129,
+              84,
+              423,
+              480
+            ],
+            "mask_px": 51530
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9456,
+            "bbox": [
+              0,
+              241,
+              141,
+              480
+            ],
+            "mask_px": 20799
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8404,
+            "bbox": [
+              0,
+              7,
+              219,
+              249
+            ],
+            "mask_px": 30118
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7642,
+            "bbox": [
+              239,
+              7,
+              640,
+              255
+            ],
+            "mask_px": 31368
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7517,
+            "bbox": [
+              444,
+              238,
+              640,
+              457
+            ],
+            "mask_px": 28081
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5615,
+            "bbox": [
+              440,
+              12,
+              636,
+              259
+            ],
+            "mask_px": 23469
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9892,
+            "bbox": [
+              127,
+              78,
+              423,
+              480
+            ],
+            "mask_px": 50937
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9887,
+            "bbox": [
+              3,
+              1,
+              259,
+              245
+            ],
+            "mask_px": 23368
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8846,
+            "bbox": [
+              0,
+              7,
+              220,
+              249
+            ],
+            "mask_px": 29135
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8355,
+            "bbox": [
+              0,
+              241,
+              143,
+              480
+            ],
+            "mask_px": 19888
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7736,
+            "bbox": [
+              198,
+              7,
+              640,
+              262
+            ],
+            "mask_px": 30679
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7398,
+            "bbox": [
+              448,
+              238,
+              640,
+              457
+            ],
+            "mask_px": 28176
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5553,
+            "bbox": [
+              440,
+              11,
+              636,
+              260
+            ],
+            "mask_px": 21732
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9897,
+            "bbox": [
+              130,
+              76,
+              424,
+              480
+            ],
+            "mask_px": 53425
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9886,
+            "bbox": [
+              3,
+              2,
+              261,
+              245
+            ],
+            "mask_px": 29582
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9406,
+            "bbox": [
+              0,
+              241,
+              167,
+              480
+            ],
+            "mask_px": 24715
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8266,
+            "bbox": [
+              197,
+              1,
+              610,
+              360
+            ],
+            "mask_px": 60816
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.738,
+            "bbox": [
+              446,
+              238,
+              640,
+              461
+            ],
+            "mask_px": 28553
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7298,
+            "bbox": [
+              336,
+              0,
+              640,
+              286
+            ],
+            "mask_px": 30167
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.986,
+            "bbox": [
+              4,
+              2,
+              260,
+              245
+            ],
+            "mask_px": 28526
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9771,
+            "bbox": [
+              131,
+              98,
+              423,
+              480
+            ],
+            "mask_px": 48948
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.944,
+            "bbox": [
+              140,
+              6,
+              640,
+              256
+            ],
+            "mask_px": 40826
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9149,
+            "bbox": [
+              0,
+              241,
+              177,
+              480
+            ],
+            "mask_px": 25898
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8197,
+            "bbox": [
+              39,
+              0,
+              612,
+              307
+            ],
+            "mask_px": 63666
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7734,
+            "bbox": [
+              312,
+              0,
+              608,
+              335
+            ],
+            "mask_px": 44937
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.6902,
+            "bbox": [
+              449,
+              238,
+              640,
+              458
+            ],
+            "mask_px": 28052
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.534,
+            "bbox": [
+              437,
+              11,
+              636,
+              259
+            ],
+            "mask_px": 25637
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9888,
+            "bbox": [
+              0,
+              10,
+              259,
+              248
+            ],
+            "mask_px": 35295
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9798,
+            "bbox": [
+              125,
+              86,
+              423,
+              480
+            ],
+            "mask_px": 56574
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.946,
+            "bbox": [
+              0,
+              241,
+              145,
+              480
+            ],
+            "mask_px": 20899
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8807,
+            "bbox": [
+              255,
+              6,
+              640,
+              253
+            ],
+            "mask_px": 34480
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.735,
+            "bbox": [
+              77,
+              0,
+              611,
+              293
+            ],
+            "mask_px": 63497
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.6416,
+            "bbox": [
+              451,
+              238,
+              640,
+              455
+            ],
+            "mask_px": 27823
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5345,
+            "bbox": [
+              440,
+              11,
+              636,
+              259
+            ],
+            "mask_px": 24270
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9871,
+            "bbox": [
+              0,
+              10,
+              259,
+              249
+            ],
+            "mask_px": 34522
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9654,
+            "bbox": [
+              127,
+              86,
+              424,
+              480
+            ],
+            "mask_px": 59107
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8541,
+            "bbox": [
+              0,
+              241,
+              143,
+              480
+            ],
+            "mask_px": 19968
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8228,
+            "bbox": [
+              273,
+              6,
+              640,
+              257
+            ],
+            "mask_px": 33976
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.6566,
+            "bbox": [
+              76,
+              0,
+              612,
+              290
+            ],
+            "mask_px": 66661
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.491,
+            "bbox": [
+              281,
+              158,
+              334,
+              205
+            ],
+            "mask_px": 951
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9869,
+            "bbox": [
+              0,
+              10,
+              258,
+              248
+            ],
+            "mask_px": 34164
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9234,
+            "bbox": [
+              119,
+              89,
+              424,
+              480
+            ],
+            "mask_px": 69295
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9165,
+            "bbox": [
+              0,
+              241,
+              142,
+              480
+            ],
+            "mask_px": 21752
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8063,
+            "bbox": [
+              262,
+              5,
+              640,
+              252
+            ],
+            "mask_px": 35685
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.6833,
+            "bbox": [
+              67,
+              0,
+              613,
+              284
+            ],
+            "mask_px": 71318
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.5456,
+            "bbox": [
+              286,
+              157,
+              334,
+              209
+            ],
+            "mask_px": 1026
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5408,
+            "bbox": [
+              440,
+              12,
+              636,
+              259
+            ],
+            "mask_px": 23673
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9894,
+            "bbox": [
+              0,
+              10,
+              258,
+              249
+            ],
+            "mask_px": 31241
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9665,
+            "bbox": [
+              116,
+              84,
+              424,
+              480
+            ],
+            "mask_px": 60126
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9412,
+            "bbox": [
+              0,
+              241,
+              138,
+              480
+            ],
+            "mask_px": 20410
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.7057,
+            "bbox": [
+              304,
+              6,
+              640,
+              251
+            ],
+            "mask_px": 31593
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5759,
+            "bbox": [
+              101,
+              0,
+              612,
+              277
+            ],
+            "mask_px": 57630
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.533,
+            "bbox": [
+              287,
+              147,
+              334,
+              203
+            ],
+            "mask_px": 1052
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9904,
+            "bbox": [
+              122,
+              65,
+              424,
+              480
+            ],
+            "mask_px": 62329
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9885,
+            "bbox": [
+              0,
+              10,
+              262,
+              249
+            ],
+            "mask_px": 32738
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8983,
+            "bbox": [
+              0,
+              241,
+              140,
+              480
+            ],
+            "mask_px": 22510
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8438,
+            "bbox": [
+              10,
+              0,
+              608,
+              251
+            ],
+            "mask_px": 42518
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8401,
+            "bbox": [
+              0,
+              7,
+              219,
+              250
+            ],
+            "mask_px": 28300
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5986,
+            "bbox": [
+              54,
+              3,
+              355,
+              407
+            ],
+            "mask_px": 57754
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.565,
+            "bbox": [
+              0,
+              219,
+              164,
+              479
+            ],
+            "mask_px": 29968
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.459,
+            "bbox": [
+              63,
+              200,
+              393,
+              480
+            ],
+            "mask_px": 74839
+          }
+        ]
+      }
+    ],
+    "yolov8n_ep20": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5382,
+            "bbox": [
+              308,
+              160,
+              331,
+              199
+            ],
+            "mask_px": 752
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6269,
+            "bbox": [
+              308,
+              162,
+              331,
+              199
+            ],
+            "mask_px": 734
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.4821,
+            "bbox": [
+              176,
+              267,
+              460,
+              480
+            ],
+            "mask_px": 4004
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.62,
+            "bbox": [
+              308,
+              160,
+              331,
+              199
+            ],
+            "mask_px": 767
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.4638,
+            "bbox": [
+              308,
+              159,
+              332,
+              200
+            ],
+            "mask_px": 778
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5142,
+            "bbox": [
+              308,
+              160,
+              332,
+              203
+            ],
+            "mask_px": 781
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.4669,
+            "bbox": [
+              307,
+              160,
+              332,
+              204
+            ],
+            "mask_px": 831
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5095,
+            "bbox": [
+              306,
+              160,
+              331,
+              207
+            ],
+            "mask_px": 938
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7053,
+            "bbox": [
+              305,
+              159,
+              332,
+              208
+            ],
+            "mask_px": 989
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7122,
+            "bbox": [
+              305,
+              154,
+              332,
+              208
+            ],
+            "mask_px": 1039
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5646,
+            "bbox": [
+              303,
+              149,
+              332,
+              203
+            ],
+            "mask_px": 1155
+          }
+        ]
+      }
+    ],
+    "yolov8n_ep30": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "bicycle",
+            "conf": 0.7614,
+            "bbox": [
+              308,
+              157,
+              332,
+              198
+            ],
+            "mask_px": 772
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.6762,
+            "bbox": [
+              308,
+              157,
+              331,
+              199
+            ],
+            "mask_px": 785
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "bicycle",
+            "conf": 0.759,
+            "bbox": [
+              308,
+              156,
+              332,
+              198
+            ],
+            "mask_px": 779
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "bicycle",
+            "conf": 0.6335,
+            "bbox": [
+              308,
+              156,
+              332,
+              198
+            ],
+            "mask_px": 800
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5343,
+            "bbox": [
+              308,
+              156,
+              332,
+              199
+            ],
+            "mask_px": 800
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5839,
+            "bbox": [
+              308,
+              157,
+              332,
+              200
+            ],
+            "mask_px": 800
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.4936,
+            "bbox": [
+              308,
+              157,
+              332,
+              199
+            ],
+            "mask_px": 790
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6218,
+            "bbox": [
+              308,
+              156,
+              333,
+              202
+            ],
+            "mask_px": 823
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.5049,
+            "bbox": [
+              307,
+              157,
+              332,
+              203
+            ],
+            "mask_px": 839
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6558,
+            "bbox": [
+              308,
+              158,
+              333,
+              203
+            ],
+            "mask_px": 836
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.5517,
+            "bbox": [
+              308,
+              158,
+              332,
+              204
+            ],
+            "mask_px": 871
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7135,
+            "bbox": [
+              307,
+              158,
+              333,
+              206
+            ],
+            "mask_px": 948
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.5304,
+            "bbox": [
+              307,
+              158,
+              332,
+              206
+            ],
+            "mask_px": 935
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8244,
+            "bbox": [
+              306,
+              156,
+              333,
+              207
+            ],
+            "mask_px": 1006
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.4876,
+            "bbox": [
+              307,
+              157,
+              332,
+              207
+            ],
+            "mask_px": 983
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.893,
+            "bbox": [
+              306,
+              153,
+              334,
+              205
+            ],
+            "mask_px": 1061
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.6503,
+            "bbox": [
+              307,
+              156,
+              334,
+              206
+            ],
+            "mask_px": 1043
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.838,
+            "bbox": [
+              304,
+              149,
+              335,
+              202
+            ],
+            "mask_px": 1139
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.8192,
+            "bbox": [
+              306,
+              149,
+              332,
+              202
+            ],
+            "mask_px": 1091
+          }
+        ]
+      }
+    ],
+    "yolov8n_ep40": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.4748,
+            "bbox": [
+              306,
+              157,
+              333,
+              207
+            ],
+            "mask_px": 965
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6304,
+            "bbox": [
+              306,
+              154,
+              334,
+              206
+            ],
+            "mask_px": 1035
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolo26n_ep10": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolo26n_ep20": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": []
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.4613,
+            "bbox": [
+              308,
+              159,
+              332,
+              207
+            ],
+            "mask_px": 919
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6604,
+            "bbox": [
+              307,
+              159,
+              333,
+              208
+            ],
+            "mask_px": 962
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7701,
+            "bbox": [
+              306,
+              157,
+              333,
+              207
+            ],
+            "mask_px": 1031
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolo26n_ep30": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5926,
+            "bbox": [
+              308,
+              160,
+              332,
+              199
+            ],
+            "mask_px": 709
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6421,
+            "bbox": [
+              308,
+              156,
+              330,
+              198
+            ],
+            "mask_px": 727
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6088,
+            "bbox": [
+              308,
+              157,
+              332,
+              198
+            ],
+            "mask_px": 716
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6299,
+            "bbox": [
+              308,
+              157,
+              331,
+              200
+            ],
+            "mask_px": 725
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5977,
+            "bbox": [
+              309,
+              159,
+              331,
+              202
+            ],
+            "mask_px": 735
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6294,
+            "bbox": [
+              309,
+              159,
+              331,
+              205
+            ],
+            "mask_px": 798
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7377,
+            "bbox": [
+              308,
+              160,
+              332,
+              207
+            ],
+            "mask_px": 847
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7778,
+            "bbox": [
+              308,
+              158,
+              332,
+              208
+            ],
+            "mask_px": 939
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8206,
+            "bbox": [
+              307,
+              156,
+              333,
+              206
+            ],
+            "mask_px": 959
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "yolo26n_ep40": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5873,
+            "bbox": [
+              308,
+              158,
+              332,
+              199
+            ],
+            "mask_px": 716
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6067,
+            "bbox": [
+              308,
+              155,
+              331,
+              197
+            ],
+            "mask_px": 727
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.5834,
+            "bbox": [
+              308,
+              155,
+              331,
+              198
+            ],
+            "mask_px": 719
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.6045,
+            "bbox": [
+              308,
+              157,
+              333,
+              199
+            ],
+            "mask_px": 734
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7102,
+            "bbox": [
+              309,
+              158,
+              332,
+              201
+            ],
+            "mask_px": 750
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7461,
+            "bbox": [
+              308,
+              158,
+              331,
+              205
+            ],
+            "mask_px": 802
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7744,
+            "bbox": [
+              308,
+              158,
+              332,
+              207
+            ],
+            "mask_px": 888
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7745,
+            "bbox": [
+              307,
+              157,
+              333,
+              208
+            ],
+            "mask_px": 947
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7379,
+            "bbox": [
+              307,
+              154,
+              333,
+              206
+            ],
+            "mask_px": 1000
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": []
+      }
+    ],
+    "rfdetr_nano_ep40": [
+      {
+        "frame": "step_00_d3.80m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7602,
+            "bbox": [
+              309,
+              156,
+              332,
+              199
+            ],
+            "mask_px": 616
+          }
+        ]
+      },
+      {
+        "frame": "step_01_d3.83m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.777,
+            "bbox": [
+              308,
+              155,
+              332,
+              197
+            ],
+            "mask_px": 621
+          }
+        ]
+      },
+      {
+        "frame": "step_02_d3.81m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8289,
+            "bbox": [
+              309,
+              155,
+              332,
+              197
+            ],
+            "mask_px": 621
+          }
+        ]
+      },
+      {
+        "frame": "step_03_d3.76m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.7541,
+            "bbox": [
+              309,
+              157,
+              332,
+              200
+            ],
+            "mask_px": 643
+          }
+        ]
+      },
+      {
+        "frame": "step_04_d3.69m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8227,
+            "bbox": [
+              309,
+              158,
+              333,
+              202
+            ],
+            "mask_px": 653
+          }
+        ]
+      },
+      {
+        "frame": "step_05_d3.57m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8184,
+            "bbox": [
+              308,
+              159,
+              334,
+              204
+            ],
+            "mask_px": 709
+          }
+        ]
+      },
+      {
+        "frame": "step_06_d3.43m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8325,
+            "bbox": [
+              308,
+              158,
+              334,
+              206
+            ],
+            "mask_px": 765
+          }
+        ]
+      },
+      {
+        "frame": "step_07_d3.32m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8261,
+            "bbox": [
+              308,
+              158,
+              334,
+              207
+            ],
+            "mask_px": 788
+          }
+        ]
+      },
+      {
+        "frame": "step_08_d3.22m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8481,
+            "bbox": [
+              308,
+              155,
+              333,
+              206
+            ],
+            "mask_px": 838
+          }
+        ]
+      },
+      {
+        "frame": "step_09_d3.11m_wrist_raw.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.8144,
+            "bbox": [
+              306,
+              150,
+              334,
+              204
+            ],
+            "mask_px": 999
+          }
+        ]
+      }
+    ]
+  }
+}

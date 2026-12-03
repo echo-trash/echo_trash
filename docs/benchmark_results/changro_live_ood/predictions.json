@@ -1,0 +1,721 @@
+{
+  "conf_threshold": 0.45,
+  "frames": [
+    "door1_approach_0.76m.png",
+    "door1_prestop_1.05m.png",
+    "door2_approach_0.76m.png",
+    "door2_prestop_1.05m.png",
+    "door3_approach_0.76m.png",
+    "door3_prestop_1.05m.png"
+  ],
+  "models": {
+    "v2_yolo11n": [
+      {
+        "frame": "door1_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9345,
+            "bbox": [
+              280,
+              214,
+              351,
+              304
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.9199,
+            "bbox": [
+              387,
+              0,
+              640,
+              232
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door1_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "parcel_box",
+            "conf": 0.931,
+            "bbox": [
+              386,
+              1,
+              640,
+              283
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.914,
+            "bbox": [
+              287,
+              249,
+              345,
+              337
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "parcel_box",
+            "conf": 0.901,
+            "bbox": [
+              426,
+              0,
+              640,
+              217
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.8224,
+            "bbox": [
+              1,
+              166,
+              199,
+              318
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.5661,
+            "bbox": [
+              236,
+              206,
+              347,
+              305
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9396,
+            "bbox": [
+              51,
+              156,
+              218,
+              353
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.9299,
+            "bbox": [
+              416,
+              3,
+              640,
+              270
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.872,
+            "bbox": [
+              285,
+              259,
+              347,
+              337
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9175,
+            "bbox": [
+              0,
+              156,
+              212,
+              330
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.8712,
+            "bbox": [
+              417,
+              0,
+              640,
+              216
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8007,
+            "bbox": [
+              286,
+              207,
+              357,
+              302
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "parcel_box",
+            "conf": 0.926,
+            "bbox": [
+              402,
+              2,
+              640,
+              270
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.8817,
+            "bbox": [
+              63,
+              180,
+              233,
+              362
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.8147,
+            "bbox": [
+              291,
+              246,
+              386,
+              337
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.5449,
+            "bbox": [
+              18,
+              0,
+              441,
+              252
+            ]
+          }
+        ]
+      }
+    ],
+    "v2_yolov8n": [
+      {
+        "frame": "door1_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.992,
+            "bbox": [
+              280,
+              216,
+              352,
+              304
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.9443,
+            "bbox": [
+              406,
+              0,
+              640,
+              229
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door1_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9583,
+            "bbox": [
+              287,
+              250,
+              345,
+              338
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.8812,
+            "bbox": [
+              389,
+              0,
+              640,
+              285
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9808,
+            "bbox": [
+              277,
+              222,
+              347,
+              304
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.9753,
+            "bbox": [
+              431,
+              0,
+              640,
+              216
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.8609,
+            "bbox": [
+              0,
+              164,
+              198,
+              318
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.962,
+            "bbox": [
+              284,
+              257,
+              342,
+              338
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9592,
+            "bbox": [
+              52,
+              155,
+              217,
+              352
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.9399,
+            "bbox": [
+              416,
+              0,
+              640,
+              272
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "parcel_box",
+            "conf": 0.9726,
+            "bbox": [
+              417,
+              0,
+              640,
+              215
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9529,
+            "bbox": [
+              286,
+              208,
+              357,
+              302
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.8979,
+            "bbox": [
+              0,
+              159,
+              212,
+              329
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9398,
+            "bbox": [
+              59,
+              178,
+              231,
+              360
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9342,
+            "bbox": [
+              293,
+              247,
+              351,
+              337
+            ]
+          },
+          {
+            "class": "parcel_box",
+            "conf": 0.8791,
+            "bbox": [
+              396,
+              0,
+              640,
+              271
+            ]
+          }
+        ]
+      }
+    ],
+    "v2_yolo26n": [
+      {
+        "frame": "door1_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9703,
+            "bbox": [
+              278,
+              215,
+              351,
+              305
+            ]
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.6392,
+            "bbox": [
+              182,
+              424,
+              454,
+              475
+            ]
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.4803,
+            "bbox": [
+              0,
+              236,
+              101,
+              470
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door1_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9711,
+            "bbox": [
+              288,
+              248,
+              345,
+              338
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9679,
+            "bbox": [
+              274,
+              222,
+              348,
+              305
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9511,
+            "bbox": [
+              0,
+              163,
+              199,
+              318
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9578,
+            "bbox": [
+              284,
+              258,
+              344,
+              338
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9544,
+            "bbox": [
+              46,
+              151,
+              219,
+              352
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9734,
+            "bbox": [
+              284,
+              210,
+              359,
+              303
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.969,
+            "bbox": [
+              0,
+              153,
+              215,
+              323
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9639,
+            "bbox": [
+              291,
+              246,
+              352,
+              337
+            ]
+          },
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9095,
+            "bbox": [
+              57,
+              175,
+              232,
+              361
+            ]
+          }
+        ]
+      }
+    ],
+    "v2_rfdetr_nano": [
+      {
+        "frame": "door1_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9267,
+            "bbox": [
+              278,
+              215,
+              349,
+              303
+            ]
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.7105,
+            "bbox": [
+              182,
+              425,
+              458,
+              472
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door1_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "trash_bag",
+            "conf": 0.9304,
+            "bbox": [
+              286,
+              249,
+              346,
+              338
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9742,
+            "bbox": [
+              1,
+              163,
+              198,
+              318
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9228,
+            "bbox": [
+              274,
+              220,
+              348,
+              303
+            ]
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.7351,
+            "bbox": [
+              180,
+              425,
+              457,
+              471
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door2_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.9809,
+            "bbox": [
+              51,
+              152,
+              218,
+              352
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9232,
+            "bbox": [
+              284,
+              256,
+              342,
+              338
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_approach_0.76m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.982,
+            "bbox": [
+              3,
+              151,
+              212,
+              328
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9281,
+            "bbox": [
+              284,
+              210,
+              358,
+              302
+            ]
+          },
+          {
+            "class": "bicycle",
+            "conf": 0.6769,
+            "bbox": [
+              180,
+              424,
+              455,
+              472
+            ]
+          }
+        ]
+      },
+      {
+        "frame": "door3_prestop_1.05m.png",
+        "detections": [
+          {
+            "class": "fire_extinguisher",
+            "conf": 0.976,
+            "bbox": [
+              60,
+              178,
+              231,
+              361
+            ]
+          },
+          {
+            "class": "trash_bag",
+            "conf": 0.9244,
+            "bbox": [
+              289,
+              245,
+              350,
+              337
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

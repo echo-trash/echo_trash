@@ -184,6 +184,16 @@ class BagDetector:
             cv2.rectangle(plot, (x1, y1), (x2, y2), col, 2)
             cv2.putText(plot, f"{d_.class_name} {d_.conf:.2f}", (max(2, x1), max(16, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, col, 1, cv2.LINE_AA)
 
+        # 방법 A: 통합 테스트 실프레임 자동 저장 훅 (save_frames:=true / ECHO_SAVE_LIVE_FRAMES=<dir>)
+        save_dir = os.environ.get("ECHO_SAVE_LIVE_FRAMES", "").strip()
+        if save_dir:
+            sd = Path(save_dir)
+            (sd / "raw").mkdir(parents=True, exist_ok=True)
+            (sd / "vis").mkdir(parents=True, exist_ok=True)
+            ts = time.strftime("%H%M%S") + f"_{int((time.time() % 1) * 1000):03d}"
+            cv2.imwrite(str(sd / "raw" / f"{ts}_detect.png"), rgb_bgr)
+            cv2.imwrite(str(sd / "vis" / f"{ts}_detect_overlay.png"), plot)
+
         def _in_view(d_):   # 상자 중심이 손가락 구역 밖
             cx_ = 0.5 * (d_.bbox_xyxy[0] + d_.bbox_xyxy[2])
             return e0 < cx_ < e1

@@ -30,6 +30,7 @@
 """
 import os
 import sys
+import time
 from pathlib import Path
 
 from launch import LaunchDescription
@@ -56,7 +57,18 @@ def _true(v: str) -> bool:
 
 def _launch(context):
     g = lambda k: LaunchConfiguration(k).perform(context)   # noqa: E731
-    ui, detect, pick = _true(g("ui")), g("detect"), g("pick")
+    ui, detect, pick = _true(g("ui")), g("detect").strip(), g("pick")
+    vm = g("vision_model").strip()
+    # detect + vision_model 통합: vision_model:=truth|gt 이면 정답 모드, 그 외 모델 지정 시 자동으로 비전 모드(yolo)
+    if vm.lower() in ("truth", "gt"):
+        detect = "truth"
+        vm = "v9"
+    elif vm and detect == "":
+        detect = "yolo"
+    if not detect:
+        detect = "yolo"
+    if not vm:
+        vm = "prod"
     doors = g("doors").strip()
     if doors == "auto":
         doors = "" if ui else DEFAULT_DOORS                  # ui 면 버튼으로만 호출
@@ -64,13 +76,14 @@ def _launch(context):
     if detect not in ("yolo", "truth") or pick not in PICK_MODES or vp_mode not in VP_MODES:
         return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} ({'|'.join(PICK_MODES)}), vp_mode={vp_mode} ({'|'.join(VP_MODES)})"),
                 EmitEvent(event=Shutdown())]
-    vm = g("vision_model").strip() or "v9"
     vc = g("vision_conf").strip()
     env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port"),
            "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": vm, "ECHO_YOLO_WEIGHTS": vm,
            "ECHO_IK_MARKERS": "1" if _true(g("ik_markers")) else "0"}   # detect·yolo_view·vision_pick 모델 통일
     if vc:
         env["ECHO_VISION_CONF"] = vc
+    if _true(g("save_frames")):
+        env["ECHO_SAVE_LIVE_FRAMES"] = str(ROOT / "captures" / "live_scenario" / time.strftime("%Y%m%d_%H%M%S"))
     # 장면 설정 → scene_prepare 가 Isaac 쪽 os.environ 으로 넘김 (run_full_scenario.FORWARD_ENV)
     for arg, key in (("bags", "ECHO_BAG_COUNT"), ("bag_kg", "ECHO_BAG_KG"), ("bag_offset", "ECHO_BAG_OFFSET"), ("bag_gap", "ECHO_BAG_GAP")):
         if g(arg).strip():
@@ -126,12 +139,13 @@ def _launch(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("ui", default_value="false", description="true = 호출 버튼 창, 문 미리 안 정함, 한 바퀴 뒤에도 호출 대기"),
-        DeclareLaunchArgument("detect", default_value=os.environ.get("ECHO_DETECT", "yolo"), description="yolo (손목 D455 + YOLO v9) | truth (정답 위치)"),
-        DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "camera"), description="camera | pointcloud | classic | vision_pick"),
+        DeclareLaunchArgument("detect", default_value=os.environ.get("ECHO_DETECT", ""), description="(하위호환) 비워두면 vision_model 로 자동 결정 (vision_model:=truth|gt → 정답, 모델명 → 비전)"),
+        DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "vision_pick"), description="vision_pick(기본) | camera | pointcloud | classic"),
         DeclareLaunchArgument("vp_mode", default_value=os.environ.get("ECHO_VP_MODE", "pitch_fallback"),
                               description="vision_pick 접근: pitch_fallback(3단계 접근각) | pitch_rescan(경사 재스캔) | vertical_repos(수직만, 안 되면 재배치)"),
-        DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "v9"), description="통일 인식 모델: v2_yolo11n | v2_rfdetr_nano | legacy_v2 | prod | .pt/.pth 경로"),
+        DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "prod"), description="통일 인식 모델: prod(기본) | v2_yolo26n | v2_yolo11n | v2_rfdetr_nano | truth(gt) | .pt/.pth 경로"),
         DeclareLaunchArgument("vision_conf", default_value=os.environ.get("ECHO_VISION_CONF", "0.45"), description="인식 신뢰도 임계값 (detect / yolo_view / vision_pick 공통)"),
+        DeclareLaunchArgument("save_frames", default_value="false", description="true = 통합 테스트 중 손목 D455 원본/오버레이 실프레임을 captures/live_scenario/<시각>/ 에 자동 저장"),
         DeclareLaunchArgument("wrist_cam", default_value="false", description="true = Isaac 화면을 손목 D455 카메라 시점으로"),
         DeclareLaunchArgument("ik_markers", default_value=os.environ.get("ECHO_IK_MARKERS", "false"),
                               description="true = IK 목표점 디버그 마커(/World/IK_Targets) 표시 (false = 카메라 가림 방지)"),

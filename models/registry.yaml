@@ -3,7 +3,7 @@
 # Usage:
 #   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py pick:=vision_pick vision_model:=<alias>
 
-default_alias: legacy_v9
+default_alias: prod
 
 models:
   # --- Legacy / Team Baseline Models ---

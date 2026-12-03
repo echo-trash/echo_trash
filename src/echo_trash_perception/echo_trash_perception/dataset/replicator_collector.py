@@ -58,6 +58,32 @@ DOOR_ZONES: Dict[str, Tuple[Tuple[float, float], Tuple[float, float]]] = {
 
 # Relative asset paths (resolved from REPO_ROOT — no hardcoded user paths)
 SCENE_USD_REL = "assets/scenes/corridor_env/corridor_env.usd"
+SCENE_USD_V3_REL = "assets/scenes/changro_map/changro_map.usd"
+
+# v3 Medium-Strong Domain Randomization palettes (keeps ~35% changro_map white + 65% distinct realistic tones
+# to break wall/floor/door/extinguisher color shortcuts without looking cartoon-like)
+V3_WALL_PALETTE = [
+    (0.84, 0.84, 0.82),  # warm white (default changro_map)
+    (0.88, 0.85, 0.78),  # ivory cream
+    (0.76, 0.64, 0.48),  # warm sand / beige-brown (hard negative vs parcel_box / brown door)
+    (0.58, 0.68, 0.62),  # muted sage green (hard negative vs Tray green)
+    (0.56, 0.63, 0.75),  # cool slate blue-gray
+    (0.42, 0.43, 0.46),  # medium charcoal gray (shadow / dark corridor)
+    (0.74, 0.56, 0.54),  # dusty terracotta / muted rose (hard negative vs fire_extinguisher red)
+]
+V3_FLOOR_PALETTE = [
+    (0.92, 0.92, 0.91),  # bright corridor tile (default)
+    (0.72, 0.63, 0.50),  # warm wood / sand tile
+    (0.55, 0.56, 0.58),  # concrete gray
+    (0.60, 0.65, 0.70),  # cool slate tile
+    (0.38, 0.40, 0.43),  # dark tile
+]
+V3_LIGHT_TINTS = [
+    (1.00, 0.84, 0.68),  # 2700K warm amber
+    (1.00, 0.93, 0.84),  # 3500K soft warm
+    (1.00, 1.00, 1.00),  # 4500K neutral
+    (0.84, 0.92, 1.00),  # 6500K cool daylight
+]
 PROP_ASSETS = {
     "trash_bag": [
         "assets/props/full_trash_bag_tied/full-trash-bag-tied.usd",
@@ -244,18 +270,74 @@ def collect_dataset(
     try:
         import omni.replicator.core as rep
         import omni.usd
-        from pxr import Gf, Sdf, Semantics, Usd, UsdGeom, UsdLux, UsdPhysics
+        from pxr import Gf, Sdf, Semantics, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
 
         rng = random.Random(seed)
         np_rng = np.random.default_rng(seed)
 
-        scene_usd = _REPO_ROOT / SCENE_USD_REL
+        is_v2_plus = profile in ("v2", "v3")
+        scene_usd = _REPO_ROOT / (SCENE_USD_V3_REL if profile == "v3" else SCENE_USD_REL)
         if not scene_usd.is_file():
             raise FileNotFoundError(f"Scene USD not found: {scene_usd}")
-        print(f"[SDG] Opening scene: {scene_usd}", flush=True)
+        print(f"[SDG] Opening scene ({profile}): {scene_usd}", flush=True)
         omni.usd.get_context().open_stage(str(scene_usd))
         app.update()
         stage = omni.usd.get_context().get_stage()
+
+        # v3: spawn safety-yellow dashed zone markers (matching nav_spawn_bag.py) as background negatives
+        v3_wall_shaders = []
+        v3_floor_shaders = []
+        v3_scene_lights = []
+        if profile == "v3":
+            zone_mat = UsdShade.Material.Define(stage, "/World/SDG_Zones/ZoneMat")
+            zone_sh = UsdShade.Shader.Define(stage, "/World/SDG_Zones/ZoneMat/S")
+            zone_sh.CreateIdAttr("UsdPreviewSurface")
+            zone_sh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0.95, 0.76, 0.08))
+            zone_sh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.45)
+            zone_mat.CreateSurfaceOutput().ConnectToSource(zone_sh.ConnectableAPI(), "surface")
+            half_z = 0.25
+            dash_len, dash_w, dash_h = 0.065, 0.024, 0.004
+            for dname, (zxy, _) in DOOR_ZONES.items():
+                UsdGeom.Xform.Define(stage, f"/World/SDG_Zones/{dname}")
+                idx_d = 0
+                for side_i in range(4):
+                    for k in range(5):
+                        t = -half_z + (k + 0.5) * (2 * half_z / 5.0)
+                        if side_i == 0:
+                            px, py, sx, sy = zxy[0] + t, zxy[1] - half_z, dash_len, dash_w
+                        elif side_i == 1:
+                            px, py, sx, sy = zxy[0] + t, zxy[1] + half_z, dash_len, dash_w
+                        elif side_i == 2:
+                            px, py, sx, sy = zxy[0] - half_z, zxy[1] + t, dash_w, dash_len
+                        else:
+                            px, py, sx, sy = zxy[0] + half_z, zxy[1] + t, dash_w, dash_len
+                        cb = UsdGeom.Cube.Define(stage, f"/World/SDG_Zones/{dname}/d_{idx_d:02d}")
+                        cb.CreateSizeAttr(1.0)
+                        xf = UsdGeom.Xformable(cb.GetPrim())
+                        xf.AddTranslateOp().Set(Gf.Vec3d(px, py, 0.013))
+                        xf.AddScaleOp().Set(Gf.Vec3f(sx, sy, dash_h))
+                        UsdShade.MaterialBindingAPI.Apply(cb.GetPrim()).Bind(zone_mat)
+                        idx_d += 1
+            for spath, attr_n in (
+                ("/World/Corridor_All/Corridor/Looks/Formica_Laminate_Light_6/Formica_Laminate_Light_6", "diffuse_color_constant"),
+                ("/World/Corridor_All/Corridor/Looks/material/material", "diffuse_color_constant"),
+                ("/World/Corridor_All/Looks/WallMat/S", "diffuseColor"),
+            ):
+                p_sh = stage.GetPrimAtPath(spath)
+                if p_sh.IsValid():
+                    v3_wall_shaders.append((UsdShade.Shader(p_sh), attr_n))
+            for p in stage.Traverse():
+                ps = str(p.GetPath())
+                if "WhiteCorridorFloor" in ps and p.IsA(UsdShade.Shader):
+                    for cand_attr in ("diffuse_color_constant", "diffuseColor"):
+                        if p.HasAttribute(f"inputs:{cand_attr}"):
+                            v3_floor_shaders.append((UsdShade.Shader(p), cand_attr))
+                            break
+                if ps.startswith("/World/Corridor_All") and p.HasAttribute("inputs:intensity"):
+                    base_i = p.GetAttribute("inputs:intensity").Get()
+                    if base_i is not None and float(base_i) > 0:
+                        v3_scene_lights.append((p, float(base_i)))
+            print(f"[SDG v3] Yellow zones spawned; DR hooks: walls={len(v3_wall_shaders)}, floor={len(v3_floor_shaders)}, lights={len(v3_scene_lights)}", flush=True)
 
         def _set_semantics(prim, class_name: str) -> None:
             sem = Semantics.SemanticsAPI.Apply(prim, "Semantics")
@@ -275,8 +357,10 @@ def collect_dataset(
                 matched_cls = "fire_extinguisher"
             elif "bicycle" in p_low:
                 matched_cls = "bicycle"
+            elif profile == "v3" and "cardboard" in p_low:
+                matched_cls = "parcel_box"
             if matched_cls is not None:
-                if profile == "v2" and matched_cls == "fire_extinguisher":
+                if (profile == "v2" and matched_cls == "fire_extinguisher") or (profile == "v3"):
                     if prim.IsA(UsdGeom.Imageable):
                         UsdGeom.Imageable(prim).MakeInvisible()
                     continue
@@ -332,7 +416,7 @@ def collect_dataset(
         for i in range(3):
             rel = PROP_ASSETS["trash_bag"][i % len(PROP_ASSETS["trash_bag"])]
             bag_prims.append((_spawn_ref(f"/World/SDG_Pool/Bag_{i}", rel, "trash_bag"), rel))
-        if profile == "v2":
+        if is_v2_plus:
             box_rels = PROP_ASSETS["parcel_box_single"]
             box_prims = [
                 _spawn_ref(f"/World/SDG_Pool/Box_{i}", box_rels[i % len(box_rels)], "parcel_box")
@@ -364,11 +448,11 @@ def collect_dataset(
             sz = bb.GetMax() - bb.GetMin()
             return float(max(sz[0], sz[1]))
 
-        w_bag_unit = _measure_unit_xy_width(bag_prims[0][0]) if profile == "v2" else 0.79
-        w_box_units = [_measure_unit_xy_width(bp) for bp in box_prims] if profile == "v2" else [1.75] * len(box_prims)
-        w_ext_unit = _measure_unit_xy_width(ext_prim) if profile == "v2" else 0.37
-        w_bike_unit = _measure_unit_xy_width(bike_prim) if profile == "v2" else 3.61
-        if profile == "v2":
+        w_bag_unit = _measure_unit_xy_width(bag_prims[0][0]) if is_v2_plus else 0.79
+        w_box_units = [_measure_unit_xy_width(bp) for bp in box_prims] if is_v2_plus else [1.75] * len(box_prims)
+        w_ext_unit = _measure_unit_xy_width(ext_prim) if is_v2_plus else 0.37
+        w_bike_unit = _measure_unit_xy_width(bike_prim) if is_v2_plus else 3.61
+        if is_v2_plus:
             print(
                 f"[SDG-v2] Unit XY widths (m): bag={w_bag_unit:.3f}, boxes={[round(x, 3) for x in w_box_units]}, "
                 f"ext={w_ext_unit:.3f}, bike={w_bike_unit:.3f}",
@@ -383,7 +467,7 @@ def collect_dataset(
 
         # Wrist-mounted gripper rig matching real D455 lower-frame occlusion
         gripper_prim = UsdGeom.Xform.Define(stage, "/World/SDG_WristCam/GripperRig").GetPrim()
-        if profile == "v2":
+        if is_v2_plus:
             # Exact T_cam_to_part row-major 4x4 transforms measured directly from live Arm AMR (mobile_manipulator.usd)
             grip_dir = _REPO_ROOT / "assets/robots/grippers/2fgp20_custom"
             R_cam_grip = [
@@ -489,7 +573,7 @@ def collect_dataset(
         door_names = list(DOOR_ZONES.keys())
         # Group frames into scene_groups for leak-free splitting (v1 default 3, v2 default 2)
         if frames_per_group <= 0:
-            frames_per_group = 2 if profile == "v2" else 3
+            frames_per_group = 2 if is_v2_plus else 3
         n_groups = math.ceil(num_frames / frames_per_group)
         viewpoint_records: List[Dict[str, object]] = []
         within_group_dots: List[float] = []
@@ -507,9 +591,28 @@ def collect_dataset(
             inward = np.array(inward_xy_t, dtype=float)
             side = np.array([-inward[1], inward[0]], dtype=float)
 
-            tier = _weighted_choice(rng, TIER_WEIGHTS_V2 if profile == "v2" else TIER_WEIGHTS)
+            tier = _weighted_choice(rng, TIER_WEIGHTS_V2 if is_v2_plus else TIER_WEIGHTS)
             primary_view = _weighted_choice(rng, VIEW_WEIGHTS)
             scene_group = f"g{g_idx:04d}_{door}_{primary_view}_{tier}"
+
+            # v3 mild wall/floor color + ceiling downlight Domain Randomization per layout group
+            v3_dr_meta = None
+            if profile == "v3":
+                w_base = rng.choice(V3_WALL_PALETTE)
+                w_rgb = tuple(round(max(0.30, min(0.95, c + rng.uniform(-0.04, 0.04))), 3) for c in w_base)
+                for sh, attr_n in v3_wall_shaders:
+                    sh.CreateInput(attr_n, Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*w_rgb))
+                f_base = rng.choice(V3_FLOOR_PALETTE)
+                f_rgb = tuple(round(max(0.30, min(0.97, c + rng.uniform(-0.04, 0.04))), 3) for c in f_base)
+                for sh, attr_n in v3_floor_shaders:
+                    sh.CreateInput(attr_n, Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*f_rgb))
+                l_scale = round(rng.uniform(0.45, 1.60), 2)
+                l_tint = rng.choice(V3_LIGHT_TINTS)
+                for lp, base_i in v3_scene_lights:
+                    lp.GetAttribute("inputs:intensity").Set(float(base_i * l_scale))
+                    if lp.HasAttribute("inputs:color"):
+                        lp.GetAttribute("inputs:color").Set(Gf.Vec3f(*l_tint))
+                v3_dr_meta = {"wall_rgb": list(w_rgb), "floor_rgb": list(f_rgb), "light_scale": l_scale, "light_tint": list(l_tint)}
 
             # Hide all pool objects first
             for bp, _ in bag_prims:
@@ -522,7 +625,7 @@ def collect_dataset(
             occupied: List[Tuple[np.ndarray, float]] = list(static_occupied)
             bag_positions: List[np.ndarray] = []
 
-            if profile == "v2":
+            if is_v2_plus:
                 ov = prior_cfg.max_overlap_ratio
                 FLOOR_Z = 0.010
                 w_bag_diam = 0.550  # full-trash-bag-tied.usd is Y-up (X diam = 0.550m, Y height = 0.791m)
@@ -781,13 +884,13 @@ def collect_dataset(
                 temp_rgb = rng.choice([(1.0, 0.96, 0.90), (0.94, 0.97, 1.0), (1.0, 1.0, 1.0)])
                 dr_light.GetColorAttr().Set(Gf.Vec3f(*temp_rgb))
 
-                # Sample camera pose; in v2 enforce view-ray dot-product deduplication (dot <= max_view_dot)
-                max_tries = 25 if profile == "v2" else 1
+                # Sample camera pose; in v2/v3 enforce view-ray dot-product deduplication (dot <= max_view_dot)
+                max_tries = 25 if is_v2_plus else 1
                 chosen_ray = np.array([0.0, 0.0, 1.0])
                 for attempt in range(max_tries):
                     if sub_i == 0:
                         view = primary_view
-                    elif profile == "v2" and frames_per_group <= 3:
+                    elif is_v2_plus and frames_per_group <= 3:
                         remaining = [v for v, _ in VIEW_WEIGHTS if v not in group_views]
                         view = rng.choice(remaining) if remaining else _weighted_choice(rng, VIEW_WEIGHTS)
                     else:
@@ -795,9 +898,9 @@ def collect_dataset(
 
                     if view == ViewType.TOPDOWN.value:
                         cam_h = rng.uniform(0.74, 1.08)
-                        xy_span = 0.24 if profile == "v2" else 0.16
+                        xy_span = 0.24 if is_v2_plus else 0.16
                         cam_xy = focus_xy + np.array([rng.uniform(-xy_span, xy_span), rng.uniform(-xy_span, xy_span)])
-                        if profile == "v2":
+                        if is_v2_plus:
                             # Keep camera + attached gripper >= 30 cm clear of wall plane (wall at inward = -0.22)
                             d_in_cam = float(np.dot(cam_xy - zone_xy, inward))
                             if d_in_cam < 0.08:
@@ -807,11 +910,11 @@ def collect_dataset(
                         roll_deg = rng.uniform(0.0, 360.0)
                         show_gripper = True
                     elif view == ViewType.TILTED.value:
-                        dist_h = rng.uniform(0.35, 0.95) if profile == "v2" else rng.uniform(0.42, 0.78)
+                        dist_h = rng.uniform(0.35, 0.95) if is_v2_plus else rng.uniform(0.42, 0.78)
                         cam_h = rng.uniform(0.52, 0.88)
-                        lat = rng.uniform(-0.35, 0.35) if profile == "v2" else rng.uniform(-0.25, 0.25)
+                        lat = rng.uniform(-0.35, 0.35) if is_v2_plus else rng.uniform(-0.25, 0.25)
                         cam_xy = focus_xy + inward * dist_h + side * lat
-                        if profile == "v2":
+                        if is_v2_plus:
                             d_in_cam = float(np.dot(cam_xy - zone_xy, inward))
                             if d_in_cam < 0.12:
                                 cam_xy = cam_xy + inward * (0.12 - d_in_cam)
@@ -820,9 +923,9 @@ def collect_dataset(
                         roll_deg = rng.uniform(-20.0, 20.0)
                         show_gripper = True
                     else:  # ViewType.SCAN
-                        dist_h = rng.uniform(0.55, 1.65) if profile == "v2" else rng.uniform(0.70, 1.40)
+                        dist_h = rng.uniform(0.55, 1.65) if is_v2_plus else rng.uniform(0.70, 1.40)
                         cam_h = rng.uniform(0.75, 1.12)
-                        lat = rng.uniform(-0.45, 0.45) if profile == "v2" else rng.uniform(-0.35, 0.35)
+                        lat = rng.uniform(-0.45, 0.45) if is_v2_plus else rng.uniform(-0.35, 0.35)
                         cam_xy = focus_xy + inward * dist_h + side * lat
                         cam_pos = np.array([cam_xy[0], cam_xy[1], cam_h])
                         target_pos = np.array([focus_xy[0], focus_xy[1], rng.uniform(0.10, 0.20)])
@@ -832,7 +935,7 @@ def collect_dataset(
                     ray = cam_pos - target_pos
                     ray = ray / max(1e-6, float(np.linalg.norm(ray)))
                     chosen_ray = ray
-                    if profile != "v2" or not group_rays:
+                    if not is_v2_plus or not group_rays:
                         break
                     max_d = max(float(np.dot(ray, prev)) for prev in group_rays)
                     if max_d <= max_view_dot:
@@ -926,6 +1029,7 @@ def collect_dataset(
             _json.dumps(
                 {
                     "profile": profile,
+                    "v3_dr": v3_dr_meta,
                     "frames_per_group": frames_per_group,
                     "n_groups": n_groups,
                     "max_view_dot": max_view_dot,
@@ -968,7 +1072,7 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rt-subframes", type=int, default=4)
-    parser.add_argument("--profile", choices=("v1", "v2"), default="v1", help="Placement grammar profile (v1=legacy, v2=spatial prior)")
+    parser.add_argument("--profile", choices=("v1", "v2", "v3"), default="v1", help="Placement grammar profile (v1=legacy, v2=spatial prior, v3=changro_map+yellow_zone+mild_DR)")
     parser.add_argument("--max-overlap-ratio", type=float, default=0.05, help="v2 surface overlap ratio (default 0.05)")
     parser.add_argument("--bike-prob", type=float, default=0.15, help="v2 bicycle spawn probability per door")
     parser.add_argument("--frames-per-group", type=int, default=0, help="Frames per scene_group (0=auto: 3 for v1, 2 for v2)")

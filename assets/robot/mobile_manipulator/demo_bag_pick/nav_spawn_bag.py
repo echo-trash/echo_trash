@@ -44,7 +44,7 @@ BAG_XY_OVERRIDE = {
     "Door_2_South": (-3.057, -2.870),
     "Door_3_West": (-8.181, -2.353),
 }
-# 12-02 (WORKLOG 62): 위 좌표 = '봉투 놓는 구역(빨간 점선)' 중심. 봉투는 구역 안 어디든 놓일 수 있음 → YOLO 로 실제 위치를 찾음.
+# 12-02 (WORKLOG 62): 위 좌표 = '봉투 놓는 구역(점선, 12-03 부터 노란색)' 중심. 봉투는 구역 안 어디든 놓일 수 있음 → YOLO 로 실제 위치를 찾음.
 #   시험용으로 봉투를 구역 중심에서 옮겨 놓기 (월드 dx, dy m, 점선 테두리는 구역 중심 그대로):
 #   builtins._bag_offsets = {"Door_3_West": (0.12, 0.0)} 또는 환경변수 ECHO_BAG_OFFSET="3:0.12,0;1:0,-0.10"
 #   구역 0.5 m 안에 봉투(폭 ~0.27 m)가 들어가려면 한 방향 ±ZONE_OFFSET_MAX_M 까지
@@ -53,14 +53,15 @@ BAG_OFFSETS = dict(getattr(builtins, "_bag_offsets", None) or {})
 for _it in filter(None, os.environ.get("ECHO_BAG_OFFSET", "").split(";")):
     _k, _v = _it.split(":")
     BAG_OFFSETS[DOOR_NAMES[int(_k)]] = tuple(float(x) for x in _v.split(","))
-# 봉투 놓는 구역 표시 (사용자 11-30): 봉투 중심에 빨간 점선 테두리. 화면 표시 전용 (충돌 없음 → 주행·파지 영향 없음)
+# 봉투 놓는 구역 표시 (사용자 11-30): 봉투 중심에 점선 테두리. 화면 표시 전용 (충돌 없음 → 주행·파지 영향 없음)
+#   12-03 사용자: 빨간색 → 회색 → 노란색 (B1 배출 구역 테두리 SafetyYellowMat 과 같은 색, 흰 벽·흰 바닥에서 잘 보이게)
 ZONE_ROOT = "/World/bag_zones"
 ZONE_SIZE_M = 0.5            # 한 변 (봉투 바닥 0.27 m + 여유)
 ZONE_THICK_M = 0.002         # 바닥(z 0.01) 바로 위 얇은 선
 ZONE_LINE_W_M = 0.02         # 선 굵기
 ZONE_DASH_M = 0.06           # 점선 한 칸 길이
 ZONE_GAP_M = 0.04            # 점선 사이 빈칸
-ZONE_RGB = (0.85, 0.05, 0.05)
+ZONE_RGB = (0.95, 0.76, 0.08)    # 안전 노란색 (예전 빨강 0.85, 0.05, 0.05)
 # 옆 파지 (11-30 사용자 제안): 두 로봇이 복도 방향으로 일렬로 선 채 Arm 이 팔만 옆으로 돌려 집음
 #   → 봉투 쪽으로 차를 돌릴 필요 없고, Tray 는 따라오던 길 그대로 Arm 뒤에 붙음 (복도를 가로막지 않음)
 #   False = 예전 방식 (Arm 이 봉투를 정면으로 봄 → Tray 가 복도를 가로질러 뒤에 서야 해서 공간 부족으로 막혔음)
@@ -81,11 +82,7 @@ BAG = ("bag20L", (0.27, 0.27, 0.45), 5.0)   # 이름, 크기(폭,폭,높이), �
 #   (대각선은 문 1·2 구역이 벽에 붙어 있어 문 쪽 봉투가 벽에 닿음 — 지도상 구역 중심→벽 0.20 / 0.28 m)
 #   3개 이상은 점선(0.5 m)에 안 들어가 2개로 줄임. 이름: bag_d3, bag_d3_2 (첫 봉투는 예전 이름 그대로)
 MAX_BAGS_PER_ZONE = 2
-BAG_EDGE_MARGIN_M = 0.005       # (1 cm 붙임 배치 때 쓰던 값) 봉투 바깥면 ↔ 점선 안쪽 여유
-# 12-02 오후: 1 cm 로 붙이면 손목 점군에서 두 봉투가 한 덩어리 (pc_scan 격자 2 cm) → 옆 봉투 점이 섞여 파지 계획이 빗나가
-#   다가갈 때 먼저 닿고 미끄러짐 (3번째 시험). 사용자 결정: 간격을 넓힘 → 봉투 사이 틈 BAG_GAP_M.
-#   점선(0.5 m)은 그대로, 두 봉투 바깥면이 점선 밖으로 (BAG_GAP_M − 0.02)/2 씩 나감 (5 cm 면 각 1.5 cm)
-BAG_GAP_M = float(os.environ.get("ECHO_BAG_GAP") or 0.05)
+BAG_EDGE_MARGIN_M = 0.005       # 봉투 바깥면 ↔ 점선 안쪽 여유
 BAG_COUNTS = dict(getattr(builtins, "_bag_counts", None) or {})
 for _it in filter(None, os.environ.get("ECHO_BAG_COUNT", "").split(";")):
     if ":" in _it:
@@ -120,8 +117,8 @@ st.DefinePrim("/World/test_bags", "Xform")
 if st.GetPrimAtPath(ZONE_ROOT):
     st.RemovePrim(ZONE_ROOT)
 st.DefinePrim(ZONE_ROOT, "Xform")
-_zmat = UsdShade.Material.Define(st, f"{ZONE_ROOT}/RedMat")         # 빨간 무광 재질 (RTX 에서도 보이게)
-_zsh = UsdShade.Shader.Define(st, f"{ZONE_ROOT}/RedMat/Shader")
+_zmat = UsdShade.Material.Define(st, f"{ZONE_ROOT}/ZoneMat")        # 무광 재질 (RTX 에서도 보이게)
+_zsh = UsdShade.Shader.Define(st, f"{ZONE_ROOT}/ZoneMat/Shader")
 _zsh.CreateIdAttr("UsdPreviewSurface")
 _zsh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*ZONE_RGB))
 _zsh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
@@ -158,11 +155,8 @@ for TARGET_DOOR in TARGET_DOORS:
         if abs(float(np.dot(_off, along_w))) > 1e-9:
             print(f"[nav_bag] {TARGET_DOOR}: 봉투 2개는 벽 방향을 꽉 써서 그 방향 옮김 무시")
             bag_xy = zone_xy + n[:2] * float(np.dot(_off, n[:2]))
-        d = _bag_half + BAG_GAP_M / 2                   # 중심 간격 = 봉투 폭 + 틈
+        d = ZONE_SIZE_M / 2 - _bag_half - BAG_EDGE_MARGIN_M
         offs = [-d * along_w, d * along_w]
-        _out = _bag_half + d - ZONE_SIZE_M / 2
-        print(f"[nav_bag] {TARGET_DOOR}: 봉투 2개 틈 {BAG_GAP_M * 100:.1f} cm (중심 간격 {2 * d:.3f} m)"
-              + (f", 점선 밖으로 각 {_out * 100:.1f} cm" if _out > 0 else ""))
 
     # 2) 봉투 스폰 (spawn_bags.py 와 같은 방식: 원본 모델을 크기에 맞게 스케일). 이름 = bag_d<문번호>[_2, _3 ...]
     _, size, mass = BAG
@@ -184,7 +178,7 @@ for TARGET_DOOR in TARGET_DOORS:
         bags_out.append({"name": name, "path": str(b.GetPath()),
                          "center": np.array([bxy[0], bxy[1], 0.01 + sz[2] / 2]).round(4).tolist(), "size": sz.round(4).tolist()})
     bag_center = np.array(bags_out[0]["center"])
-    # 봉투 구역 빨간 점선 테두리 (복도 축 정렬, 충돌 API 없음): 네 변을 짧은 막대(dash)로 나눠 그림
+    # 봉투 구역 점선 테두리 (복도 축 정렬, 충돌 API 없음): 네 변을 짧은 막대(dash)로 나눠 그림
     zr = f"{ZONE_ROOT}/zone_d{num}"
     st.DefinePrim(zr, "Xform")
     hx = hy = ZONE_SIZE_M / 2                            # 점선 크기는 봉투 개수와 상관없이 고정

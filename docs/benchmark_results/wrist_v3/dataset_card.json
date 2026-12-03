@@ -1,0 +1,43 @@
+{
+  "version": "v3",
+  "created_at": "2026-12-03 17:18:17",
+  "git": {
+    "git_sha": "7e5ef5f",
+    "git_branch": "feat/wrist-dataset-benchmark",
+    "git_subject": "[perception] RF-DETR Nano 자동 감지 연동, Door2 실프레임 검증(0.918) 및 v2 공간문법 백로그 정리"
+  },
+  "local_dataset_dir": "/home/rokey/echo_trash_vision/datasets/wrist_v3",
+  "purpose": "changro_map real background + yellow zone markers + medium-strong wall/floor/light DR (360 frames)",
+  "total_images": 360,
+  "split_counts": {
+    "train": 248,
+    "valid": 56,
+    "test": 56
+  },
+  "class_counts": {
+    "trash_bag": 320,
+    "fire_extinguisher": 356,
+    "parcel_box": 119,
+    "bicycle": 17
+  },
+  "view_counts": {
+    "scan": 112,
+    "topdown": 148,
+    "tilted": 100
+  },
+  "tier_counts": {
+    "tier0_isolated": 128,
+    "tier1_distractor": 118,
+    "tier2_occlusion": 48,
+    "tier3_empty": 66
+  },
+  "qa_summary": {
+    "n_flagged_images": 0,
+    "scene_group_leakage": 0,
+    "flag_summary": {}
+  },
+  "known_issues": [],
+  "next_hypotheses": [],
+  "sample_grid": "gt_sanity_grid.png",
+  "archive": {}
+}

@@ -24,6 +24,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'live_frame_capturer = echo_trash_perception.tools.live_frame_capturer:main',
+            'eval_live_samples = echo_trash_perception.tools.eval_live_samples:main',
         ],
     },
 )
