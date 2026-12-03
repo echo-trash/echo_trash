@@ -21,6 +21,7 @@ setup(
         'console_scripts': [
             'isaac_sim_adapter = echo_trash_manipulation.isaac_sim_adapter:main',
             'test_manipulation_viz = echo_trash_manipulation.tools.test_manipulation_viz:main',
+            'test_grasp_planners = echo_trash_manipulation.tools.test_grasp_planners:main',
         ],
     },
 )
