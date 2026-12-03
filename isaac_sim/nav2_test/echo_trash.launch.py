@@ -144,7 +144,7 @@ def generate_launch_description():
         DeclareLaunchArgument("vp_mode", default_value=os.environ.get("ECHO_VP_MODE", "pitch_fallback"),
                               description="vision_pick 접근: pitch_fallback(3단계 접근각) | pitch_rescan(경사 재스캔) | vertical_repos(수직만, 안 되면 재배치)"),
         DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "prod"), description="통일 인식 모델: prod(기본) | v2_yolo26n | v2_yolo11n | v2_rfdetr_nano | truth(gt) | .pt/.pth 경로"),
-        DeclareLaunchArgument("vision_conf", default_value=os.environ.get("ECHO_VISION_CONF", "0.45"), description="인식 신뢰도 임계값 (detect / yolo_view / vision_pick 공통)"),
+        DeclareLaunchArgument("vision_conf", default_value=os.environ.get("ECHO_VISION_CONF", "0.70"), description="인식 신뢰도 임계값 (detect / yolo_view / vision_pick 공통)"),
         DeclareLaunchArgument("save_frames", default_value="false", description="true = 통합 테스트 중 손목 D455 원본/오버레이 실프레임을 captures/live_scenario/<시각>/ 에 자동 저장"),
         DeclareLaunchArgument("wrist_cam", default_value="false", description="true = Isaac 화면을 손목 D455 카메라 시점으로"),
         DeclareLaunchArgument("ik_markers", default_value=os.environ.get("ECHO_IK_MARKERS", "false"),

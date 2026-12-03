@@ -182,7 +182,7 @@ class BagDetector:
         from .config import VisionPickConfig
         from .perception_rfdetr import RfDetrSegPerceptor, create_perceptor
         cfg = VisionPickConfig().perception
-        env_conf = os.environ.get("ECHO_VISION_CONF", "").strip()
+        env_conf = os.environ.get("ECHO_VISION_CONF", "0.70").strip()
         if env_conf:
             cfg = replace(cfg, conf_threshold=float(env_conf))
         self.per = create_perceptor(replace(cfg, yolo_model_path=model_path))
