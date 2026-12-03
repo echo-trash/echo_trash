@@ -22,6 +22,10 @@ import numpy as np
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT / "navigation") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "navigation"))
+from go_to_bag import _arm_spawn, world_to_map  # noqa: E402
+
 MAP_YAML = REPO_ROOT / "navigation/maps/corridor.yaml"
 TARGET_JSON = REPO_ROOT / "assets/robot/mobile_manipulator/test_results/nav_bag_target.json"
 
@@ -33,57 +37,72 @@ def _world_to_pixel(x: float, y: float, origin: List[float], res: float, img_h: 
 
 
 def _generate_nominal_corridor_trajectories() -> Tuple[np.ndarray, np.ndarray, List[Tuple[str, float, float]]]:
-    """실제 복도 맵 좌표계 기준 Arm AMR / Tray AMR 대표 주행 경로 생성."""
-    waypoints = [
-        ("Start/Elev", 0.0, 0.0),
-        ("Corridor_Turn", -1.2, 0.0),
-        ("Door 3 Pre-Stop", -3.4, -0.4),
-        ("Door 2 Pre-Stop", -5.8, -0.4),
-        ("Door 1 Pre-Stop", -7.8, 0.4),
-        ("Return_Elev", 0.0, 0.0),
-    ]
+    """실제 복도 맵(map 프레임, world_to_map 변환 적용) 기준 대표 L자 복도 경로 생성 (Mock 단위테스트용)."""
+    sp = _arm_spawn()
+    waypoints: List[Tuple[str, float, float]] = [("Start/Elev", 0.0, 0.0)]
+    door_pts: List[Tuple[str, float, float]] = []
     if TARGET_JSON.is_file():
         try:
             data = json.loads(TARGET_JSON.read_text(encoding="utf-8"))
             doors = data.get("doors", {})
-            # 실제 맵 좌표가 있으면 그대로 사용
-            pts = [("Start/Elev", 0.0, 0.0)]
-            for k in ("Door_3_West", "Door_2_South", "Door_1_North"):
+            for k, label in (("Door_3_West", "Door 3"), ("Door_2_South", "Door 2"), ("Door_1_North", "Door 1")):
                 if k in doors and "arm_goal_world" in doors[k]:
                     g = doors[k]["arm_goal_world"]
-                    pts.append((k, float(g["x"]), float(g["y"])))
-            if len(pts) >= 2:
-                pts.append(("Return", 0.0, 0.0))
-                waypoints = pts
+                    mx, my, _ = world_to_map(float(g["x"]), float(g["y"]), float(g.get("yaw_deg", 0.0)), sp)
+                    door_pts.append((label, mx, my))
         except Exception:
             pass
+
+    if len(door_pts) >= 2:
+        # L자 복도 코너 경유점: Start(0,0) → 수직 복도 → 코너 → 수평 복도(Door 3→2→1)
+        corner_y = door_pts[0][2]
+        waypoints.append(("Corridor Corner", 0.0, corner_y))
+        waypoints.extend(door_pts)
+        waypoints.append(("Corridor Corner", 0.0, corner_y))
+        waypoints.append(("Return/Elev", 0.0, 0.0))
+    else:
+        waypoints = [("Start/Elev", 0.0, 0.0), ("Door 3", -3.0, 0.0), ("Door 2", -5.0, 0.0)]
 
     arm_pts = []
     for i in range(len(waypoints) - 1):
         _, x0, y0 = waypoints[i]
         _, x1, y1 = waypoints[i + 1]
-        for s in np.linspace(0.0, 1.0, 25, endpoint=False):
+        seg_len = max(1, int(math.hypot(x1 - x0, y1 - y0) / 0.15))
+        for s in np.linspace(0.0, 1.0, seg_len, endpoint=False):
             arm_pts.append([x0 + (x1 - x0) * s, y0 + (y1 - y0) * s])
     arm_pts.append([waypoints[-1][1], waypoints[-1][2]])
     arm = np.asarray(arm_pts, dtype=float)
 
-    # Tray AMR: Arm 뒤 1.15 m 간격으로 편대 추종 (1.00m ~ 1.30m 밴드 유지)
+    # Mock Tray AMR: 경로를 따라 약 1.15 m 뒤에서 편대 추종
     tray = np.zeros_like(arm)
     for i in range(len(arm)):
-        j = max(0, i - 6)
-        tray[i] = arm[j] + np.array([0.05 * math.sin(i * 0.25), 0.04 * math.cos(i * 0.2)])
-    return arm, tray, waypoints
+        j = max(0, i - 8)
+        tray[i] = arm[j]
+    # 라벨 표시용 주요 정차점만 반환
+    key_pts = [("Start/Elev", 0.0, 0.0)] + door_pts
+    return arm, tray, key_pts
 
 
 def _record_live_odom(duration_s: float, out_csv: Path) -> Tuple[np.ndarray, np.ndarray]:
+    """실제 E2E 주행 중 /arm_robot/amcl_pose, /tray_robot/amcl_pose (map 프레임) 녹화."""
     import rclpy
-    from nav_msgs.msg import Odometry
+    from geometry_msgs.msg import PoseWithCovarianceStamped
 
     rclpy.init()
     node = rclpy.create_node("nav_trajectory_recorder")
     latest = {"arm": None, "tray": None}
-    node.create_subscription(Odometry, "/arm_robot/odom", lambda m: latest.__setitem__("arm", (m.pose.pose.position.x, m.pose.pose.position.y)), 10)
-    node.create_subscription(Odometry, "/tray_robot/odom", lambda m: latest.__setitem__("tray", (m.pose.pose.position.x, m.pose.pose.position.y)), 10)
+    node.create_subscription(
+        PoseWithCovarianceStamped,
+        "/arm_robot/amcl_pose",
+        lambda m: latest.__setitem__("arm", (m.pose.pose.position.x, m.pose.pose.position.y)),
+        10,
+    )
+    node.create_subscription(
+        PoseWithCovarianceStamped,
+        "/tray_robot/amcl_pose",
+        lambda m: latest.__setitem__("tray", (m.pose.pose.position.x, m.pose.pose.position.y)),
+        10,
+    )
     rows = []
     t0 = time.time()
     try:
@@ -94,6 +113,8 @@ def _record_live_odom(duration_s: float, out_csv: Path) -> Tuple[np.ndarray, np.
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
+    if not rows:
+        raise RuntimeError("amcl_pose 토픽 수신 없음 (Nav2 실행 중인지 확인)")
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["t_s", "arm_x", "arm_y", "tray_x", "tray_y"])
@@ -150,7 +171,8 @@ def main() -> int:
         ax.scatter([px], [py], s=55, c="#E53935", zorder=5)
         ax.text(px + 4, py - 5, name, fontsize=8.5, fontweight="bold", color="#B71C1C",
                 bbox={"boxstyle": "round,pad=0.18", "facecolor": "white", "alpha": 0.78, "edgecolor": "none"})
-    ax.set_title(f"Dual-AMR Corridor Navigation Trajectory ({pgm_path.name}, res={res}m/px)", fontsize=11.5, fontweight="bold")
+    tag = "LIVE AMCL" if args.record_s > 0 else "MOCK NOMINAL"
+    ax.set_title(f"Dual-AMR Corridor Navigation Trajectory [{tag}] ({pgm_path.name}, res={res}m/px)", fontsize=11, fontweight="bold")
     ax.set_xlabel("Map X (px)")
     ax.set_ylabel("Map Y (px)")
     ax.legend(loc="lower right", fontsize=9)
@@ -164,7 +186,7 @@ def main() -> int:
     ax.plot(t_axis, gaps, color="#1565C0", linewidth=2.0, label="Arm-Tray Center Distance (m)")
     ax.axhspan(1.00, 1.30, color="#C8E6C9", alpha=0.45, label="Formation Control Band (1.00~1.30 m)")
     ax.axhline(0.85, color="#FB8C00", linestyle=":", linewidth=1.4, label="Docking Target Gap (0.85 m)")
-    ax.set_title("Dual-AMR Formation Following Distance Profile", fontsize=11, fontweight="bold")
+    ax.set_title(f"Dual-AMR Formation Following Distance Profile [{tag}]", fontsize=11, fontweight="bold")
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Inter-Robot Distance (m)")
     ax.grid(True, linestyle="--", alpha=0.4)

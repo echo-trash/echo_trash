@@ -6,10 +6,10 @@
     163
   ],
   "resolution_m": 0.05,
-  "n_points": 101,
-  "gap_mean_m": 0.898,
-  "gap_min_m": 0.04,
-  "gap_max_m": 1.919,
+  "n_points": 129,
+  "gap_mean_m": 1.104,
+  "gap_min_m": 0.0,
+  "gap_max_m": 1.227,
   "artifacts": {
     "trajectory": "/home/jsb/workspace/echo_trash/docs/evidence/navigation/corridor_trajectory_overlay.png",
     "formation_gap": "/home/jsb/workspace/echo_trash/docs/evidence/navigation/formation_gap_profile.png"
