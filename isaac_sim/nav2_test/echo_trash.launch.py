@@ -2,7 +2,7 @@
 
 예전 `python3 run_full_scenario.py` (파이썬이 프로세스를 하나씩 켜고 끔) → ROS 표준 실행으로.
 순서:
-  ① scene_prepare.py (한 번 실행): Isaac 연결·도메인 확인, Nav2 중복 검사, 장면 준비(맵·로봇·봉투·Play), 손목 카메라 발행
+  ① scene_prepare.py (한 번 실행): Isaac 연결·도메인 확인, Nav2 중복 검사, 장면 준비(맵·로봇·봉투·Play), 손목 카메라 발행과 촬영 화면 설정
      → 실패(코드 ≠ 0)하면 launch 종료
   ② 성공하면 동시에:
      - Nav2 두 벌 (nav2_dual.launch.py, /arm_robot · /tray_robot)
@@ -18,6 +18,7 @@
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py doors:="2 1"          # 문 순서
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py detect:=truth         # 봉투 위치 = 정답 (YOLO 끔)
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py setup:=false          # 장면 다시 안 만들고 지금 상태(Play 중)에서
+  ros2 launch isaac_sim/nav2_test/echo_trash.launch.py recording_views:=false  # 천장·AMR 추적 분할 화면 끄기
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py rviz:=combined        # RViz (한 창에 두 대)
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bag_offset:="3:0.12,0"   # 봉투를 점선 구역 가장자리로
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bags:="3:3" bag_kg:=5   # 문 3 구역에 5 kg 봉투 3개 → 만재 → 배출 뒤 나머지 문 (WORKLOG 65)
@@ -25,7 +26,7 @@
       vp_mode:=pitch_fallback|pitch_rescan|vertical_repos  vision_model:=v9|v6|v2  wrist_cam:=true(손목 카메라 화면)
 인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic|vision_pick), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port,
       bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), bag_gap(2개 사이 틈 m), monitor(팔 부하 감시),
-      vp_mode·vision_model·wrist_cam (pick:=vision_pick 일 때)
+      recording_views(천장·AMR 추적 분할 화면), vp_mode·vision_model·wrist_cam (pick:=vision_pick 일 때)
 ⚠ 새 이름 /echo_trash/yolo/image_annotated, /arm_robot/wrist_camera/* 는 ICD 미기재 (팀장 합의 필요)
 """
 import os
@@ -93,7 +94,8 @@ def _launch(context):
         name="scene_prepare", output="screen", cwd=str(ROOT), additional_env=env,
         cmd=[PY, str(HERE / "scene_prepare.py"), "--pick", pick, "--detect", detect]
         + ([] if _true(g("setup")) else ["--skip-setup"]) + (["--nav2-running"] if _true(g("nav2_running")) else [])
-        + (["--wrist-cam-view"] if _true(g("wrist_cam")) else []))
+        + (["--wrist-cam-view"] if _true(g("wrist_cam")) else [])
+        + ([] if _true(g("recording_views")) else ["--no-recording-views"]))
 
     mission_args = ["--detect", detect]
     if doors:
@@ -146,6 +148,8 @@ def generate_launch_description():
         DeclareLaunchArgument("vision_model", default_value=os.environ.get("ECHO_VP_MODEL", "prod"), description="통일 인식 모델: prod(기본) | v2_yolo26n | v2_yolo11n | v2_rfdetr_nano | truth(gt) | .pt/.pth 경로"),
         DeclareLaunchArgument("vision_conf", default_value=os.environ.get("ECHO_VISION_CONF", "0.70"), description="인식 신뢰도 임계값 (detect / yolo_view / vision_pick 공통)"),
         DeclareLaunchArgument("save_frames", default_value="false", description="true = 통합 테스트 중 손목 D455 원본/오버레이 실프레임을 captures/live_scenario/<시각>/ 에 자동 저장"),
+        DeclareLaunchArgument("recording_views", default_value="true",
+                              description="Isaac 한 창에 천장·AMR 추적 분할 화면 (wrist_cam:=true면 손목 뷰 우선)"),
         DeclareLaunchArgument("wrist_cam", default_value="false", description="true = Isaac 화면을 손목 D455 카메라 시점으로"),
         DeclareLaunchArgument("ik_markers", default_value=os.environ.get("ECHO_IK_MARKERS", "false"),
                               description="true = IK 목표점 디버그 마커(/World/IK_Targets) 표시 (false = 카메라 가림 방지)"),
