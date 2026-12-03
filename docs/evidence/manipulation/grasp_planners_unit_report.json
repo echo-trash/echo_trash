@@ -13,7 +13,7 @@
       "width_m": 0.166,
       "n_candidates": 1,
       "n_valid": 1,
-      "elapsed_ms": 6.01,
+      "elapsed_ms": 5.98,
       "detail": {
         "length_major_m": 0.2328,
         "min_clearance_cm": 8.02
@@ -31,7 +31,7 @@
       "width_m": 0.24,
       "n_candidates": 40,
       "n_valid": 1,
-      "elapsed_ms": 8.94,
+      "elapsed_ms": 8.35,
       "detail": {
         "shape": "?",
         "pitch_deg": 66.0,
@@ -50,7 +50,7 @@
       "width_m": 0.1892,
       "n_candidates": 156,
       "n_valid": 156,
-      "elapsed_ms": 23.82,
+      "elapsed_ms": 24.03,
       "detail": {
         "score": 3.706,
         "rel_height": 0.434,
@@ -58,5 +58,9 @@
         "top_z_m": 0.345
       }
     }
+  ],
+  "figures": [
+    "/home/jsb/workspace/echo_trash/docs/evidence/manipulation/planner_depth_3d_pca.png",
+    "/home/jsb/workspace/echo_trash/docs/evidence/manipulation/planner_pointcloud_surface.png"
   ]
 }
