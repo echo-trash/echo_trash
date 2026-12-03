@@ -1,0 +1,192 @@
+{
+  "n_events": 15,
+  "total_time_s": 163.5,
+  "verified_capabilities": [
+    "descending_queue_sort",
+    "dynamic_call_merge",
+    "multi_bag_rescan",
+    "m4_reposition_retry",
+    "full_bin_intermediate_dump",
+    "face_to_face_fallback"
+  ],
+  "events": [
+    {
+      "idx": 1,
+      "door": "Door 3",
+      "state": "NAV_PRE_STOP",
+      "t_start": 0.0,
+      "duration_s": 14.0,
+      "detail": "Arm+Tray 동시 편대 주행 → 103호 1.4m 사전 정차",
+      "bin_kg": 0.0,
+      "queue_after": [
+        2
+      ]
+    },
+    {
+      "idx": 2,
+      "door": "Door 3",
+      "state": "DETECT_SCAN",
+      "t_start": 14.0,
+      "duration_s": 2.5,
+      "detail": "상주 인지 노드(RF-DETR 26ms) → 봉투 #1 감지 (동적 호출 101호 큐 병합)",
+      "bin_kg": 0.0,
+      "queue_after": [
+        2,
+        1
+      ]
+    },
+    {
+      "idx": 3,
+      "door": "Door 3",
+      "state": "PICK_AND_LOAD",
+      "t_start": 16.5,
+      "duration_s": 18.0,
+      "detail": "vision_pick 2D PCA 파지 → Tray 적재 (+5.0 kg)",
+      "bin_kg": 5.0,
+      "queue_after": [
+        2,
+        1
+      ]
+    },
+    {
+      "idx": 4,
+      "door": "Door 3",
+      "state": "DETECT_SCAN",
+      "t_start": 34.5,
+      "duration_s": 2.2,
+      "detail": "다중 봉투 재스캔 → 봉투 #2 추가 감지",
+      "bin_kg": 5.0,
+      "queue_after": [
+        2,
+        1
+      ]
+    },
+    {
+      "idx": 5,
+      "door": "Door 3",
+      "state": "PICK_AND_LOAD",
+      "t_start": 36.7,
+      "duration_s": 17.5,
+      "detail": "vision_pick 봉투 #2 파지 → Tray 적재 (+5.0 kg)",
+      "bin_kg": 10.0,
+      "queue_after": [
+        2,
+        1
+      ]
+    },
+    {
+      "idx": 6,
+      "door": "Door 3",
+      "state": "DETECT_SCAN",
+      "t_start": 54.2,
+      "duration_s": 2.0,
+      "detail": "재스캔 → 구역 비어있음 확인",
+      "bin_kg": 10.0,
+      "queue_after": [
+        2,
+        1
+      ]
+    },
+    {
+      "idx": 7,
+      "door": "Door 2",
+      "state": "NAV_PRE_STOP",
+      "t_start": 56.2,
+      "duration_s": 12.0,
+      "detail": "102호 편대 주행 및 사전 정차",
+      "bin_kg": 10.0,
+      "queue_after": [
+        1
+      ]
+    },
+    {
+      "idx": 8,
+      "door": "Door 2",
+      "state": "DETECT_SCAN",
+      "t_start": 68.2,
+      "duration_s": 2.2,
+      "detail": "봉투 감지 (가장자리 위치)",
+      "bin_kg": 10.0,
+      "queue_after": [
+        1
+      ]
+    },
+    {
+      "idx": 9,
+      "door": "Door 2",
+      "state": "REPOSITION",
+      "t_start": 70.4,
+      "duration_s": 6.5,
+      "detail": "M4 suggested_base_pose 기반 cmd_vel 미세 재배치",
+      "bin_kg": 10.0,
+      "queue_after": [
+        1
+      ]
+    },
+    {
+      "idx": 10,
+      "door": "Door 2",
+      "state": "PICK_AND_LOAD",
+      "t_start": 76.9,
+      "duration_s": 18.5,
+      "detail": "재배치 후 파지·적재 성공 (+5.0 kg → 만차 15.0 kg)",
+      "bin_kg": 15.0,
+      "queue_after": [
+        1
+      ]
+    },
+    {
+      "idx": 11,
+      "door": "Dump (B1)",
+      "state": "RETURN_AND_DUMP",
+      "t_start": 95.4,
+      "duration_s": 22.0,
+      "detail": "만차 감지 → 집하장 직행 및 트레이 배출 (15.0 → 0.0 kg)",
+      "bin_kg": 15.0,
+      "queue_after": [
+        1
+      ]
+    },
+    {
+      "idx": 12,
+      "door": "Door 1",
+      "state": "NAV_PRE_STOP",
+      "t_start": 117.4,
+      "duration_s": 16.0,
+      "detail": "배출 완료 후 남은 큐 101호 출동",
+      "bin_kg": 0.0,
+      "queue_after": []
+    },
+    {
+      "idx": 13,
+      "door": "Door 1",
+      "state": "DETECT_SCAN",
+      "t_start": 133.4,
+      "duration_s": 2.1,
+      "detail": "봉투 미감지 (택배 상자만 존재)",
+      "bin_kg": 0.0,
+      "queue_after": []
+    },
+    {
+      "idx": 14,
+      "door": "Door 1",
+      "state": "FACE_TO_FACE_FALLBACK",
+      "t_start": 135.5,
+      "duration_s": 10.0,
+      "detail": "팔 접기 + 문 반경 0.9m 밖 안전 정차 → 주민 대면 투입 감지 (+3.0 kg)",
+      "bin_kg": 3.0,
+      "queue_after": []
+    },
+    {
+      "idx": 15,
+      "door": "Dump (B1)",
+      "state": "RETURN_AND_DUMP",
+      "t_start": 145.5,
+      "duration_s": 18.0,
+      "detail": "큐 소진 → 최종 집하장 복귀 및 배출 완료",
+      "bin_kg": 3.0,
+      "queue_after": []
+    }
+  ],
+  "figure": "/home/jsb/workspace/echo_trash/docs/evidence/mission/mission_fsm_timeline.png"
+}
