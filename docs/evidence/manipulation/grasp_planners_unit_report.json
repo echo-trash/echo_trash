@@ -13,7 +13,7 @@
       "width_m": 0.166,
       "n_candidates": 1,
       "n_valid": 1,
-      "elapsed_ms": 5.98,
+      "elapsed_ms": 6.51,
       "detail": {
         "length_major_m": 0.2328,
         "min_clearance_cm": 8.02
@@ -31,7 +31,7 @@
       "width_m": 0.24,
       "n_candidates": 40,
       "n_valid": 1,
-      "elapsed_ms": 8.35,
+      "elapsed_ms": 9.15,
       "detail": {
         "shape": "?",
         "pitch_deg": 66.0,
@@ -50,7 +50,7 @@
       "width_m": 0.1892,
       "n_candidates": 156,
       "n_valid": 156,
-      "elapsed_ms": 24.03,
+      "elapsed_ms": 25.56,
       "detail": {
         "score": 3.706,
         "rel_height": 0.434,

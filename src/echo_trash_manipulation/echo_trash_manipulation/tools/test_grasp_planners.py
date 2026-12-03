@@ -24,8 +24,28 @@ from echo_trash_manipulation.planners.pointcloud_surface.closed_loop_grasp impor
 )
 
 
+def _draw_gripper_pads_3d(ax, gx: float, gy: float, gz: float, close_yaw_rad: float, width_m: float, approach_vec=None) -> None:
+    """3D 플롯 위에 그리퍼 닫힘축(양쪽 손가락 패드)과 접근축을 직관적으로 표시."""
+    ux, uy = math.cos(close_yaw_rad), math.sin(close_yaw_rad)
+    half = max(0.06, 0.5 * width_m)
+    p1 = np.array([gx - half * ux, gy - half * uy, gz])
+    p2 = np.array([gx + half * ux, gy + half * uy, gz])
+    # 두 손가락을 잇는 닫힘축 (양쪽 패드가 안쪽으로 오므라드는 선)
+    ax.plot([p1[0], p2[0]], [p1[1], p2[1]], [p1[2], p2[2]], color="#E53935", lw=3.0, label="Gripper Close Axis (Finger-to-Finger)")
+    # 양쪽 집게 손가락 패드 (수직 바)
+    for pt, lbl in ((p1, "Finger Pads (Clamp)"), (p2, None)):
+        ax.plot([pt[0], pt[0]], [pt[1], pt[1]], [pt[2] - 0.04, pt[2] + 0.04], color="#B71C1C", lw=5.0, label=lbl)
+    ax.scatter([gx], [gy], [gz], c="#FFD600", edgecolors="black", s=95, marker="o", zorder=10, label="TCP Grasp Point")
+    if approach_vec is not None:
+        av = np.asarray(approach_vec, dtype=float)
+        av = av / max(float(np.linalg.norm(av)), 1e-6)
+        start = np.array([gx, gy, gz]) - 0.14 * av
+        ax.quiver(start[0], start[1], start[2], 0.14 * av[0], 0.14 * av[1], 0.14 * av[2],
+                  color="#1E88E5", linewidth=2.4, arrow_length_ratio=0.25, label="Approach Dir")
+
+
 def _save_planner_visuals(pts: np.ndarray, results: list, out_dir: Path) -> list[str]:
-    """각 파지 플래너별 개별 동작 시각화 PNG 생성 (XY 탑뷰 + 알고리즘 핵심 분석 패널)."""
+    """각 파지 플래너별 개별 3D 동작 시각화 PNG 생성."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -34,23 +54,25 @@ def _save_planner_visuals(pts: np.ndarray, results: list, out_dir: Path) -> list
     saved: list[str] = []
     res_map = {r["planner_name"]: r for r in results}
 
-    # 1) depth_3d_pca 개별 시각화 (XY 파지축 + XZ 측면 접근/Pre-IK 후보 필터)
+    # 1) depth_3d_pca 개별 시각화 (좌: 3D 점군+파지점+그리퍼 패드+접근축 / 우: XZ Pre-IK 필터)
     r3 = res_map["depth_3d_pca"]
     cands_3d, _ = _d3p.generate_grasp_candidates(pts)
     valid_3d, _ = _d3p.pre_ik_safety_filter(cands_3d)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=150)
-    ax1.scatter(pts[:, 0], pts[:, 1], c=pts[:, 2], cmap="viridis", s=7, alpha=0.65)
+    fig = plt.figure(figsize=(12.2, 5.0), dpi=150)
+    ax1 = fig.add_subplot(1, 2, 1, projection="3d")
+    ax1.scatter(pts[:, 0], pts[:, 1], pts[:, 2], c=pts[:, 2], cmap="viridis", s=5, alpha=0.38)
     gx, gy, gz = r3["grasp_xyz_base"]
     yaw = math.radians(r3["closing_yaw_deg"])
-    ax1.scatter([gx], [gy], c="red", s=80, marker="x", linewidths=2.5, label="Selected Grasp")
-    ax1.arrow(gx, gy, 0.11 * math.cos(yaw), 0.11 * math.sin(yaw), head_width=0.014, color="#E53935", lw=2.2, label="Gripper Close Axis")
-    ax1.set_aspect("equal")
-    ax1.set_title(f"depth_3d_pca — XY Top View\nwidth={r3['width_m']*100:.1f}cm, yaw={r3['closing_yaw_deg']:.1f}°", fontsize=10.5, fontweight="bold")
+    appr = valid_3d[0]["ax"] if valid_3d else np.array([0.0, 0.0, -1.0])
+    _draw_gripper_pads_3d(ax1, gx, gy, gz, yaw, r3["width_m"], approach_vec=appr)
+    ax1.set_title(f"depth_3d_pca — 3D Grasp Pose\nwidth={r3['width_m']*100:.1f}cm, close_yaw={r3['closing_yaw_deg']:.1f}°, z={gz:.3f}m", fontsize=10, fontweight="bold")
     ax1.set_xlabel("Base X (m)")
     ax1.set_ylabel("Base Y (m)")
-    ax1.grid(True, linestyle="--", alpha=0.4)
-    ax1.legend(fontsize=8.5, loc="upper left")
+    ax1.set_zlabel("Base Z (m)")
+    ax1.view_init(elev=28, azim=-55)
+    ax1.legend(fontsize=7.5, loc="upper left")
 
+    ax2 = fig.add_subplot(1, 2, 2)
     ax2.scatter(pts[:, 0], pts[:, 2], c="#607D8B", s=6, alpha=0.35, label="Bag Surface (XZ)")
     if cands_3d:
         rej_pts = np.array([c["tcp_grasp"] for c in cands_3d])
@@ -59,7 +81,7 @@ def _save_planner_visuals(pts: np.ndarray, results: list, out_dir: Path) -> list
         val_pts = np.array([c["tcp_grasp"] for c in valid_3d])
         ax2.scatter(val_pts[:, 0], val_pts[:, 2], c="#2E7D32", s=85, marker="*", zorder=6, label=f"Pre-IK Valid ({len(valid_3d)})")
     ax2.axhline(0.0, color="#37474F", lw=1.2)
-    ax2.set_title(f"depth_3d_pca — Side View & Pre-IK Filter\nz={gz:.3f}m, valid={len(valid_3d)}/{len(cands_3d)} ({r3['elapsed_ms']}ms)", fontsize=10.5, fontweight="bold")
+    ax2.set_title(f"depth_3d_pca — Side View & Pre-IK Filter\nz={gz:.3f}m, valid={len(valid_3d)}/{len(cands_3d)} ({r3['elapsed_ms']}ms)", fontsize=10, fontweight="bold")
     ax2.set_xlabel("Base X (m)")
     ax2.set_ylabel("Base Z (m)")
     ax2.grid(True, linestyle="--", alpha=0.4)
@@ -70,22 +92,25 @@ def _save_planner_visuals(pts: np.ndarray, results: list, out_dir: Path) -> list
     plt.close(fig)
     saved.append(str(p3))
 
-    # 2) pointcloud_surface (changro) 개별 시각화 (XY 단면 파지축 + 높이×각도 스코어 분포)
+    # 2) pointcloud_surface (changro) 개별 시각화 (좌: 3D 점군+선택 슬라이스+그리퍼 패드 / 우: 높이×각도 스코어)
     rp = res_map["pointcloud_surface"]
     cands_pc, top_z, body_top = _wsg.analyze(pts)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=150)
-    ax1.scatter(pts[:, 0], pts[:, 1], c=pts[:, 2], cmap="viridis", s=7, alpha=0.65)
+    fig = plt.figure(figsize=(12.2, 5.0), dpi=150)
+    ax1 = fig.add_subplot(1, 2, 1, projection="3d")
     gx, gy, gz = rp["grasp_xyz_base"]
     yaw = math.radians(rp["closing_yaw_deg"])
-    ax1.scatter([gx], [gy], c="red", s=80, marker="x", linewidths=2.5, label="Best Slice Grasp")
-    ax1.arrow(gx, gy, 0.11 * math.cos(yaw), 0.11 * math.sin(yaw), head_width=0.014, color="#E53935", lw=2.2, label="Gripper Close Axis")
-    ax1.set_aspect("equal")
-    ax1.set_title(f"pointcloud_surface (changro) — XY Top View\nwidth={rp['width_m']*100:.1f}cm, yaw={rp['closing_yaw_deg']:.1f}°", fontsize=10.5, fontweight="bold")
+    in_slice = np.abs(pts[:, 2] - gz) <= 0.015
+    ax1.scatter(pts[~in_slice, 0], pts[~in_slice, 1], pts[~in_slice, 2], c="#90A4AE", s=4, alpha=0.28)
+    ax1.scatter(pts[in_slice, 0], pts[in_slice, 1], pts[in_slice, 2], c="#00C853", s=18, alpha=0.95, label=f"Selected Slice (z={gz:.2f}m)")
+    _draw_gripper_pads_3d(ax1, gx, gy, gz, yaw, rp["width_m"], approach_vec=np.array([0.0, 0.0, -1.0]))
+    ax1.set_title(f"pointcloud_surface (changro) — 3D Slice Grasp\nwidth={rp['width_m']*100:.1f}cm, close_yaw={rp['closing_yaw_deg']:.1f}°, z={gz:.2f}m", fontsize=10, fontweight="bold")
     ax1.set_xlabel("Base X (m)")
     ax1.set_ylabel("Base Y (m)")
-    ax1.grid(True, linestyle="--", alpha=0.4)
-    ax1.legend(fontsize=8.5, loc="upper left")
+    ax1.set_zlabel("Base Z (m)")
+    ax1.view_init(elev=28, azim=-55)
+    ax1.legend(fontsize=7.5, loc="upper left")
 
+    ax2 = fig.add_subplot(1, 2, 2)
     if cands_pc:
         zs = [c["z"] for c in cands_pc]
         ths = [c["theta"] for c in cands_pc]
@@ -94,7 +119,7 @@ def _save_planner_visuals(pts: np.ndarray, results: list, out_dir: Path) -> list
         ax2.scatter([cands_pc[0]["theta"]], [cands_pc[0]["z"]], s=140, facecolors="none", edgecolors="#00E676", linewidths=2.5, label=f"Best (score={cands_pc[0]['score']:.2f})")
         fig.colorbar(sc, ax=ax2, label="Grasp Score")
     ax2.axhline(body_top, color="#FF7043", linestyle="--", lw=1.2, label=f"Body Top ({body_top:.2f}m)")
-    ax2.set_title(f"pointcloud_surface — Height Slice × Angle Score\n{len(cands_pc)} cands ({rp['elapsed_ms']}ms)", fontsize=10.5, fontweight="bold")
+    ax2.set_title(f"pointcloud_surface — Height Slice × Angle Score\n{len(cands_pc)} cands ({rp['elapsed_ms']}ms)", fontsize=10, fontweight="bold")
     ax2.set_xlabel("Closing Angle θ (deg)")
     ax2.set_ylabel("Slice Height Z (m)")
     ax2.grid(True, linestyle="--", alpha=0.4)
