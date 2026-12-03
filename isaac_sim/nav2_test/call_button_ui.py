@@ -67,8 +67,8 @@ class CallButtonUI:
 
         # 큰 제목
         tk.Label(self.root, text="echo_trash", font=("Sans", 34, "bold"), fg=mint_dark, bg=bg).pack(pady=(18, 0))
-        tk.Label(self.root, text="회색 점선 구역 안에 쓰레기를 넣어주세요",
-                 font=("Sans", 13, "bold"), fg="#4A4A4C", bg=bg).pack(pady=(2, 4))   # 구역 점선과 같은 진한 회색 (12-03)
+        tk.Label(self.root, text="노란 점선 구역 안에 쓰레기를 넣어주세요",
+                 font=("Sans", 13, "bold"), fg="#C99A00", bg=bg).pack(pady=(2, 4))   # 구역 점선과 같은 노란색 (12-03, 흰 바탕에서 읽히게 조금 어둡게)
         tk.Label(self.root, text="쓰레기 수거 호출", font=("Sans", 13), fg=ink, bg=bg).pack()
         tk.Frame(self.root, height=3, width=420, bg=mint).pack(pady=(8, 4))
         tk.Label(self.root, text=f"버튼 → {TOPIC_CALL_ROOM} (Int32)", font=("Sans", 9), fg="#6B8F87", bg=bg).pack()

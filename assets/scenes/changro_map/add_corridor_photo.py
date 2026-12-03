@@ -28,8 +28,8 @@ MAT = CA + "/Looks/CorridorPhotoMat"
 TEX = "./textures/corridor_photo.jpg"      # changro_map.usd 기준 상대 경로
 Y_N, Y_S, H = -0.264, -3.144, 3.118
 X_FACE = -0.501                            # 가벽 앞면(-0.5)보다 1 mm 앞
-PHOTO_K = 0.7051                           # render_corridor_photo.py 가 /tmp/corridor_photo_k.txt 에 쓴 값
-CALIB = (0.566, 0.563, 0.563)              # R, G, B 보정 (12-03 Isaac, 천장·다운라이트·진한 회색 벽 상태: 가벽 경계 앞뒤 바닥·벽 HDR 비교, 차이 ±1%)
+PHOTO_K = 0.7080                           # render_corridor_photo.py 가 /tmp/corridor_photo_k.txt 에 쓴 값
+CALIB = (0.899, 0.897, 0.893)              # R, G, B 보정 (12-03 Isaac, 천장·다운라이트·흰 벽 상태: 가벽 경계 앞뒤 바닥·벽 HDR 비교, 차이 ±0.5%)
 
 
 def add_corridor_photo(st: Usd.Stage, tex: str = TEX, calib=CALIB) -> list:
@@ -62,6 +62,7 @@ def add_corridor_photo(st: Usd.Stage, tex: str = TEX, calib=CALIB) -> list:
     # 사진 판: 부모(Corridor_All) 변환 상쇄 → 월드 좌표. 앞면이 -x(복도 쪽)를 봄
     #   사진 왼쪽 = 북(문1, y -0.264), 오른쪽 = 남(문2, y -3.144) — 렌더 카메라와 같은 방향
     root = UsdGeom.Xform.Define(st, PHOTO)
+    root.ClearXformOpOrder()      # 맵 파일에 이미 있을 때(세션 레이어에서 다시 붙일 때) xformOp 중복 방지
     root.AddTransformOp().Set(UsdGeom.Xformable(st.GetPrimAtPath(CA)).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).GetInverse())
     m = UsdGeom.Mesh.Define(st, PHOTO + "/Panel")
     m.CreatePointsAttr([Gf.Vec3f(X_FACE, Y_N, 0), Gf.Vec3f(X_FACE, Y_S, 0), Gf.Vec3f(X_FACE, Y_S, H), Gf.Vec3f(X_FACE, Y_N, H)])

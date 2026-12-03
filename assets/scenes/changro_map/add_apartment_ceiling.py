@@ -32,7 +32,7 @@ Y_S, Y_N_H, Y_N_V = -3.144, -0.264, 3.966  # 남 벽, 가로 복도 북 벽(문1
 Y_ELEV = 4.03                              # 엘리베이터 2층 벽 보강판 앞면
 YC_H, XC_V = (Y_S + Y_N_H) / 2, (X_W + X_E_V) / 2   # 가로·세로 복도 가운데 줄
 LIGHT_STEP = 1.6
-LIGHT_INTENSITY = 440000.0                 # DiskLight 밝기 — 12-03 Isaac HDR 보정: 천장 없을 때 바닥 7곳 밝기와 중앙값 일치 (진한 회색 벽 기준, 지점별 ±15%)
+LIGHT_INTENSITY = 400000.0                 # DiskLight 밝기 — 12-03 Isaac HDR 보정: 천장 없을 때 바닥 7곳 밝기와 중앙값 일치 (흰 벽 기준, 지점별 약 ±12%)
 LIGHT_RADIUS = 0.06
 MOLD = 0.06                                # 몰딩 단면 (m)
 
@@ -102,14 +102,14 @@ def _bind(prim, mat): UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
 
 
 def _box(st, path, lo, hi, mat):
-    c = UsdGeom.Cube.Define(st, path); c.CreateSizeAttr(1.0)
+    c = UsdGeom.Cube.Define(st, path); c.CreateSizeAttr(1.0); c.ClearXformOpOrder()   # 이미 있을 때 xformOp 중복 방지
     c.AddTranslateOp().Set(Gf.Vec3d(*[(a + b) / 2 for a, b in zip(lo, hi)]))
     c.AddScaleOp().Set(Gf.Vec3f(*[b - a for a, b in zip(lo, hi)]))
     _bind(c.GetPrim(), mat)
 
 
 def _cyl(st, path, x, y, z0, z1, r, mat):
-    c = UsdGeom.Cylinder.Define(st, path); c.CreateRadiusAttr(r); c.CreateHeightAttr(z1 - z0); c.CreateAxisAttr("Z")
+    c = UsdGeom.Cylinder.Define(st, path); c.CreateRadiusAttr(r); c.CreateHeightAttr(z1 - z0); c.CreateAxisAttr("Z"); c.ClearXformOpOrder()
     c.AddTranslateOp().Set(Gf.Vec3d(x, y, (z0 + z1) / 2)); _bind(c.GetPrim(), mat)
 
 
@@ -134,6 +134,7 @@ def add_downlight(st, path, x, y, mats, intensity=LIGHT_INTENSITY, light=True):
     if not light:                                              # 모양만 (먼 곳 — 사진 렌더 부하 줄임)
         return
     L = UsdLux.DiskLight.Define(st, path + "/Light")          # DiskLight 는 -Z(아래)로 빛남
+    L.ClearXformOpOrder()
     L.AddTranslateOp().Set(Gf.Vec3d(x, y, CEIL_Z - 0.010))
     L.CreateRadiusAttr(LIGHT_RADIUS); L.CreateIntensityAttr(intensity)
     L.CreateColorAttr(Gf.Vec3f(1.0, 0.96, 0.90))               # 약간 따뜻한 흰색 (주거 공용부 4000 K 정도)
@@ -168,7 +169,7 @@ def make_mats(st, looks=None):
 def add_apartment_ceiling(st: Usd.Stage, tex_dir: str = TEX_DIR, intensity: float = LIGHT_INTENSITY) -> list:
     if st.GetPrimAtPath(ROOT):
         st.RemovePrim(ROOT)
-    root = UsdGeom.Xform.Define(st, ROOT); root.AddTransformOp().Set(_w2l(st))
+    root = UsdGeom.Xform.Define(st, ROOT); root.ClearXformOpOrder(); root.AddTransformOp().Set(_w2l(st))
     mats = make_mats(st)
     # 천장판: 세로 복도(엘리베이터 보강판까지) + 가로 복도(가벽 앞면까지)
     _box(st, ROOT + "/Slab_V", (X_W - 0.02, Y_S - 0.02, CEIL_Z), (X_E_V + 0.02, Y_ELEV, CEIL_Z + 0.05), mats["Ceil"])
