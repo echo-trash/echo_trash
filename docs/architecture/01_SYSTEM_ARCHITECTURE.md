@@ -14,72 +14,95 @@
 
 ---
 
-## 2. 멀티 PC · 네트워크 실행 토폴로지
+## 2. 멀티 PC 실행 토폴로지 (개념도)
 
 ```mermaid
 flowchart LR
-    subgraph MSI["Isaac Sim 전담 PC (MSI RTX 5080, 10.10.0.1 / .2)"]
-        SIM["NVIDIA Isaac Sim 5.1\n(changro_map + 물리/로봇 + OmniGraph)"]
-        PERC["echo_trash_perception_node\n(GPU 모델 1회 상주: RF-DETR-Nano)"]
-        ADP["isaac_sim_adapter\n(ROS 2 ICD ↔ Isaac 소켓 8226 + 인프로세스 vision_pick)"]
+    subgraph SIM_PC["시뮬레이션 · GPU 추론 PC (MSI)"]
+        SIM["NVIDIA Isaac Sim\n(물리 · 로봇 · 센서)"]
+        PERC["상주 인지 노드\n(RF-DETR / YOLO)"]
+        ADP["조작 · 시뮬 브리지\n(vision_pick · Adapter)"]
     end
 
-    subgraph DEV["개발/제어 PC (10.10.0.3 / .4, 또는 동일 PC)"]
-        NAV["Nav2 Dual\n(/arm_robot, /tray_robot)"]
-        MIS["mission_runner\n(호출 큐 · 다중 봉투 FSM)"]
-        UI["call_button_ui\n+ rqt_image_view"]
+    subgraph CTRL_PC["주행 · 미션 · UI PC (개발 PC / 단일 PC 통합 가능)"]
+        NAV["Dual Nav2\n(Arm · Tray 주행)"]
+        MIS["미션 코디네이터\n(호출 큐 · FSM)"]
+        UI["호출 UI · 모니터\n(Call UI · rqt)"]
     end
 
-    SIM <-->|"로컬 소켓 8226"| ADP
-    SIM -->|"유선 스위치 10.10.0.0/24\nFastDDS 화이트리스트 + ROS_DOMAIN_ID"| PERC & NAV
-    MIS <-->|"ROS 2 Service / Action"| ADP & NAV
-    ADP <-->|"InferPerception.srv (~37ms)"| PERC
-    UI -->|"/echo_trash/call_room"| MIS
-    PERC -->|"/echo_trash/yolo/image_annotated"| UI
+    SIM <-->|"로봇 제어 · 상태"| ADP
+    SIM -->|"센서 스트림"| PERC
+    SIM <-->|"주행 센서 · 속도"| NAV
+    ADP <-->|"추론 요청 · 결과"| PERC
+    MIS <==>|"주행 목표"| NAV
+    MIS <-->|"탐색 · 파지 요청"| ADP
+    UI -->|"호출 입력"| MIS
+    PERC -->|"인식 오버레이"| UI
 ```
+
+> **네트워크 설정 요약**: 현장 멀티 PC 환경에서는 유선 스위치(`10.10.0.0/24`) + FastDDS 화이트리스트로 ROS 2 트래픽을 고정하며, 시뮬레이션-어댑터 간 내부 브리지는 동일 PC 로컬 소켓으로 통신합니다 (`docs/05_DEV_ENV_AND_NETWORK.md` 참조).
 
 ---
 
 ## 3. 전체 ROS 2 소프트웨어 아키텍처 (상주 노드 6축)
 
+> **화살표 표기 규약**: `-->` **Topic** (실시간 스트림) · `<-->` **Service** (요청/응답) · `<==>` **Action** (장시간 목표/피드백)
+
 ```mermaid
 flowchart LR
-    subgraph UI_Layer["사용자 · 모니터링 계층"]
-        CALL["call_button_ui\n(101/102/103호 호출)"]
-        RQT["rqt_image_view\n(실시간 인식 오버레이)"]
+    subgraph UI_Layer["사용자 · 모니터링"]
+        CALL["call_button_ui\n(주민 호출 GUI)"]
+        RQT["rqt_image_view\n(실시간 인식 화면)"]
     end
 
-    subgraph Mission_Layer["미션 계층 (echo_trash_mission)"]
-        MIS["mission_runner\n호출 큐 · 다중 봉투 · FSM\n예외 복구(재배치/대면/만차)"]
+    subgraph Mission_Layer["미션 (echo_trash_mission)"]
+        MIS["mission_runner\n호출 큐 · 다중 봉투 · FSM"]
     end
 
-    subgraph Nav_Layer["주행 계층 (navigation/)"]
-        NAV_A["/arm_robot Nav2\n(AMCL + MPPI Omni)"]
-        NAV_T["/tray_robot Nav2\n(AMCL + MPPI Omni)"]
+    subgraph Nav_Layer["주행 (navigation/)"]
+        NAV_A["/arm_robot Nav2\n(AMCL + MPPI)"]
+        NAV_T["/tray_robot Nav2\n(AMCL + MPPI)"]
     end
 
-    subgraph Perc_Layer["인지 계층 (echo_trash_perception)"]
-        PNODE["echo_trash_perception_node\nBaseSegPerceptor (RF-DETR / YOLO)\nGPU 모델 1회 상주 · 3모드 추론"]
+    subgraph Perc_Layer["인지 (echo_trash_perception)"]
+        PNODE["echo_trash_perception_node\nRF-DETR / YOLO 상주 추론"]
     end
 
-    subgraph Manip_Layer["조작 계층 (echo_trash_manipulation)"]
-        ADP["isaac_sim_adapter\nICD 서버 + 인프로세스 vision_pick\n(2D PCA · M0609 IK · 3단계 접근각 · M4 재배치 · 힘유지)"]
+    subgraph Manip_Layer["조작 (echo_trash_manipulation)"]
+        ADP["isaac_sim_adapter\n인프로세스 vision_pick\n(2D PCA · IK · 힘유지)"]
     end
 
-    subgraph Sim_Layer["시뮬레이션 계층 (isaac_sim/)"]
-        ISAAC["NVIDIA Isaac Sim 5.1\nArm/Tray AMR · 손목 D455 · LiDAR\n천장·AMR 추적 분할 촬영 뷰"]
+    subgraph Sim_Layer["시뮬레이션 (isaac_sim/)"]
+        ISAAC["NVIDIA Isaac Sim\nArm/Tray AMR · 센서 · 분할 뷰"]
     end
 
-    CALL -->|"/echo_trash/call_room"| MIS
-    MIS <-->|"NavigateToPose Action"| NAV_A & NAV_T
-    MIS <-->|"DetectTrash / PickTrash / PressButton"| ADP
-    ADP <-->|"InferPerception.srv\n(detect_3d / segment_frames)"| PNODE
-    PNODE -->|"/echo_trash/yolo/image_annotated"| RQT
-    ISAAC -->|"/arm_robot/wrist_camera/* (RGB-D)"| PNODE
-    ISAAC <-->|"scan / odom / tf / cmd_vel"| NAV_A & NAV_T
-    ADP <-->|"관절·그리퍼·스캔 제어 (소켓 8226)"| ISAAC
-    ISAAC -->|"/tray_robot/bin_weight, bin_full"| MIS
+    CALL -->|"호출 호수"| MIS
+    MIS <==>|"주행 목표"| NAV_A
+    MIS <==>|"주행 목표"| NAV_T
+    MIS <-->|"봉투 탐색 · 파지"| ADP
+    MIS <==>|"엘리베이터 버튼"| ADP
+    ADP <-->|"3D 탐색 · 마스크 추론"| PNODE
+    PNODE -->|"인식 오버레이"| RQT
+    ISAAC -->|"손목 RGB-D"| PNODE
+    ISAAC -->|"LiDAR · Odom · TF"| NAV_A
+    ISAAC -->|"LiDAR · Odom · TF"| NAV_T
+    NAV_A -->|"속도 명령"| ISAAC
+    NAV_T -->|"속도 명령"| ISAAC
+    ADP <-->|"관절 · 그리퍼 제어"| ISAAC
+    ISAAC -->|"트레이 무게 · 만차"| MIS
 ```
+
+### ROS 2 인터페이스 상세 매핑표
+| 송신 → 수신 | 통신 방식 | 인터페이스 이름 | 비고 |
+| :--- | :---: | :--- | :--- |
+| `call_button_ui` → `mission_runner` | Topic | `/echo_trash/call_room` | `std_msgs/Int32` (101~103호) |
+| `mission_runner` ↔ `Nav2 (Arm/Tray)` | Action | `/<robot>/navigate_to_pose` | `nav2_msgs/NavigateToPose` |
+| `mission_runner` ↔ `isaac_sim_adapter` | Service | `/echo_trash/detect_trash`, `/echo_trash/pick_and_load` | `DetectTrash.srv`, `PickTrash.srv` |
+| `mission_runner` ↔ `isaac_sim_adapter` | Action | `/echo_trash/press_button` | `PressButton.action` |
+| `isaac_sim_adapter` ↔ `perception_node` | Service | `/echo_trash/perception/infer` | `InferPerception.srv` (`detect_3d`, `segment_frames`) |
+| `perception_node` → `rqt_image_view` | Topic | `/echo_trash/yolo/image_annotated` | `sensor_msgs/Image` (5 Hz, 옵션) |
+| `Isaac Sim` → `perception_node` | Topic | `/arm_robot/wrist_camera/{rgb,depth,camera_info}` | 손목 D455 RGB-D |
+| `Isaac Sim` → `mission_runner` | Topic | `/tray_robot/bin_weight`, `/tray_robot/bin_full` | 적재 무게 · 만차 감지 |
 
 ---
 

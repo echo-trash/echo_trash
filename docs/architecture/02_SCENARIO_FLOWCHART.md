@@ -12,13 +12,13 @@ flowchart TD
     CALL --> SORT["작업 큐 정렬\n(엘리베이터 근접 순: 103 → 102 → 101)"]
     SORT --> DRIVE["Arm + Tray 동시 편대 주행 (Dual Nav2)\n간격 제어: 1.00m 미만 정지 / 1.30m 초과 출발"]
     DRIVE --> PRESTOP["목표 호수 1.4m 전방 사전 정차 (Pre-Stop)\nTray는 Arm 뒤 0.85m 일렬 도킹"]
-    PRESTOP --> SCAN["손목 D455 스캔 자세 전개\n→ 상주 인지 노드 추론 (RF-DETR-Nano, ~26ms)"]
+    PRESTOP --> SCAN["손목 D455 스캔 자세 전개\n→ 상주 인지 노드 추론 (RF-DETR-Nano)"]
 
-    SCAN --> FOUND{"trash_bag 감지?\n(conf ≥ 0.70,\n택배·소화기·자전거 배제)"}
+    SCAN --> FOUND{"trash_bag 감지?\n(택배·소화기·자전거 배제)"}
     FOUND -->|"미감지 (초기 방문)"| F2F["대면 수거 전환 (FACE_TO_FACE)\n팔 접기 + 현관문 반경 0.9m 밖 안전 정차\n→ 주민 투입 알림 및 무게 감지 대기"]
     FOUND -->|"미감지 (재스캔 완료)"| CHECK_Q{"트레이 만차(≥14kg)\n또는 잔여 큐?"}
 
-    FOUND -->|"감지 (3D 월드좌표 확보)"| PICK["인프로세스 vision_pick 실행\n1) 상주 인지 노드 마스크 추출 (~35ms)\n2) 2D PCA 파지 중심·단축 Yaw 산출\n3) M0609 IK + 충돌 검사 (90°→75°→60°)"]
+    FOUND -->|"감지 (3D 월드좌표 확보)"| PICK["인프로세스 vision_pick 실행\n1) 상주 인지 노드 마스크 추출\n2) 2D PCA 파지 중심·단축 Yaw 산출\n3) M0609 IK + 충돌 검사 (90°→75°→60°)"]
     PICK --> PICK_OK{"파지·적재 성공?\n(힘 피드백 유지 제어)"}
 
     PICK_OK -->|"성공 (+무게 확인)"| FULL{"트레이 만차?\n(bin_weight ≥ 14.0 kg)"}
@@ -58,14 +58,14 @@ sequenceDiagram
     Adapter->>Sim: 손목 스캔 자세 이동 (wrist_scan)
     Adapter->>Perc: InferPerception(mode="detect_3d")
     Sim-->>Perc: /arm_robot/wrist_camera/{rgb, depth, info}
-    Perc-->>Adapter: world_xy, conf=0.96, pts_world (~26 ms)
+    Perc-->>Adapter: world_xy, pts_world 반환
     Adapter-->>Mission: detected=True, target(x, y, z)
 
     Mission->>Adapter: PickTrash(target_xy, slot=0)
     Adapter->>Sim: M1 관측 촬영 (isaac_pick_job)
     Adapter->>Perc: InferPerception(mode="segment_frames")
-    Perc-->>Adapter: 마스크 + 3D 점군 (~35 ms, 중복 로드 0회)
-    Adapter->>Sim: M3 2D PCA → M5 3단계 IK → 파지(85N 힘유지) → Tray 적재
+    Perc-->>Adapter: 마스크 + 3D 점군 반환
+    Adapter->>Sim: M3 2D PCA → M5 3단계 IK → 파지(힘유지) → Tray 적재
     Adapter-->>Mission: success=True (또는 need_reposition + suggested_base_pose)
 
     Mission->>Adapter: DetectTrash (다중 봉투 재스캔)
