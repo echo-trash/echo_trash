@@ -109,13 +109,49 @@ models:
     commit: 7e5ef5f
     notes: "v2 150장 학습 (trash_bag F1=100.0%, IoU=0.971, macroF1=73.7%, 46.4 FPS, 127.3 MB)"
 
-  # --- Production Alias ---
-  prod:
-    path: models/production/best.pt
-    fallback_path: models/wrist_v2/yolo11n_seg.pt
+  # --- Wrist v3 Domain-Randomized Models (360 frames: changro_map + yellow zone + wall/floor/light DR) ---
+  v3_yolo11n:
+    path: models/wrist_v3/yolo11n_seg.pt
+    fallback_path: runs/wrist_v3/yolo/yolo11n-seg/weights/best.pt
     backend: yolo
-    dataset: wrist_v2
+    dataset: wrist_v3
     author: jsb
     branch: main
-    commit: 7e5ef5f
-    notes: "최종 실전 배포용 1군 모델 (v2_yolo11n)"
+    notes: "v3 360장 학습 (trash_bag F1=96.9%, IoU=0.970, macroF1=85.0%, 실환경 박스 오탐 80→2 -97.5%)"
+
+  v3_yolov8n:
+    path: models/wrist_v3/yolov8n_seg.pt
+    fallback_path: runs/wrist_v3/yolo/yolov8n-seg/weights/best.pt
+    backend: yolo
+    dataset: wrist_v3
+    author: jsb
+    branch: main
+    notes: "v3 360장 학습 (trash_bag F1=92.2%, IoU=0.969, macroF1=76.9%, 실환경 박스 오탐 42→1 -97.6%)"
+
+  v3_yolo26n:
+    path: models/wrist_v3/yolo26n_seg.pt
+    fallback_path: runs/wrist_v3/yolo/yolo26n-seg/weights/best.pt
+    backend: yolo
+    dataset: wrist_v3
+    author: jsb
+    branch: main
+    notes: "v3 360장 학습 (trash_bag F1=97.9%, IoU=0.971, 실환경 갈색문/점선/트레이 오탐 0건, 6.3 MB 경량 1군)"
+
+  v3_rfdetr_nano:
+    path: models/wrist_v3/rfdetr_nano.pth
+    fallback_path: runs/wrist_v3/rfdetr_nano/checkpoint_best_ema.pth
+    backend: rfdetr
+    dataset: wrist_v3
+    author: jsb
+    branch: main
+    notes: "v3 우승 모델 (trash_bag F1=100.0%, IoU=0.964, macroF1=82.9%, 초근접 봉투 0.96, FP16 64 MB)"
+
+  # --- Production Alias ---
+  prod:
+    path: models/wrist_v3/rfdetr_nano.pth
+    fallback_path: runs/wrist_v3/rfdetr_nano/checkpoint_best_ema.pth
+    backend: rfdetr
+    dataset: wrist_v3
+    author: jsb
+    branch: main
+    notes: "최종 실전 배포용 1군 모델 (v3_rfdetr_nano, FP16 64 MB)"

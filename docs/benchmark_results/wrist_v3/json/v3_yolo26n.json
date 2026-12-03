@@ -1,0 +1,202 @@
+{
+  "model_name": "v3_yolo26n",
+  "dataset_version": "v3",
+  "weights": "/home/rokey/echo_trash_vision/runs/wrist_v3/yolo/yolo26n-seg/weights/best.pt",
+  "model_size_mb": 6.29,
+  "peak_vram_mb": 60.3,
+  "latency_median_ms": 20.8,
+  "latency_p95_ms": 26.5,
+  "fps": 48.1,
+  "thresholds": {
+    "trash_bag": 0.25,
+    "parcel_box": 0.25,
+    "fire_extinguisher": 0.25,
+    "bicycle": 0.25
+  },
+  "val_metrics": {
+    "trash_bag": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "mean_iou": 0.9752,
+      "tp": 50,
+      "fp": 0,
+      "fn": 0
+    },
+    "parcel_box": {
+      "precision": 1.0,
+      "recall": 0.9474,
+      "f1": 0.973,
+      "mean_iou": 0.9765,
+      "tp": 18,
+      "fp": 0,
+      "fn": 1
+    },
+    "fire_extinguisher": {
+      "precision": 0.8462,
+      "recall": 0.9821,
+      "f1": 0.9091,
+      "mean_iou": 0.9345,
+      "tp": 55,
+      "fp": 10,
+      "fn": 1
+    },
+    "bicycle": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "mean_iou": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0
+    }
+  },
+  "test_metrics": {
+    "trash_bag": {
+      "precision": 0.9792,
+      "recall": 0.9792,
+      "f1": 0.9792,
+      "mean_iou": 0.9707,
+      "tp": 47,
+      "fp": 1,
+      "fn": 1
+    },
+    "parcel_box": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "mean_iou": 0.9816,
+      "tp": 13,
+      "fp": 0,
+      "fn": 0
+    },
+    "fire_extinguisher": {
+      "precision": 0.8154,
+      "recall": 0.9636,
+      "f1": 0.8833,
+      "mean_iou": 0.942,
+      "tp": 53,
+      "fp": 12,
+      "fn": 2
+    },
+    "bicycle": {
+      "precision": 0.25,
+      "recall": 0.25,
+      "f1": 0.25,
+      "mean_iou": 0.8558,
+      "tp": 1,
+      "fp": 3,
+      "fn": 3
+    }
+  },
+  "macro_f1": 0.7781,
+  "slices": {
+    "by_view": {
+      "scan": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9624,
+        "tp": 14,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 16
+      },
+      "tilted": {
+        "precision": 1.0,
+        "recall": 0.9167,
+        "f1": 0.9565,
+        "mean_iou": 0.9565,
+        "tp": 11,
+        "fp": 0,
+        "fn": 1,
+        "n_images": 15
+      },
+      "topdown": {
+        "precision": 0.9565,
+        "recall": 1.0,
+        "f1": 0.9778,
+        "mean_iou": 0.983,
+        "tp": 22,
+        "fp": 1,
+        "fn": 0,
+        "n_images": 25
+      }
+    },
+    "by_tier": {
+      "tier0_isolated": {
+        "precision": 0.95,
+        "recall": 0.95,
+        "f1": 0.95,
+        "mean_iou": 0.9757,
+        "tp": 19,
+        "fp": 1,
+        "fn": 1,
+        "n_images": 20
+      },
+      "tier1_distractor": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9759,
+        "tp": 18,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 18
+      },
+      "tier2_occlusion": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9518,
+        "tp": 10,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 8
+      },
+      "tier3_empty": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 10
+      }
+    },
+    "by_pose": {
+      "fallen": {
+        "precision": 0.9286,
+        "recall": 0.9286,
+        "f1": 0.9286,
+        "mean_iou": 0.9737,
+        "tp": 13,
+        "fp": 1,
+        "fn": 1,
+        "n_images": 14
+      },
+      "none": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 10
+      },
+      "standing": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "mean_iou": 0.9695,
+        "tp": 34,
+        "fp": 0,
+        "fn": 0,
+        "n_images": 32
+      }
+    }
+  },
+  "overlays": {}
+}
