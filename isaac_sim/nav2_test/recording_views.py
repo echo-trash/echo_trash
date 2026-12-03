@@ -21,10 +21,21 @@ CEILING_PATHS = (
     "/World/Corridor_All/ApartmentCeiling/Slab_H",
     "/World/Corridor_All/TrashCollectionFloor/CeilingEast",
 )
+# 팔 동작 판정·전환 안정화 상수 (주행 진동 오감지 및 상하 출렁임 억제)
+ARM_SPEED_THRESH = 0.18       # rad/s (~10.3 deg/s) 이상일 때만 관절 움직임 후보로 인정
+ARM_MOVE_DEBOUNCE_SEC = 0.25  # 관절 속도가 이 시간 이상 연속 유지돼야 줌인 진입
+ARM_TARGET_EPS = 0.01         # drive targetPosition 변화 감지 최소 오차
+ARM_HOLD_SEC = 4.5            # 파지·스캔·대기 구간 동안 줌인 유지 시간
+BLEND_TAU_SEC = 1.0           # 일반 추적 ↔ 팔 줌인 전환 시정수
+EYE_XY_TAU_SEC = 0.45         # 카메라 수평 추적 시정수
+EYE_Z_TAU_SEC = 1.1           # 카메라 높이(Z) 변화 완화 시정수
+ANGLE_REEVAL_SEC = 2.0        # 측면 촬영 각도 재평가 주기
+ANGLE_KEEP_BONUS = 0.6        # 기존 측면 각도 유지 가산점 (불필요한 회전 억제)
 
 stage = omni.usd.get_context().get_stage()
 old = getattr(builtins, "_echo_recording_views", None)
-top = old["top"] if old else get_active_viewport_window()
+old_top = old.get("top") if old else None
+top = old_top if (old_top and getattr(old_top, "viewport_api", None)) else get_active_viewport_window()
 if top is None:
     raise RuntimeError("Isaac GUI 뷰포트를 찾을 수 없습니다.")
 if not stage or not all(stage.GetPrimAtPath(path) for path in ROBOT_PATHS):
@@ -34,15 +45,27 @@ if not UsdGeom.Camera.Get(stage, TOP_PATH):
 if old:
     stop_old = old.get("stop")
     if stop_old:
-        stop_old()
-    else:
-        old["subscription"].unsubscribe()
-        old["follow_window"].destroy()
+        try:
+            stop_old()
+        except Exception:
+            pass
+    if hasattr(builtins, "_echo_recording_views"):
         del builtins._echo_recording_views
-        with Usd.EditContext(stage, stage.GetSessionLayer()):
-            stage.RemovePrim(FOLLOW_PATH)
+    # 이전 실행의 stop()이 expired session 등으로 중간 실패했을 경우 남은 창 정리
+    old_fw = old.get("follow_window")
+    if old_fw is not None and getattr(old_fw, "viewport_api", None) is not None:
+        try:
+            old_fw.destroy()
+        except Exception:
+            pass
+    if getattr(top, "viewport_api", None) is None:
+        top = get_active_viewport_window()
+    if top is None:
+        raise RuntimeError("Isaac GUI 뷰포트를 찾을 수 없습니다.")
 
 original_camera = top.viewport_api.camera_path
+if str(original_camera) == str(TOP_PATH):
+    original_camera = Sdf.Path("/OmniverseKit_Persp")
 session = stage.GetSessionLayer()
 recording_layer = Sdf.Layer.CreateAnonymous("echo_recording_views.usda")
 session.subLayerPaths.insert(0, recording_layer.identifier)
@@ -99,7 +122,7 @@ arm_targets = [
 ] if arm_model else []
 tracking = {
     "views": None, "arm_view": None, "arm_indices": None, "tool_view": None, "center": None,
-    "eye": None, "span": None, "last": 0.0, "arm_until": 0.0, "blend": 0.0,
+    "eye": None, "span": None, "last": 0.0, "arm_until": 0.0, "move_since": None, "blend": 0.0,
     "angle": None, "angle_at": 0.0, "mode": "both", "error": None,
     "targets": None, "retry_at": 0.0,
 }
@@ -109,14 +132,22 @@ def reset_views():
     for key in ("views", "arm_view", "arm_indices", "tool_view"):
         tracking[key] = None
 
-def robot_state():
+def _targets_changed(previous, current):
+    if previous is None or len(previous) != len(current):
+        return False
+    return any(
+        a is not None and b is not None and abs(float(a) - float(b)) > ARM_TARGET_EPS
+        for a, b in zip(previous, current)
+    )
+
+def robot_state(now):
     playing = timeline.is_playing()
     targets = tuple(attribute.Get() for attribute in arm_targets if attribute)
     previous_targets = tracking["targets"]
     tracking["targets"] = targets
-    # PhysX 뷰를 다시 잡는 동안에는 팔 드라이브 목표각이 바뀌었는지 확인한다.
-    commanded = playing and previous_targets is not None and targets != previous_targets
-    if playing and time.monotonic() >= tracking["retry_at"]:
+    # 실제 팔 드라이브 목표각이 의미 있게 바뀌었는지 확인한다.
+    commanded = playing and _targets_changed(previous_targets, targets)
+    if playing and now >= tracking["retry_at"]:
         try:
             if tracking["views"] is None:
                 sim = SimulationManager.get_physics_sim_view()
@@ -129,16 +160,25 @@ def robot_state():
                 tracking["arm_view"] = arm_view
             bases = [Gf.Vec3d(*map(float, view.get_transforms().reshape(-1)[:3])) for view in tracking["views"]]
             speeds = tracking["arm_view"].get_dof_velocities().reshape(-1)
-            moving = any(abs(float(speeds[i])) > 0.075 for i in tracking["arm_indices"])
+            speed_over = any(abs(float(speeds[i])) > ARM_SPEED_THRESH for i in tracking["arm_indices"])
+            if speed_over:
+                if tracking["move_since"] is None:
+                    tracking["move_since"] = now
+                sustained = (now - tracking["move_since"]) >= ARM_MOVE_DEBOUNCE_SEC
+            else:
+                tracking["move_since"] = None
+                sustained = False
+            moving = commanded or sustained
             tool_view = tracking["tool_view"]
             tool = Gf.Vec3d(*map(float, tool_view.get_transforms().reshape(-1)[:3])) if tool_view else None
             return bases[0], bases[1], tool, moving
         except Exception:
             # PhysX가 장면 전환 직후 무효화되면 USD 위치로 추적을 이어간다.
             reset_views()
-            tracking["retry_at"] = time.monotonic() + 1.0
+            tracking["retry_at"] = now + 1.0
     elif not playing:
         reset_views()
+        tracking["move_since"] = None
     cache = UsdGeom.XformCache()
     bases = [cache.GetLocalToWorldTransform(stage.GetPrimAtPath(path)).ExtractTranslation() for path in ROBOT_PATHS]
     tool_prim = stage.GetPrimAtPath(TOOL_PATH)
@@ -154,7 +194,7 @@ def arm_shot(arm, tray, tool, span, now):
     elevation = max(1.55, 1.33 + span * 0.30)
     if min(arm[2], tray[2]) < -2.0:
         elevation = min(elevation, 2.05)
-    if tracking["angle"] is None or now - tracking["angle_at"] > 0.65:
+    if tracking["angle"] is None or now - tracking["angle_at"] > ANGLE_REEVAL_SEC:
         axis = arm - tray
         facing = math.atan2(axis[1], axis[0]) if span > 0.15 else -math.pi / 2.0
         candidates = [facing + delta for delta in (math.pi / 2, -math.pi / 2, math.pi / 4, -math.pi / 4)]
@@ -167,7 +207,7 @@ def arm_shot(arm, tray, tool, span, now):
 
         def clearance_score(angle):
             pos = look_at + Gf.Vec3d(math.cos(angle) * radius, math.sin(angle) * radius, elevation)
-            score = 0.2 if angle == previous else 0.0
+            score = ANGLE_KEEP_BONUS if angle == previous else 0.0
             for target in targets:
                 delta = target - pos
                 dist = delta.GetLength()
@@ -193,13 +233,14 @@ def update_follow(_event):
         return
     tracking["last"] = now
     try:
-        arm, tray, tool, moving = robot_state()
+        dt = min(elapsed, 0.25)
+        arm, tray, tool, moving = robot_state(now)
         span = (arm - tray).GetLength()
         if moving:
-            tracking["arm_until"] = now + 1.35
+            tracking["arm_until"] = now + ARM_HOLD_SEC
         active = now < tracking["arm_until"]
-        alpha = 1.0 - math.exp(-elapsed / 0.36)
-        blend = (1.0 - alpha) * tracking["blend"] + alpha * float(active)
+        alpha_blend = 1.0 - math.exp(-dt / BLEND_TAU_SEC)
+        blend = (1.0 - alpha_blend) * tracking["blend"] + alpha_blend * float(active)
         tracking["blend"] = blend
         center = (arm + tray) * 0.5 + Gf.Vec3d(0, 0, 0.52)
         height = max(2.6, 2.25 + span * 0.75)
@@ -211,8 +252,15 @@ def update_follow(_event):
             eye = eye * (1.0 - blend) + close_eye * blend
             center = center * (1.0 - blend) + close_center * blend
         if tracking["eye"] is not None:
-            eye = tracking["eye"] * (1.0 - alpha) + eye * alpha
-            center = tracking["center"] * (1.0 - alpha) + center * alpha
+            alpha_xy = 1.0 - math.exp(-dt / EYE_XY_TAU_SEC)
+            alpha_z = 1.0 - math.exp(-dt / EYE_Z_TAU_SEC)
+            prev_eye = tracking["eye"]
+            eye = Gf.Vec3d(
+                prev_eye[0] * (1.0 - alpha_xy) + eye[0] * alpha_xy,
+                prev_eye[1] * (1.0 - alpha_xy) + eye[1] * alpha_xy,
+                prev_eye[2] * (1.0 - alpha_z) + eye[2] * alpha_z,
+            )
+            center = tracking["center"] * (1.0 - alpha_xy) + center * alpha_xy
         tracking.update(eye=eye, center=center, span=span, mode="arm" if active else "both", error=None)
         with Usd.EditContext(stage, recording_layer):
             follow_op.Set(camera_pose(eye, center))
@@ -240,13 +288,28 @@ dock_task = asyncio.ensure_future(dock_recording_views())
 
 def stop_recording_views():
     # 다시 실행하거나 옵션을 끌 때 이전 창, 카메라와 프레임 콜백을 정리한다.
-    dock_task.cancel()
-    subscription.unsubscribe()
-    right.destroy()
-    if recording_layer.identifier in session.subLayerPaths:
-        session.subLayerPaths.remove(recording_layer.identifier)
-    top.viewport_api.camera_path = original_camera
-    del builtins._echo_recording_views
+    # (setup_scene의 open_stage 직후에는 이전 stage/session이 만료되어 있을 수 있으므로 개별 보호)
+    for fn in (
+        lambda: dock_task.cancel(),
+        lambda: subscription.unsubscribe(),
+        lambda: right.destroy() if getattr(right, "viewport_api", None) is not None else None,
+        lambda: (
+            session.subLayerPaths.remove(recording_layer.identifier)
+            if session and not session.expired and recording_layer.identifier in session.subLayerPaths
+            else None
+        ),
+        lambda: (
+            setattr(top.viewport_api, "camera_path", original_camera)
+            if getattr(top, "viewport_api", None) is not None
+            else None
+        ),
+    ):
+        try:
+            fn()
+        except Exception:
+            pass
+    if hasattr(builtins, "_echo_recording_views"):
+        del builtins._echo_recording_views
 
 
 builtins._echo_recording_views = {
