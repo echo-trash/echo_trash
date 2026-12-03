@@ -13,7 +13,7 @@
   - `/echo_trash/call_room` 동적 호출 수신 및 엘리베이터 근접 순(문 번호 내림차순 `3 → 2 → 1`) 큐 자동 정렬·병합
   - 한 호수 내 다중 봉투(`MAX_BAGS_PER_VISIT=4`) 순차 수거 및 재스캔 루프
   - 적재 무게(`/tray_robot/bin_weight`, 만차 `14.0 kg`) 모니터링 및 만차 시 중간 집하장 직행·배출 후 잔여 큐 재개
-  - 파지 불가 시 M4 `REPOSITION` 재시도(최대 3회) 및 봉투 미감지·파지 실패 시 대면 수거 전환
+  - 파지 불가 시 M4 `REPOSITION` 재시도(최대 3회) 및 봉투 미감지·최종 실패 시 팔 안전 접기 + `[ADMIN_ALERT]` 기록 후 다음 호수 진행
   - 전체 시스템 통합 실행 런치(`ros2 launch echo_trash_mission echo_trash.launch.py`) 제공
 - **비담당 범위**:
   - 딥러닝 인식(인지 모듈), 기구학/IK/충돌 계산(조작 모듈), 경로계획 알고리즘(Nav2)
@@ -40,16 +40,16 @@ flowchart TD
     IDLE["IDLE (엘리베이터 앞 대기)"] -->|"호출 수신 (/echo_trash/call_room)"| QUEUE["작업 큐 내림차순 정렬\n(이동 중 신규 호출 동적 병합)"]
     QUEUE --> NAV["NAV_PRE_STOP\nArm+Tray 동시 편대 주행 → 1.4m 사전 정차"]
     NAV --> DET["DETECT_SCAN\n손목 D455 스캔 (/echo_trash/detect_trash)"]
-    DET -->|"봉투 미감지 (초기 방문)"| F2F["FACE_TO_FACE_FALLBACK\n현관문 0.9m 밖 안전 정차 → 주민 대면 투입 대기"]
+    DET -->|"봉투 미감지 (초기 방문)"| SKIP["ADMIN_ALERT_SKIP\n팔 홈 복귀 + [ADMIN_ALERT] 기록 → 다음 호수"]
     DET -->|"봉투 미감지 (재스캔 완료)"| NEXT{"만차(≥14kg)\n또는 큐 소진?"}
     DET -->|"봉투 감지"| PICK["PICK_AND_LOAD\nvision_pick 파지 → Tray 적재"]
     PICK -->|"성공"| WEIGHT{"트레이 만차?\n(≥14.0 kg)"}
-    PICK -->|"실패 + suggested_base_pose"| REPOS["REPOSITION\ncmd_vel 미세 재배치 (최대 3회)"]
+    PICK -->|"실패 + suggested_base_pose"| REPOS["REPOSITION\n팔 접기 → cmd_vel 미세 재배치 (최대 3회)"]
     REPOS --> PICK
-    PICK -->|"최종 실패"| F2F
+    PICK -->|"최종 실패"| SKIP
     WEIGHT -->|"여유 있음"| DET
     WEIGHT -->|"만차 도달"| DUMP["RETURN_AND_DUMP\n집하장 직행·배출 (잔여 큐 유지)"]
-    F2F --> NEXT
+    SKIP --> NEXT
     NEXT -->|"잔여 큐 있음"| QUEUE
     NEXT -->|"큐 소진"| DUMP
     DUMP -->|"잔여 큐 있음"| QUEUE
