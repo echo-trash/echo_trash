@@ -258,10 +258,9 @@ else:
     raise ValueError(f"ECHO_ARM={ARM_VARIANT} (m1013a / m0609 / m0609c / m1013)")
 
 # 팔 자세 (deg 로 적고 사용할 때 rad 변환)
-ARM_HOME_DEG = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]       # 수업 L7~L9 홈 (TCP 하향)
-# 주행용 접힘 자세: test_arm.py --search-fold 의 Lula FK 격자 탐색 결과
-#   팔 base 기준 TCP (0.10, 0.01, 0.14)m 하향, 팔꿈치 x=-0.26m / z=0.45m, 모든 링크 프레임이 상판 위 0.12m 이상, 차체 폭 안
-ARM_FOLD_DEG = [0.0, -40.0, 130.0, 0.0, 90.0, 0.0]
+# 기본 홈/접힘 자세 (2026-12-03 변경): 정면(+X) 주시, 낮은 높이(z=1.02m) 유지하며 본체 쪽으로 최대한 당김(x=+0.13m, 팔꿈치 뒷범퍼 내), 손목 D455 상단 정방향
+ARM_HOME_DEG = [0.0, -55.0, 135.0, 0.0, 10.0, 180.0]
+ARM_FOLD_DEG = [0.0, -55.0, 135.0, 0.0, 10.0, 180.0]
 
 # ---------------------------------------------------------------------------
 # 4. 센서
@@ -282,8 +281,8 @@ LIDAR_MAX_RANGE_M = 30.0                     # S2E 사양 최대 거리
 LIDAR_SCAN_RATE_HZ = 10.0                    # S2E 회전 주기 (config scanRateBaseHz)
 LIDAR_SCAN_BINS = 3200                       # 1회전 빔 수 = 32000 points/s ÷ 10 Hz (각 분해능 0.1125°)
 
-# 전방 주행용 RGB-D 카메라 (D455 와 비슷한 화각)
-# base_link 기준. 범퍼 앞면(0.356m)보다 앞 + LiDAR 스캔 평면(0.37m)보다 충분히 아래 (하우징이 빔을 가리지 않게)
+# 전방 주행용 RGB-D 카메라 (2026-12-03 비활성화: 손목 D455 단독 사용으로 미사용 AMR 전방 카메라 제거)
+ENABLE_FRONT_CAM = False
 FRONT_CAM_XYZ = (BODY_FRONT_X + 0.029, 0.0, 0.30)
 FRONT_CAM_PITCH_DEG = 30.0                         # 아래로 숙인 각도
 FRONT_CAM_RESOLUTION = (640, 360)

@@ -40,8 +40,9 @@ datasets/
 runs/
 docs/benchmark_results/*/vis/
 
-# Perception model weights (tracked via models/registry.yaml only)
+# Perception model weights (small v2 YOLO .pt tracked; large .pth/.ckpt >100MB gitignored)
 models/**/*.pt
 models/**/*.pth
 models/**/*.ckpt
 !models/registry.yaml
+!models/wrist_v2/*.pt

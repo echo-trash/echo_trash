@@ -160,6 +160,7 @@ TOPIC_ODOM = MM.TOPIC_ODOM                # /tray_robot/odom
 TOPIC_SCAN = MM.TOPIC_SCAN                # /tray_robot/scan
 TOPIC_SCAN_POINTS = MM.TOPIC_SCAN_POINTS  # /tray_robot/scan_points
 TOPIC_JOINT_STATES = MM.TOPIC_JOINT_STATES
+ENABLE_FRONT_CAM = False                  # 2026-12-03 비활성화: 미사용 AMR 전방 카메라 제거
 FRONT_CAM_NS = f"{ROS_NAMESPACE}/camera"  # /tray_robot/camera/... (Arm AMR 의 /camera/... 와 분리)
 TOPIC_CAM_RGB = MM.TOPIC_CAM_RGB
 TOPIC_CAM_DEPTH = MM.TOPIC_CAM_DEPTH
