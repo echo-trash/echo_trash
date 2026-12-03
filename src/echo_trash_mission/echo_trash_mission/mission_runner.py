@@ -36,6 +36,7 @@ import rclpy
 import rclpy.parameter
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ManageLifecycleNodes
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -367,8 +368,12 @@ class Mission(Node):
         self.door_picks = 0                         # 이번 방문에서 이 문에서 실은 봉투 수
         self.deferred: list[int] = []               # --wait-calls: 복귀·엘리베이터 중 들어온 호출 (다음 출동)
         self.nav2_cli = {(ns, lm): self.create_client(Trigger, f"/{ns}_robot/{lm}/is_active") for ns in ("arm", "tray") for lm in NAV2_LIFECYCLE}
+        self.nav2_mgr_cli = {(ns, lm): self.create_client(ManageLifecycleNodes, f"/{ns}_robot/{lm}/manage_nodes") for ns in ("arm", "tray") for lm in NAV2_LIFECYCLE}
         self.nav2_active = {k: False for k in self.nav2_cli}
         self.nav2_fut, self.nav2_t, self.nav2_ok_t = {}, -1e9, None
+        self.nav2_wait_wall_t0 = time.monotonic()
+        self.nav2_recover_t = {k: 0.0 for k in self.nav2_cli}
+        self.nav2_recover_n = {k: 0 for k in self.nav2_cli}
         # 따라가기: leader 가 가는 동안 follower 는 간격 유지하며 goal 로 (Nav2). goal=None 이면 follower 는 가만히
         self.follow = {"leader": "arm", "goal": None, "leader_done": False}
         self.nav_retry = {"arm": 0, "tray": 0}
@@ -803,9 +808,27 @@ class Mission(Node):
             return False
         if now - self.nav2_t >= NAV2_CHECK_S:
             self.nav2_t = now
+            wall_now = time.monotonic()
             for k, c in self.nav2_cli.items():
                 if not self.nav2_active[k] and k not in self.nav2_fut and c.service_is_ready():
                     self.nav2_fut[k] = c.call_async(Trigger.Request())
+            # 12초 이상 비활성 상태가 지속되면 미활성 lifecycle_manager에 STARTUP(command=0) 자동 재전송 (최대 3회)
+            if wall_now - self.nav2_wait_wall_t0 >= 12.0:
+                for k, mgr in self.nav2_mgr_cli.items():
+                    if (
+                        not self.nav2_active[k]
+                        and self.nav2_recover_n[k] < 3
+                        and (wall_now - self.nav2_recover_t[k]) >= 10.0
+                        and mgr.service_is_ready()
+                    ):
+                        self.nav2_recover_t[k] = wall_now
+                        self.nav2_recover_n[k] += 1
+                        req = ManageLifecycleNodes.Request()
+                        req.command = ManageLifecycleNodes.Request.STARTUP
+                        mgr.call_async(req)
+                        self.get_logger().warn(
+                            f"[Nav2 자동복구] /{k[0]}_robot/{k[1]} STARTUP 재요청 ({self.nav2_recover_n[k]}/3)"
+                        )
             self._log(f"Nav2 준비 대기 — 활성 {sum(self.nav2_active.values())}/{len(self.nav2_active)}")
         return False
 

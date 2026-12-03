@@ -59,11 +59,24 @@ flowchart TD
 
 ---
 
-## 5. 단독 테스트 및 발표용 시각화 산출
+## 5. 파지 플래너 통합 인터페이스 (`planners/`) 및 단독 테스트
+
+`echo_trash_perception`의 `BaseSegPerceptor`와 동일한 어댑터 패턴(`BaseGraspPlanner` + `create_grasp_planner()`)으로 3종 파지 알고리즘을 `src/echo_trash_manipulation/echo_trash_manipulation/planners/` 아래에 모듈화했습니다.
+
+| 플래너 이름 | 알고리즘 | 위치 |
+| :--- | :--- | :--- |
+| **`vision_pick`** *(프로덕션 기본)* | 손목 D455 2D PCA + M0609 다중시드 IK + 3단계 `pitch_fallback` + M4 재배치 | `vision_pick/` |
+| **`depth_3d_pca`** *(주말 3D PCA)* | 3D PCA 다중 파지 후보 생성 + Pre-IK 2-박스 OBB 충돌 필터 | `planners/depth_3d_pca.py` |
+| **`pointcloud_surface`** *(`changro` 3-시점)* | 2 cm 높이 슬라이스 × 15° 단면 폭·접촉면 스코어링 | `planners/pointcloud_surface/` |
 
 ```bash
+# 1) 프로덕션 vision_pick 3-패널 시각화 테스트
 python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_manipulation_viz.py
+
+# 2) 3종 파지 플래너 공통 인터페이스(BaseGraspPlanner) 단독 검증
+python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_grasp_planners.py
 ```
 - **산출물 (`docs/evidence/manipulation/`)**:
   - `manipulation_pca_ik_reposition.png` — 3-패널 분석 도식 (1. 2D PCA 파지축, 2. 3단계 `pitch_fallback` IK/여유거리, 3. M4 베이스 재배치 도넛 반경)
   - `manipulation_report.json` / `manipulation_report.md`
+  - `grasp_planners_unit_report.json` / `grasp_planners_unit_report.md` (3종 플래너 공통 인터페이스 검증 결과)
