@@ -25,6 +25,7 @@
 | **ADR-08** | **파지 알고리즘 (`vision_pick`) 고도화** | 3-시점 점군 방식은 촬영 시간이 길고, 수직(90°) 고정 시 경계 거리에서 IK 실패, 5kg 봉투 리프트 시 미끄러짐 발생 | **손목 단일 시점 2D PCA + M0609 다중시드 IK/충돌 + 3단계 `pitch_fallback(90°→75°→60°)` + M4 재배치 + 85N 힘 유지 제어** | 커밋 `ee6bff6` (4.99kg 실기 검증), `docs/evidence/manipulation/manipulation_pca_ik_reposition.png` (경계 거리 `90° FAIL→75°/60° PASS`, M4 재배치 `False→True`) |
 | **ADR-09** | **Dual Nav2 편대 주행 전환** | Tray를 단순 `cmd_vel`로 추종 시 복도 코너 벽 충돌 발생, 반면 수 cm 재배치는 Nav2 허용오차(8cm)로 미동작 | **장거리 이동은 Dual Nav2 + 간격 제어(`1.0~1.3m`), 미세 재배치(`REPOSITION`)만 `cmd_vel` 직접 제어**로 이원화 | `docs/architecture/modules/navigation.md`, `docs/evidence/navigation/` |
 | **ADR-10** | **모듈별 시각화 검증 표준화** | `exit code 0` 단위 테스트만으로는 2D PCA 장축/단축 90° 반전, `world_to_map` 누락 같은 기하·좌표계 오류를 놓침 | **전 모듈 `원본 + 시각화 PNG + 정량 JSON/MD` 자동 산출 및 육안 검수 표준화** | `docs/troubleshooting/viz-axis-and-coord-mismatch.md` |
+| **ADR-11** | **팔 중간 왕복 제거 & Nav2 순차 기동** | 파지 성공 직후 무조건 `_fold_home()` → 0.1초 뒤 재스캔으로 다시 펼침, Dual Nav2 동시 `autostart` 시 `활성 3/4` 간헐 정지 | **파지 성공 시 중간 접기 생략 + `/echo_trash/stow_arm` 출발 전 1회 복귀, `nav2_dual.launch.py` localization 선행 후 `TimerAction` 순차 기동** | `improve/fsm-arm-nav-stability` |
 
 ---
 

@@ -28,7 +28,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetRemap
@@ -93,11 +93,14 @@ def _setup(context):
     log_level = LaunchConfiguration("log_level").perform(context)
     nav2_dir = Path(get_package_share_directory("nav2_bringup")) / "launch"
     acts = []
-    for robot in ROBOTS:
+    for idx, robot in enumerate(ROBOTS):
         out_dir = Path(tempfile.mkdtemp(prefix=f"nav2_dual_{robot}_"))
         amcl_f, nav_f, rviz_f, ip = _robot_files(robot, nav2_params, out_dir)
         print(f"[nav2_dual] {robot}: AMCL 초기 위치 (map) x={ip[0]:.3f} y={ip[1]:.3f} yaw={math.degrees(ip[2]):.1f}°")
         common = {"use_sim_time": "true", "namespace": robot, "use_composition": "False", "autostart": "true", "log_level": log_level}
+        # localization(map_server+AMCL)이 /map과 TF를 먼저 올린 뒤 navigation을 순차 기동해
+        # 동시 autostart 레이스('활성 3/4' 간헐 멈춤)를 방지한다.
+        nav_delay_s = 3.5 + idx * 1.0
         acts.append(GroupAction([
             # Jazzy nav2_bringup 은 namespace 인자를 파라미터 정리에만 쓰고 노드에 안 붙임 (12-01 확인: 두 벌이 같은 이름으로 뜸)
             #   → 여기서 직접 네임스페이스를 씌움
@@ -108,10 +111,15 @@ def _setup(context):
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(str(nav2_dir / "localization_launch.py")),
                 launch_arguments={**common, "map": str(map_path.resolve()), "params_file": amcl_f}.items()),
-            # 경로 계획·추종·충돌 감시 → /<robot>/cmd_vel
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(str(nav2_dir / "navigation_launch.py")),
-                launch_arguments={**common, "params_file": nav_f}.items()),
+            # 경로 계획·추종·충돌 감시 → /<robot>/cmd_vel (localization 안정화 후 순차 기동)
+            TimerAction(
+                period=nav_delay_s,
+                actions=[
+                    IncludeLaunchDescription(
+                        PythonLaunchDescriptionSource(str(nav2_dir / "navigation_launch.py")),
+                        launch_arguments={**common, "params_file": nav_f}.items()),
+                ],
+            ),
         ]))
         if rviz_sel in ("both", robot.split("_")[0]):
             # 12-01: rviz 를 로봇 네임스페이스에 띄움 → Nav2 패널이 /<robot>/lifecycle_manager_* 에 상태를 물어 'active' 로 표시
