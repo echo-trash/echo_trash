@@ -44,7 +44,7 @@ BAG_XY_OVERRIDE = {
     "Door_2_South": (-3.057, -2.870),
     "Door_3_West": (-8.181, -2.353),
 }
-# 12-02 (WORKLOG 62): 위 좌표 = '봉투 놓는 구역(빨간 점선)' 중심. 봉투는 구역 안 어디든 놓일 수 있음 → YOLO 로 실제 위치를 찾음.
+# 12-02 (WORKLOG 62): 위 좌표 = '봉투 놓는 구역(점선, 12-03 부터 회색)' 중심. 봉투는 구역 안 어디든 놓일 수 있음 → YOLO 로 실제 위치를 찾음.
 #   시험용으로 봉투를 구역 중심에서 옮겨 놓기 (월드 dx, dy m, 점선 테두리는 구역 중심 그대로):
 #   builtins._bag_offsets = {"Door_3_West": (0.12, 0.0)} 또는 환경변수 ECHO_BAG_OFFSET="3:0.12,0;1:0,-0.10"
 #   구역 0.5 m 안에 봉투(폭 ~0.27 m)가 들어가려면 한 방향 ±ZONE_OFFSET_MAX_M 까지
@@ -53,14 +53,15 @@ BAG_OFFSETS = dict(getattr(builtins, "_bag_offsets", None) or {})
 for _it in filter(None, os.environ.get("ECHO_BAG_OFFSET", "").split(";")):
     _k, _v = _it.split(":")
     BAG_OFFSETS[DOOR_NAMES[int(_k)]] = tuple(float(x) for x in _v.split(","))
-# 봉투 놓는 구역 표시 (사용자 11-30): 봉투 중심에 빨간 점선 테두리. 화면 표시 전용 (충돌 없음 → 주행·파지 영향 없음)
+# 봉투 놓는 구역 표시 (사용자 11-30): 봉투 중심에 점선 테두리. 화면 표시 전용 (충돌 없음 → 주행·파지 영향 없음)
+#   12-03 사용자: 빨간색 → 복도 벽과 같은 진한 회색 (assets/scenes/changro_map/set_corridor_wall_color.WALL_GRAY)
 ZONE_ROOT = "/World/bag_zones"
 ZONE_SIZE_M = 0.5            # 한 변 (봉투 바닥 0.27 m + 여유)
 ZONE_THICK_M = 0.002         # 바닥(z 0.01) 바로 위 얇은 선
 ZONE_LINE_W_M = 0.02         # 선 굵기
 ZONE_DASH_M = 0.06           # 점선 한 칸 길이
 ZONE_GAP_M = 0.04            # 점선 사이 빈칸
-ZONE_RGB = (0.85, 0.05, 0.05)
+ZONE_RGB = (0.11, 0.11, 0.115)   # 벽과 같은 진한 회색 (예전 빨강 0.85, 0.05, 0.05)
 # 옆 파지 (11-30 사용자 제안): 두 로봇이 복도 방향으로 일렬로 선 채 Arm 이 팔만 옆으로 돌려 집음
 #   → 봉투 쪽으로 차를 돌릴 필요 없고, Tray 는 따라오던 길 그대로 Arm 뒤에 붙음 (복도를 가로막지 않음)
 #   False = 예전 방식 (Arm 이 봉투를 정면으로 봄 → Tray 가 복도를 가로질러 뒤에 서야 해서 공간 부족으로 막혔음)
@@ -116,8 +117,8 @@ st.DefinePrim("/World/test_bags", "Xform")
 if st.GetPrimAtPath(ZONE_ROOT):
     st.RemovePrim(ZONE_ROOT)
 st.DefinePrim(ZONE_ROOT, "Xform")
-_zmat = UsdShade.Material.Define(st, f"{ZONE_ROOT}/RedMat")         # 빨간 무광 재질 (RTX 에서도 보이게)
-_zsh = UsdShade.Shader.Define(st, f"{ZONE_ROOT}/RedMat/Shader")
+_zmat = UsdShade.Material.Define(st, f"{ZONE_ROOT}/ZoneMat")        # 무광 재질 (RTX 에서도 보이게)
+_zsh = UsdShade.Shader.Define(st, f"{ZONE_ROOT}/ZoneMat/Shader")
 _zsh.CreateIdAttr("UsdPreviewSurface")
 _zsh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*ZONE_RGB))
 _zsh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
@@ -177,7 +178,7 @@ for TARGET_DOOR in TARGET_DOORS:
         bags_out.append({"name": name, "path": str(b.GetPath()),
                          "center": np.array([bxy[0], bxy[1], 0.01 + sz[2] / 2]).round(4).tolist(), "size": sz.round(4).tolist()})
     bag_center = np.array(bags_out[0]["center"])
-    # 봉투 구역 빨간 점선 테두리 (복도 축 정렬, 충돌 API 없음): 네 변을 짧은 막대(dash)로 나눠 그림
+    # 봉투 구역 점선 테두리 (복도 축 정렬, 충돌 API 없음): 네 변을 짧은 막대(dash)로 나눠 그림
     zr = f"{ZONE_ROOT}/zone_d{num}"
     st.DefinePrim(zr, "Xform")
     hx = hy = ZONE_SIZE_M / 2                            # 점선 크기는 봉투 개수와 상관없이 고정
