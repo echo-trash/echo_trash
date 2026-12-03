@@ -36,6 +36,7 @@ from pathlib import Path
 import rclpy
 from common_interfaces.action import PressButton
 from common_interfaces.srv import DetectTrash, InferPerception, PickTrash
+from std_srvs.srv import Trigger
 from rclpy.action import ActionServer, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -55,6 +56,7 @@ from echo_trash_mission.mission_runner import DOOR_NAMES, send_code  # noqa: E40
 SRV_DETECT = "/echo_trash/detect_trash"
 SRV_PERCEPTION_INFER = "/echo_trash/perception/infer"
 SRV_PICK = "/echo_trash/pick_and_load"
+SRV_STOW = "/echo_trash/stow_arm"
 ACT_PRESS = "/echo_trash/press_button"
 BUTTONS = ("hall_upper", "hall_lower", "car")
 POLL_S = 0.5                    # Isaac 진행 상태 확인 주기
@@ -156,6 +158,7 @@ class IsaacSimAdapter(Node):
         self.create_service(DetectTrash, SRV_DETECT, self._on_detect, callback_group=cb)
         self.perception_cli = self.create_client(InferPerception, SRV_PERCEPTION_INFER, callback_group=cb)
         self.create_service(PickTrash, SRV_PICK, self._on_pick, callback_group=cb)
+        self.create_service(Trigger, SRV_STOW, self._on_stow_arm, callback_group=cb)
         ActionServer(self, PressButton, ACT_PRESS, execute_callback=self._on_press, goal_callback=self._press_goal, callback_group=cb)
         self.picking = False
         self.pick_mode = self.declare_parameter("pick_mode", os.environ.get("ECHO_PICK", "camera")).value
@@ -616,12 +619,18 @@ class IsaacSimAdapter(Node):
         if not vres.get("ok") and vres.get("detail"):
             self.get_logger().error(f"  [VP] {vres.get('reason')}: {str(vres['detail'])[-600:]}")
         ok = bool(vres.get("ok"))       # 단계별 줄은 위 [VP-LIVE] 로 이미 찍힘
-        try:
-            err = self._fold_home("vision_pick 끝")
-        except Exception as e:  # noqa: BLE001
-            self.get_logger().error(f"[fold] 접기 실패: {e}")
-            err = 99.0
-        stowed = err < HOME_FOLD_TOL_DEG
+        # 파지 성공 시에는 직후 mission_runner가 같은 구역을 재스캔(DETECTING)하므로
+        # 불필요한 중간 홈 복귀 왕복을 생략한다 (재스캔 후 빈 구역이면 _on_detect가 1회 접고,
+        # 미션이 바로 출발할 때는 /echo_trash/stow_arm으로 접음). 실패/재배치 시에는 즉시 안전 접기.
+        if ok:
+            err, stowed = 0.0, True
+        else:
+            try:
+                err = self._fold_home("vision_pick 실패/재배치 전 접기")
+            except Exception as e:  # noqa: BLE001
+                self.get_logger().error(f"[fold] 접기 실패: {e}")
+                err = 99.0
+            stowed = err < HOME_FOLD_TOL_DEG
         sp = vres.get("suggested_base_pose")
         msg = (f"vision_pick_ok ({vres.get('used_strategy')}@{vres.get('used_pitch_deg')}°, clr={vres.get('min_clr_cm')}cm, "
                f"힘 유지 {vres.get('force_hold_steps', 0)}회)" if ok else f"vp_{vres.get('reason', 'failed')}")
@@ -637,6 +646,17 @@ class IsaacSimAdapter(Node):
                                + (f", 갈 자리 제안 {sp}" if sp and not ok else ""))
         resp.success = ok
         resp.message = json.dumps(res, ensure_ascii=False, default=str)
+        return resp
+
+    def _on_stow_arm(self, _req, resp):
+        """미션 출발 직전 안전 홈 복귀 서비스 (/echo_trash/stow_arm)."""
+        try:
+            err = self._fold_home("미션 출발 전 접기")
+            resp.success = bool(err < HOME_FOLD_TOL_DEG)
+            resp.message = f"stowed (err={err:.1f} deg)" if resp.success else f"fold_err={err:.1f} deg"
+        except Exception as e:  # noqa: BLE001
+            resp.success = False
+            resp.message = f"stow_error: {e}"
         return resp
 
     # --- camera 방식: 손목 카메라 촬영 (pc_scan.py) -------------------------------

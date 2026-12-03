@@ -29,6 +29,7 @@ import json
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 import rclpy
@@ -941,8 +942,27 @@ class Mission(Node):
             self._detect_fut, self._detect_t0 = None, self._now()
             self._set("DETECTING"); return
         if ok and self.door_picks >= MAX_BAGS_PER_VISIT:
-            self.get_logger().warn(f"문{self.cur}: 한 번에 {MAX_BAGS_PER_VISIT}개 실음 → 다음 문으로 (남았으면 다시 호출)")
+            self.get_logger().warn(f"문{self.cur}: 한 번에 {MAX_BAGS_PER_VISIT}개 실음 → 팔 접고 다음 문으로 (남았으면 다시 호출)")
+            self._stow_arm_before_move()
         self._leave_door()
+
+    def _stow_arm_before_move(self):
+        """재스캔 없이 문 출발 시 팔을 안전 홈 자세로 1회 복귀 (/echo_trash/stow_arm)."""
+        try:
+            cli = getattr(self, "_cli_stow", None)
+            if cli is None:
+                cli = self.create_client(Trigger, "/echo_trash/stow_arm")
+                self._cli_stow = cli
+            if cli.wait_for_service(timeout_sec=1.0):
+                fut = cli.call_async(Trigger.Request())
+                t0 = time.time()
+                while not fut.done() and (time.time() - t0) < 15.0:
+                    rclpy.spin_once(self, timeout_sec=0.05)
+                if fut.done():
+                    r = fut.result()
+                    self.get_logger().info(f"[stow] 출발 전 홈 복귀: success={r.success} ({r.message})")
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f"[stow] 홈 복귀 요청 실패: {e}")
 
     def _leave_door(self):
         """이 문 끝 → 만재면 복귀·배출, 아니면 다음 문 / 호출 대기"""
