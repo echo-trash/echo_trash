@@ -1,15 +1,15 @@
 {
-  "source": "corridor_map_nominal",
+  "source": "live_ros2_odom",
   "map_yaml": "/home/jsb/workspace/echo_trash/navigation/maps/corridor.yaml",
   "map_shape_px": [
     147,
     163
   ],
   "resolution_m": 0.05,
-  "n_points": 129,
-  "gap_mean_m": 1.104,
-  "gap_min_m": 0.0,
-  "gap_max_m": 1.227,
+  "n_points": 1487,
+  "gap_mean_m": 1.18,
+  "gap_min_m": 0.961,
+  "gap_max_m": 2.966,
   "artifacts": {
     "trajectory": "/home/jsb/workspace/echo_trash/docs/evidence/navigation/corridor_trajectory_overlay.png",
     "formation_gap": "/home/jsb/workspace/echo_trash/docs/evidence/navigation/formation_gap_profile.png"
