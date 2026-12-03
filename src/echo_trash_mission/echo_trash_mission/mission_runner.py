@@ -374,6 +374,7 @@ class Mission(Node):
         self.nav2_wait_wall_t0 = time.monotonic()
         self.nav2_recover_t = {k: 0.0 for k in self.nav2_cli}
         self.nav2_recover_n = {k: 0 for k in self.nav2_cli}
+        self.nav2_recover_step = {k: "idle" for k in self.nav2_cli}   # "idle" -> "reset_sent" -> "idle"
         # 따라가기: leader 가 가는 동안 follower 는 간격 유지하며 goal 로 (Nav2). goal=None 이면 follower 는 가만히
         self.follow = {"leader": "arm", "goal": None, "leader_done": False}
         self.nav_retry = {"arm": 0, "tray": 0}
@@ -812,16 +813,26 @@ class Mission(Node):
             for k, c in self.nav2_cli.items():
                 if not self.nav2_active[k] and k not in self.nav2_fut and c.service_is_ready():
                     self.nav2_fut[k] = c.call_async(Trigger.Request())
-            # 12초 이상 비활성 상태가 지속되면 미활성 lifecycle_manager에 STARTUP(command=0) 자동 재전송 (최대 3회)
-            if wall_now - self.nav2_wait_wall_t0 >= 12.0:
+            # 25초 이상 비활성 상태가 지속될 때만 자동 복구 (정상 autostart 진행 중 간섭 방지)
+            # 일부 노드만 active인 상태에서 바로 STARTUP(0)을 보내면 'transition 1 from active' 오류가 나므로
+            # 반드시 RESET(3) → 3초 대기 → STARTUP(0) 순서로 복구한다.
+            if wall_now - self.nav2_wait_wall_t0 >= 25.0:
                 for k, mgr in self.nav2_mgr_cli.items():
-                    if (
-                        not self.nav2_active[k]
-                        and self.nav2_recover_n[k] < 3
-                        and (wall_now - self.nav2_recover_t[k]) >= 10.0
-                        and mgr.service_is_ready()
-                    ):
+                    if self.nav2_active[k] or self.nav2_recover_n[k] >= 3 or not mgr.service_is_ready():
+                        continue
+                    step = self.nav2_recover_step[k]
+                    if step == "idle" and (wall_now - self.nav2_recover_t[k]) >= 12.0:
                         self.nav2_recover_t[k] = wall_now
+                        self.nav2_recover_step[k] = "reset_sent"
+                        req = ManageLifecycleNodes.Request()
+                        req.command = ManageLifecycleNodes.Request.RESET
+                        mgr.call_async(req)
+                        self.get_logger().warn(
+                            f"[Nav2 자동복구] /{k[0]}_robot/{k[1]} RESET 전송 ({self.nav2_recover_n[k] + 1}/3)"
+                        )
+                    elif step == "reset_sent" and (wall_now - self.nav2_recover_t[k]) >= 3.0:
+                        self.nav2_recover_t[k] = wall_now
+                        self.nav2_recover_step[k] = "idle"
                         self.nav2_recover_n[k] += 1
                         req = ManageLifecycleNodes.Request()
                         req.command = ManageLifecycleNodes.Request.STARTUP
