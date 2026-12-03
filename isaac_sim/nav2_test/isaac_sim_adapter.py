@@ -35,7 +35,7 @@ from pathlib import Path
 
 import rclpy
 from common_interfaces.action import PressButton
-from common_interfaces.srv import DetectTrash, PickTrash
+from common_interfaces.srv import DetectTrash, InferPerception, PickTrash
 from rclpy.action import ActionServer, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -46,6 +46,7 @@ from go_to_bag import ISAAC_HOST, ISAAC_PORT, PICK_SCRIPT, TARGET_JSON, _arm_spa
 from mission_runner import DOOR_NAMES, send_code  # noqa: E402
 
 SRV_DETECT = "/echo_trash/detect_trash"
+SRV_PERCEPTION_INFER = "/echo_trash/perception/infer"
 SRV_PICK = "/echo_trash/pick_and_load"
 ACT_PRESS = "/echo_trash/press_button"
 BUTTONS = ("hall_upper", "hall_lower", "car")
@@ -147,6 +148,7 @@ class IsaacSimAdapter(Node):
         self.sp = _arm_spawn()
         cb = ReentrantCallbackGroup()         # 파지(수 분) 중에도 버튼·인식 요청을 받을 수 있게
         self.create_service(DetectTrash, SRV_DETECT, self._on_detect, callback_group=cb)
+        self.perception_cli = self.create_client(InferPerception, SRV_PERCEPTION_INFER, callback_group=cb)
         self.create_service(PickTrash, SRV_PICK, self._on_pick, callback_group=cb)
         ActionServer(self, PressButton, ACT_PRESS, execute_callback=self._on_press, goal_callback=self._press_goal, callback_group=cb)
         self.picking = False
@@ -267,25 +269,29 @@ class IsaacSimAdapter(Node):
         if far > YOLO_MAX_RANGE_M:
             return fail(f"Arm 이 구역에서 {far:.2f} m (> {YOLO_MAX_RANGE_M}) → 먼저 구역 앞으로")
         self.picking = True
-        scanned = False                                          # 팔을 스캔 자세로 내밀었는지 (yolo_detect 실행 = 내밂)
+        scanned = False                                          # 팔을 스캔 자세로 내밀었는지 (스캔 실행 = 내밂)
         try:
-            cmd = [YOLO_PY, str(YOLO_SCRIPT), "--door", str(door), "--json", "--zone", f"{zone[0]},{zone[1]}",
-                   "--host", str(self.host), "--port", str(self.port)]
             self.get_logger().info(f"[detect] 문{door} 손목 카메라로 구역 {zone} 인식 ({self.vp_model})")
             scanned = True
-            try:
-                r = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=YOLO_TIMEOUT_S)
-            except subprocess.TimeoutExpired:
-                return fail(f"YOLO 시간 초과 ({YOLO_TIMEOUT_S:.0f} s)")
-            except FileNotFoundError:
-                return fail(f"YOLO 파이썬 없음: {YOLO_PY} (ECHO_YOLO_PY 로 지정)")
-            for ln in r.stderr.splitlines()[-12:]:
-                if ln.strip():
-                    self.get_logger().info(f"  [yolo] {ln}")
-            line = next((ln for ln in r.stdout.splitlines() if ln.startswith("@@")), None)
-            if line is None:
-                return fail(f"YOLO 결과 없음 (코드 {r.returncode}): {r.stderr[-300:]}")
-            Y = json.loads(line[2:])
+            Y = self._detect_via_resident_node(door, dname, zone, d)
+            if Y is None:
+                # 상주 인지 노드 미기동 시 기존 subprocess(yolo_detect.py)로 안전 폴백
+                self.get_logger().info("[detect] 상주 인지 노드 미응답 → yolo_detect.py 폴백 실행")
+                cmd = [YOLO_PY, str(YOLO_SCRIPT), "--door", str(door), "--json", "--zone", f"{zone[0]},{zone[1]}",
+                       "--host", str(self.host), "--port", str(self.port)]
+                try:
+                    r = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=YOLO_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    return fail(f"YOLO 시간 초과 ({YOLO_TIMEOUT_S:.0f} s)")
+                except FileNotFoundError:
+                    return fail(f"YOLO 파이썬 없음: {YOLO_PY} (ECHO_YOLO_PY 로 지정)")
+                for ln in r.stderr.splitlines()[-12:]:
+                    if ln.strip():
+                        self.get_logger().info(f"  [yolo] {ln}")
+                line = next((ln for ln in r.stdout.splitlines() if ln.startswith("@@")), None)
+                if line is None:
+                    return fail(f"YOLO 결과 없음 (코드 {r.returncode}): {r.stderr[-300:]}")
+                Y = json.loads(line[2:])
             info = {k: Y.get(k) for k in ("conf", "world_xy", "center_xy", "width_m", "top_z", "err_cm", "from_zone_cm", "image", "others", "infer_ms")}
             if not Y.get("found"):
                 return fail(Y.get("message", "봉투 감지 없음"), **info)
@@ -328,6 +334,54 @@ class IsaacSimAdapter(Node):
                     m.update(arm_not_stowed=True, fold_err_deg=round(err, 1))
                     resp.message = json.dumps(m, ensure_ascii=False, default=str)
             self.picking = False
+
+    def _detect_via_resident_node(self, door: int, dname: str, zone, target_entry: dict):
+        """상주 인지 노드(/echo_trash/perception/infer, mode=detect_3d) 호출. 미기동 시 None 반환."""
+        if not self.perception_cli.wait_for_service(timeout_sec=1.5):
+            return None
+        import yolo_detect as yd
+
+        yd.ISAAC_HOST = str(self.host)
+        if not yd.scan_door(dname, self.port, zone):
+            return {"found": False, "message": "스캔 자세 실패"}
+        try:
+            M = yd.cam_world_matrix(self.port)
+        except Exception as exc:  # noqa: BLE001
+            return {"found": False, "message": f"카메라 자세 조회 실패: {exc}"}
+
+        req = InferPerception.Request()
+        req.mode = "detect_3d"
+        req.request_json = json.dumps(
+            {
+                "door": int(door),
+                "zone_xy": [float(zone[0]), float(zone[1])] if zone else None,
+                "cam_world_matrix": M.tolist(),
+                "require_fresh": True,
+                "grab_timeout_s": 5.0,
+            },
+            ensure_ascii=False,
+        )
+        fut = self.perception_cli.call_async(req)
+        t0 = time.time()
+        while not fut.done() and (time.time() - t0) < 20.0:
+            time.sleep(0.05)
+        if not fut.done():
+            return {"found": False, "message": "상주 인지 서비스 응답 시간 초과 (20 s)"}
+        resp = fut.result()
+        if not resp.success:
+            return {"found": False, "message": resp.message or "상주 인지 오류"}
+        Y = json.loads(resp.result_json)
+        if Y.get("found") and target_entry:
+            gts = [e["center"] for e in (target_entry.get("bags") or ([target_entry["bag"]] if target_entry.get("bag") else []))]
+            if gts:
+                wx, wy = Y["world_xy"]
+                gt = min(gts, key=lambda c: math.hypot(wx - c[0], wy - c[1]))
+                Y["err_cm"] = round(100.0 * math.hypot(wx - gt[0], wy - gt[1]), 1)
+        self.get_logger().info(
+            f"  [perception_node] 추론 {Y.get('infer_ms')} ms | found={Y.get('found')} | "
+            f"conf={Y.get('conf')} | others={Y.get('others')}"
+        )
+        return Y
 
     def _plan_here(self, door_name, payload, bag_path=None):
         """YOLO 점군으로 우리 파지 계획만 세워 봄 (nav_pick_bag + builtins._plan_only). 팔은 홈으로 접기만"""
