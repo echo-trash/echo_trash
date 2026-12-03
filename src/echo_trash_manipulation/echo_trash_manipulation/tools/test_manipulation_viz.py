@@ -77,8 +77,9 @@ def main() -> int:
     q_ref = np.deg2rad([0.0, -30.0, 95.0, 0.0, 25.0, 180.0])
 
     # Case A: 표준 도달 거리 (2D PCA + 수직 90° IK + 충돌 검사, r_opt ≈ 0.68~0.74m 스위트스팟)
+    # compute_world_xy_pca 반환값: (단축=그리퍼 닫힘축 yaw, 단축 폭 m, 장축 길이 m)
     pts_a = _synth_bag_cloud(cx=0.68, cy=0.04, yaw_deg=28.0)
-    yaw_a, long_a, short_a = compute_world_xy_pca(pts_a)
+    yaw_a, short_a, long_a = compute_world_xy_pca(pts_a)
     cx_a, cy_a = float(np.median(pts_a[:, 0])), float(np.median(pts_a[:, 1]))
     p_a = np.array([cx_a, cy_a, 0.25], dtype=np.float64)
     q_a, clr_a = kin.solve_ik_tcp_multiseed(
@@ -139,16 +140,16 @@ def main() -> int:
 
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=150)
 
-    # Panel 1: 2D PCA 점군 & 파지 축
+    # Panel 1: 2D PCA 점군 & 파지 축 (yaw_a = 단축/그리퍼 닫힘축, yaw_a + 90° = 장축/PCA 주축)
     ax = axes[0]
     ax.scatter(pts_a[:, 0], pts_a[:, 1], c=pts_a[:, 2], cmap="viridis", s=8, alpha=0.75)
     ax.scatter([cx_a], [cy_a], c="red", s=70, marker="x", linewidths=2.5, label="Grasp Center")
-    u_maj = np.array([math.cos(yaw_a), math.sin(yaw_a)]) * 0.14
-    u_grip = np.array([-math.sin(yaw_a), math.cos(yaw_a)]) * 0.10
+    u_grip = np.array([math.cos(yaw_a), math.sin(yaw_a)]) * 0.10
+    u_maj = np.array([-math.sin(yaw_a), math.cos(yaw_a)]) * 0.14
     ax.arrow(cx_a, cy_a, u_maj[0], u_maj[1], head_width=0.015, color="#FF9800", lw=2, label="Major Axis (PCA)")
-    ax.arrow(cx_a, cy_a, u_grip[0], u_grip[1], head_width=0.015, color="#E53935", lw=2, label="Gripper Close Axis")
+    ax.arrow(cx_a, cy_a, u_grip[0], u_grip[1], head_width=0.015, color="#E53935", lw=2, label="Gripper Close Axis (Minor)")
     ax.set_aspect("equal")
-    ax.set_title(f"1. 2D PCA Grasp Estimation\nlong={long_a*100:.1f}cm, short={short_a*100:.1f}cm, yaw={math.degrees(yaw_a):.1f}°", fontsize=10, fontweight="bold")
+    ax.set_title(f"1. 2D PCA Grasp Estimation\nlong={long_a*100:.1f}cm, short={short_a*100:.1f}cm, close_yaw={math.degrees(yaw_a):.1f}°", fontsize=10, fontweight="bold")
     ax.set_xlabel("Base X (m)")
     ax.set_ylabel("Base Y (m)")
     ax.grid(True, linestyle="--", alpha=0.4)

@@ -6,8 +6,8 @@
       0.25
     ],
     "grasp_yaw_deg": -60.4,
-    "bag_long_cm": 15.41,
-    "bag_short_cm": 22.09,
+    "bag_long_cm": 22.09,
+    "bag_short_cm": 15.41,
     "ik_ok": true,
     "collision_free": true,
     "min_clearance_cm": 4.99
