@@ -13,12 +13,11 @@
   /tray_amr                              ← Ranger Mini USD 참조 (바퀴·조향 그래프·odom 그래프 유지)
      base_link                           ← Articulation Root (Arm AMR 과 같은 이유로 루트 Xform 에서 이동)
      base_link/lidar_link                ← RTX LiDAR (RPLIDAR S2E), 받침대 아래 중앙
-     base_link/camera_link               ← 전방 RGB-D
      tray_mount_link                     ← 받침대 (기둥 4개 + 상판), base_link 에 Fixed
      weight_sensor/sensor_body           ← 무게 센서 하부 본체, 받침대에 Fixed
      weight_sensor/sensor_platter        ← 측정판, 본체에 load_cell_joint (Fixed, 반력 측정)
      trash_basket                        ← 바구니, 측정판에 Fixed (받침대와 직접 연결 없음)
-     ROS_Sensors (OmniGraph)             ← LiDAR / 카메라 / TF / joint_states / 무게 센서
+     ROS_Sensors (OmniGraph)             ← LiDAR / TF / joint_states / 무게 센서
 """
 
 import argparse
@@ -461,29 +460,8 @@ for a in lidar_sensor.GetAttributes():
         a.Set(C.LIDAR_MIN_RANGE_M)
         report["lidar_near_range_m"] = C.LIDAR_MIN_RANGE_M
 
-# ---------------------------------------------------------------------------
-# 5. 전방 RGB-D (Arm AMR 과 같은 위치·각도)
-# ---------------------------------------------------------------------------
-cam_link = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}", "Xform")
-set_pose(cam_link, C.FRONT_CAM_XYZ, Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 1, 0), C.FRONT_CAM_PITCH_DEG).GetQuat()))
-cam = UsdGeom.Camera.Define(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/front_camera")
-UsdGeom.Imageable(cam).MakeInvisible()   # 3D 뷰포트 거대 영사기 기즈모 숨김 (센서 렌더링·ROS 발행은 정상 동작)
-set_pose(cam.GetPrim(), (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, 1), (-1, 0, 0)))
-w, h = C.FRONT_CAM_RESOLUTION
-hap = C.FRONT_CAM_HORIZONTAL_APERTURE_MM
-focal = (hap / 2) / math.tan(math.radians(C.FRONT_CAM_HFOV_DEG) / 2)
-cam.CreateFocalLengthAttr(focal)
-cam.CreateHorizontalApertureAttr(hap)
-cam.CreateVerticalApertureAttr(hap * h / w)
-cam.CreateClippingRangeAttr(Gf.Vec2f(*C.FRONT_CAM_CLIP))
-cam.CreateProjectionAttr("perspective")
-optical = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}", "Xform")
-set_pose(optical, (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, -1), (1, 0, 0)))
-add_box(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/housing", (-0.015, 0, 0), (0.026, 0.124, 0.029), (0.12, 0.12, 0.13), collision=False)
-vfov = 2 * math.atan((hap * h / w / 2) / focal)
-# 카메라 시야 위쪽 경계가 수평보다 위로 올라가면 바구니가 화면에 걸릴 수 있음
-report["front_camera"] = {"vfov_deg": round(math.degrees(vfov), 2),
-                          "upper_ray_pitch_down_deg": round(C.FRONT_CAM_PITCH_DEG - math.degrees(vfov) / 2, 2)}
+
+# (12-02) 차체 전방 RGB-D 카메라(base_link/camera_link) 제거 — 사용처 없음. 파지·인식은 손목 D455 만 사용
 
 # ---------------------------------------------------------------------------
 # 6. ROS 2 센서/상태 그래프 (Arm AMR 의 ROS_Sensors 에서 팔 TF 대신 트레이 TF + 무게 센서)
@@ -499,11 +477,6 @@ nodes = [
     ("TF_Tray", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
     ("LidarRenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
     ("LidarScan", "isaacsim.ros2.bridge.ROS2RtxLidarHelper"),
-    ("FrontCamRenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
-    ("FrontCamRGB", "isaacsim.ros2.bridge.ROS2CameraHelper"),
-    ("FrontCamDepth", "isaacsim.ros2.bridge.ROS2CameraHelper"),
-    ("FrontCamPoints", "isaacsim.ros2.bridge.ROS2CameraHelper"),
-    ("FrontCamInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
 ]
 if PUBLISH_CLOCK:
     nodes.append(("PublishClock", "isaacsim.ros2.bridge.ROS2PublishClock"))
@@ -516,11 +489,7 @@ for n in ("PublishJointState", "TF_Sensors", "TF_Tray"):
 conns += [(tick, "LidarRenderProduct.inputs:execIn"),
           ("LidarRenderProduct.outputs:execOut", "LidarScan.inputs:execIn"),
           ("LidarRenderProduct.outputs:renderProductPath", "LidarScan.inputs:renderProductPath"),
-          (ctxo, "LidarScan.inputs:context"), (tick, "FrontCamRenderProduct.inputs:execIn")]
-for n in ("FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo"):
-    conns += [("FrontCamRenderProduct.outputs:execOut", f"{n}.inputs:execIn"),
-              ("FrontCamRenderProduct.outputs:renderProductPath", f"{n}.inputs:renderProductPath"),
-              (ctxo, f"{n}.inputs:context")]
+          (ctxo, "LidarScan.inputs:context")]
 if PUBLISH_CLOCK:
     conns += [(tick, "PublishClock.inputs:execIn"), (ctxo, "PublishClock.inputs:context"),
               ("ReadSimTime.outputs:simulationTime", "PublishClock.inputs:timeStamp")]
@@ -531,14 +500,7 @@ values = [
     ("LidarScan.inputs:type", "point_cloud"), ("LidarScan.inputs:nodeNamespace", ns),
     ("LidarScan.inputs:fullScan", False),
     ("LidarScan.inputs:topicName", C.TOPIC_SCAN_POINTS), ("LidarScan.inputs:frameId", C.FRAME_LIDAR),
-    ("FrontCamRenderProduct.inputs:width", w), ("FrontCamRenderProduct.inputs:height", h),
-    ("FrontCamRGB.inputs:type", "rgb"), ("FrontCamRGB.inputs:topicName", C.TOPIC_CAM_RGB),
-    ("FrontCamDepth.inputs:type", "depth"), ("FrontCamDepth.inputs:topicName", C.TOPIC_CAM_DEPTH),
-    ("FrontCamPoints.inputs:type", "depth_pcl"), ("FrontCamPoints.inputs:topicName", C.TOPIC_CAM_POINTS),
-    ("FrontCamInfo.inputs:topicName", C.TOPIC_CAM_INFO),
 ]
-for n in ("FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo"):
-    values += [(f"{n}.inputs:nodeNamespace", C.FRONT_CAM_NS), (f"{n}.inputs:frameId", C.FRAME_FRONT_CAM_OPTICAL)]
 if PUBLISH_CLOCK:
     values.append(("PublishClock.inputs:topicName", C.TOPIC_CLOCK))
 og.Controller.edit(
@@ -549,8 +511,6 @@ simulation_app.update()
 
 # TF 프레임 이름: Arm AMR 과 겹치지 않게 tray_robot/ 접두어 (tray_link 는 ICD 대로 접두어 없음)
 for prim_path, frame in [(BASE, C.FRAME_BASE), (f"{BASE}/{C.PRIM_LIDAR}", C.FRAME_LIDAR),
-                         (f"{BASE}/{C.PRIM_FRONT_CAM}", C.FRAME_FRONT_CAM),
-                         (f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}", C.FRAME_FRONT_CAM_OPTICAL),
                          (MOUNT, C.FRAME_MOUNT)]:
     if Sdf.Path(prim_path).name != frame:
         stage.GetPrimAtPath(prim_path).CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(frame)
@@ -597,13 +557,11 @@ def set_targets(node, attr, paths):
 
 set_targets("PublishJointState", "inputs:targetPrim", [BASE])
 set_targets("TF_Sensors", "inputs:parentPrim", [BASE])
-set_targets("TF_Sensors", "inputs:targetPrims", [
-    f"{BASE}/{C.PRIM_LIDAR}", f"{BASE}/{C.PRIM_FRONT_CAM}", f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}"])
+set_targets("TF_Sensors", "inputs:targetPrims", [f"{BASE}/{C.PRIM_LIDAR}"])   # (12-02) 전방 카메라 프레임 제거
 # 받침대·바구니는 물리 강체 → 실제 자세를 동적 TF 로 (tray_robot/base_link → tray_link)
 set_targets("TF_Tray", "inputs:parentPrim", [BASE])
 set_targets("TF_Tray", "inputs:targetPrims", [MOUNT, f"{BASKET_ROOT}/{C.FRAME_TRAY}"])
 set_targets("LidarRenderProduct", "inputs:cameraPrim", [str(lidar_sensor.GetPath())])
-set_targets("FrontCamRenderProduct", "inputs:cameraPrim", [str(cam.GetPath())])
 
 # ---------------------------------------------------------------------------
 # 7. 검사: Articulation Root, 관절 연결(하중 경로), 충돌체 중첩, 질량/무게중심, 빈/만재 전복 여유

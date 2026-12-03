@@ -9,13 +9,12 @@
   /mobile_manipulator                 ← Ranger Mini USD 참조 (바퀴 관절·드라이브, 조향 ScriptNode, odom 그래프 유지)
      base_link                        ← Articulation Root (원본은 루트 Xform 에 있던 것을 이동, 아래 1절 주석 참조)
      base_link/lidar_link/lidar       ← RTX LiDAR (RPLIDAR S2E), 차체 링크에 부착
-     base_link/camera_link            ← 전방 RGB-D 카메라 (ICD /camera/...)
      arm_mount_link                   ← 받침대 (별도 강체, Fixed Joint 로 base_link 에 용접)
         arm_base_link                 ← 로봇팔 장착 기준 프레임 (TF)
      m0609_rg2                        ← M0609+RG2+D455 USD 참조 (World 고정 root_joint 비활성화)
      joints/arm_mount_joint           ← base_link ↔ arm_mount_link (Fixed)
      joints/arm_base_joint            ← arm_mount_link ↔ m0609_rg2/base_link (Fixed)
-     ROS_Sensors (OmniGraph)          ← LiDAR / 카메라 / TF / joint_states / clock 발행
+     ROS_Sensors (OmniGraph)          ← LiDAR / TF / joint_states / clock 발행
   → 바퀴 + 받침대 + 팔이 '하나의 Articulation' 이 되어 차체가 움직이면 팔 전체가 함께 움직인다.
 """
 
@@ -607,31 +606,8 @@ if near_attr is not None:
 else:
     warn("LiDAR near range 속성을 찾지 못해 기본값 사용 (기둥 반사가 scan 에 포함될 수 있음)")
 
-# ---------------------------------------------------------------------------
-# 5. 전방 RGB-D 카메라: base_link 자식, 범퍼 앞, 하향 pitch
-# ---------------------------------------------------------------------------
-cam_link = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}", "Xform")
-set_pose(cam_link, C.FRONT_CAM_XYZ, Gf.Quatd(Gf.Rotation(Gf.Vec3d(0, 1, 0), C.FRONT_CAM_PITCH_DEG).GetQuat()))
-cam = UsdGeom.Camera.Define(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/front_camera")
-UsdGeom.Imageable(cam).MakeInvisible()   # 3D 뷰포트 거대 영사기 기즈모 숨김 (센서 렌더링·ROS 발행은 정상 동작)
-# USD 카메라: -Z 가 시선, +Y 가 위 → 링크(+X 전방, +Z 위)에 맞춘다
-set_pose(cam.GetPrim(), (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, 1), (-1, 0, 0)))
-w, h = C.FRONT_CAM_RESOLUTION
-hap = C.FRONT_CAM_HORIZONTAL_APERTURE_MM
-focal = (hap / 2) / math.tan(math.radians(C.FRONT_CAM_HFOV_DEG) / 2)
-cam.CreateFocalLengthAttr(focal)
-cam.CreateHorizontalApertureAttr(hap)
-cam.CreateVerticalApertureAttr(hap * h / w)
-cam.CreateClippingRangeAttr(Gf.Vec2f(*C.FRONT_CAM_CLIP))
-cam.CreateProjectionAttr("perspective")
-optical = stage.DefinePrim(f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}", "Xform")
-# ROS optical: +Z 시선, +X 오른쪽, +Y 아래
-set_pose(optical, (0, 0, 0), quat_from_rows((0, -1, 0), (0, 0, -1), (1, 0, 0)))
-body = add_box(stage, f"{BASE}/{C.PRIM_FRONT_CAM}/housing", (-0.015, 0, 0), (0.026, 0.124, 0.029),
-               (0.12, 0.12, 0.13), collision=C.SENSOR_HOUSING_COLLISION_ENABLED,
-               contact_offset=C.COLLIDER_CONTACT_OFFSET, rest_offset=C.COLLIDER_REST_OFFSET)
-report["front_camera"] = {"focal_mm": round(focal, 3), "vfov_deg": round(math.degrees(2 * math.atan((hap * h / w / 2) / focal)), 2),
-                          "xyz": list(C.FRONT_CAM_XYZ), "pitch_deg": C.FRONT_CAM_PITCH_DEG}
+
+# (12-02) 차체 전방 RGB-D 카메라(base_link/camera_link) 제거 — 사용처 없음. 파지·인식은 손목 D455 만 사용
 
 # ---------------------------------------------------------------------------
 # 6. ROS 2 센서/상태 그래프 (OmniGraph = 시뮬레이터 ↔ ROS 2 배선판)
@@ -647,11 +623,6 @@ nodes = [
     ("TF_Arm", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
     ("LidarRenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
     ("LidarScan", "isaacsim.ros2.bridge.ROS2RtxLidarHelper"),
-    ("FrontCamRenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
-    ("FrontCamRGB", "isaacsim.ros2.bridge.ROS2CameraHelper"),
-    ("FrontCamDepth", "isaacsim.ros2.bridge.ROS2CameraHelper"),
-    ("FrontCamPoints", "isaacsim.ros2.bridge.ROS2CameraHelper"),
-    ("FrontCamInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
 ]
 if C.PUBLISH_CLOCK:
     nodes.append(("PublishClock", "isaacsim.ros2.bridge.ROS2PublishClock"))
@@ -668,16 +639,10 @@ conns = [
     ("LidarRenderProduct.outputs:execOut", "LidarScan.inputs:execIn"),
     ("LidarRenderProduct.outputs:renderProductPath", "LidarScan.inputs:renderProductPath"),
     (ctxo, "LidarScan.inputs:context"),
-    (tick, "FrontCamRenderProduct.inputs:execIn"),
 ]
-for n in ("FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo"):
-    conns += [("FrontCamRenderProduct.outputs:execOut", f"{n}.inputs:execIn"),
-              ("FrontCamRenderProduct.outputs:renderProductPath", f"{n}.inputs:renderProductPath"),
-              (ctxo, f"{n}.inputs:context")]
 if C.PUBLISH_CLOCK:
     conns += [(tick, "PublishClock.inputs:execIn"), (ctxo, "PublishClock.inputs:context"),
               ("ReadSimTime.outputs:simulationTime", "PublishClock.inputs:timeStamp")]
-cam_ns = C.FRONT_CAM_NS   # ICD: 탐색 카메라는 전역 /camera/...
 values = [
     ("PublishJointState.inputs:nodeNamespace", ns), ("PublishJointState.inputs:topicName", C.TOPIC_JOINT_STATES),
     ("TF_Sensors.inputs:staticPublisher", True), ("TF_Sensors.inputs:topicName", "tf_static"),
@@ -687,14 +652,7 @@ values = [
     ("LidarScan.inputs:type", "point_cloud"), ("LidarScan.inputs:nodeNamespace", ns),
     ("LidarScan.inputs:fullScan", False),
     ("LidarScan.inputs:topicName", C.TOPIC_SCAN_POINTS), ("LidarScan.inputs:frameId", C.FRAME_LIDAR),
-    ("FrontCamRenderProduct.inputs:width", w), ("FrontCamRenderProduct.inputs:height", h),
-    ("FrontCamRGB.inputs:type", "rgb"), ("FrontCamRGB.inputs:topicName", C.TOPIC_CAM_RGB),
-    ("FrontCamDepth.inputs:type", "depth"), ("FrontCamDepth.inputs:topicName", C.TOPIC_CAM_DEPTH),
-    ("FrontCamPoints.inputs:type", "depth_pcl"), ("FrontCamPoints.inputs:topicName", C.TOPIC_CAM_POINTS),
-    ("FrontCamInfo.inputs:topicName", C.TOPIC_CAM_INFO),
 ]
-for n in ("FrontCamRGB", "FrontCamDepth", "FrontCamPoints", "FrontCamInfo"):
-    values += [(f"{n}.inputs:nodeNamespace", cam_ns), (f"{n}.inputs:frameId", C.FRAME_FRONT_CAM_OPTICAL)]
 if C.PUBLISH_CLOCK:
     values.append(("PublishClock.inputs:topicName", C.TOPIC_CLOCK))
 # ReadSimTime 이 Stop 시 0 으로 돌아가도록 (Stop→Play 후 시간 단조 증가는 ROS 쪽 use_sim_time 이 처리)
@@ -706,9 +664,7 @@ simulation_app.update()
 
 
 # TF 프레임 이름 = prim 이름이 기본. 다르게 내보낼 prim 은 isaac:nameOverride 로 이름표를 붙인다
-for prim_path, frame in [(BASE, C.FRAME_BASE), (f"{BASE}/{C.PRIM_LIDAR}", C.FRAME_LIDAR),
-                         (f"{BASE}/{C.PRIM_FRONT_CAM}", C.FRAME_FRONT_CAM),
-                         (f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}", C.FRAME_FRONT_CAM_OPTICAL)]:
+for prim_path, frame in [(BASE, C.FRAME_BASE), (f"{BASE}/{C.PRIM_LIDAR}", C.FRAME_LIDAR)]:
     if Sdf.Path(prim_path).name != frame:
         stage.GetPrimAtPath(prim_path).CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(frame)
 
@@ -737,14 +693,12 @@ def set_targets(node, attr, paths):
 
 set_targets("PublishJointState", "inputs:targetPrim", [BASE])   # Articulation Root prim
 set_targets("TF_Sensors", "inputs:parentPrim", [BASE])
-set_targets("TF_Sensors", "inputs:targetPrims", [
-    f"{BASE}/{C.PRIM_LIDAR}", f"{BASE}/{C.PRIM_FRONT_CAM}", f"{BASE}/{C.PRIM_FRONT_CAM}/{C.PRIM_FRONT_CAM_OPTICAL}"])
+set_targets("TF_Sensors", "inputs:targetPrims", [f"{BASE}/{C.PRIM_LIDAR}"])   # (12-02) 전방 카메라 프레임 제거
 # 받침대·팔 프레임은 동적 TF 로 (물리 강체 자세를 그대로 내보냄)
 set_targets("TF_Arm", "inputs:parentPrim", [BASE])
 set_targets("TF_Arm", "inputs:targetPrims", [MOUNT, f"{MOUNT}/{C.FRAME_ARM_BASE}"] +
             [f"{ARM_ROOT}/{l}" for l in C.ARM.tf_links if stage.GetPrimAtPath(f"{ARM_ROOT}/{l}").IsValid()])
 set_targets("LidarRenderProduct", "inputs:cameraPrim", [str(lidar_sensor.GetPath())])
-set_targets("FrontCamRenderProduct", "inputs:cameraPrim", [str(cam.GetPath())])
 missing_tf = [l for l in C.ARM.tf_links if not stage.GetPrimAtPath(f"{ARM_ROOT}/{l}").IsValid()]
 if missing_tf:
     warn(f"TF 대상 팔 링크 없음: {missing_tf}")
