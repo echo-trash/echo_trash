@@ -110,20 +110,23 @@ def _save_planner_visuals(pts: np.ndarray, results: list, out_dir: Path) -> list
     ax1.view_init(elev=28, azim=-55)
     ax1.legend(fontsize=7.5, loc="upper left")
 
-    ax2 = fig.add_subplot(1, 2, 2)
+    ax2 = fig.add_subplot(1, 2, 2, projection="3d")
     if cands_pc:
-        zs = [c["z"] for c in cands_pc]
-        ths = [c["theta"] for c in cands_pc]
-        scs = [c["score"] for c in cands_pc]
-        sc = ax2.scatter(ths, zs, c=scs, cmap="plasma", s=38, alpha=0.9)
-        ax2.scatter([cands_pc[0]["theta"]], [cands_pc[0]["z"]], s=140, facecolors="none", edgecolors="#00E676", linewidths=2.5, label=f"Best (score={cands_pc[0]['score']:.2f})")
-        fig.colorbar(sc, ax=ax2, label="Grasp Score")
-    ax2.axhline(body_top, color="#FF7043", linestyle="--", lw=1.2, label=f"Body Top ({body_top:.2f}m)")
-    ax2.set_title(f"pointcloud_surface — Height Slice × Angle Score\n{len(cands_pc)} cands ({rp['elapsed_ms']}ms)", fontsize=10, fontweight="bold")
+        zs = np.array([c["z"] for c in cands_pc], dtype=float)
+        ths = np.array([c["theta"] for c in cands_pc], dtype=float)
+        scs = np.array([c["score"] for c in cands_pc], dtype=float)
+        surf = ax2.plot_trisurf(ths, zs, scs, cmap="plasma", alpha=0.82, edgecolor="none")
+        ax2.scatter(ths, zs, scs, c=scs, cmap="plasma", s=16, alpha=0.9)
+        b0 = cands_pc[0]
+        ax2.scatter([b0["theta"]], [b0["z"]], [b0["score"] + 0.08], s=140, c="#00E676", edgecolors="black", marker="*", zorder=10,
+                    label=f"Peak (θ={b0['theta']:.0f}°, z={b0['z']:.2f}m, score={b0['score']:.2f})")
+        fig.colorbar(surf, ax=ax2, shrink=0.65, pad=0.08, label="Grasp Score")
+    ax2.set_title(f"pointcloud_surface — 3D Score Landscape\n(θ × Slice Z → Score, {len(cands_pc)} cands, {rp['elapsed_ms']}ms)", fontsize=10, fontweight="bold")
     ax2.set_xlabel("Closing Angle θ (deg)")
     ax2.set_ylabel("Slice Height Z (m)")
-    ax2.grid(True, linestyle="--", alpha=0.4)
-    ax2.legend(fontsize=8.5, loc="upper right")
+    ax2.set_zlabel("Grasp Score")
+    ax2.view_init(elev=30, azim=-130)
+    ax2.legend(fontsize=8, loc="upper left")
     fig.tight_layout()
     pp = out_dir / "planner_pointcloud_surface.png"
     fig.savefig(str(pp))
