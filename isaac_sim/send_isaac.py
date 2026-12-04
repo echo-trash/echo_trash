@@ -7,7 +7,7 @@ from pathlib import Path
 
 ap = argparse.ArgumentParser()
 ap.add_argument("script")
-ap.add_argument("--host", default="127.0.0.1")
+ap.add_argument("--host", default=os.environ.get("ECHO_ISAAC_HOST", "127.0.0.1"))
 ap.add_argument("--port", type=int, default=int(os.environ.get("ECHO_ISAAC_PORT", "8226")))
 a = ap.parse_args()
 fp = str(Path(a.script).resolve())

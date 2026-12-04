@@ -5,7 +5,7 @@
 ```text
 mission_runner ──PickTrash──▶ isaac_sim_adapter (시스템 ROS, Python 3.12)
                                   │  인프로세스로 vision_pick 실행
-                                  │  Isaac 쪽 팔 동작은 코드 소켓(8226)으로 전송
+                                  │  Isaac 쪽 팔 동작은 코드 소켓($ECHO_ISAAC_HOST:$ECHO_ISAAC_PORT)으로 전송
                                   ├─ M1 손목 D455 관측 (OBSERVE 자세)
                                   ├─ InferPerception(segment_frames) ──▶ perception_node (04)
                                   ├─ M3 2D PCA: 봉투 중심·단축 폭·그리퍼 yaw

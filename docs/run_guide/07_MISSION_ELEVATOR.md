@@ -61,7 +61,7 @@ ros2 topic pub --once /echo_trash/call_room std_msgs/msg/Int32 "{data: 101}"
 
 파일: `assets/robot/mobile_manipulator/demo_bag_pick/elevator_robot.py`
 미션이 엘리베이터 단계에 들어가면 코드 소켓으로 이 파일을 Isaac 에 보내 `builtins._elev_robot` 를 만듭니다.
-카·문·LED 구동부는 팀원 원본 `second_floor/elevator_controller.py` 의 `ElevatorRuntimeTask` 를 그대로 가져다 쓰고,
+카·문·LED 구동부는 `second_floor/elevator_controller.py` 의 `ElevatorRuntimeTask` 를 불러 쓰고,
 순서는 "로봇 전용 운행"으로 미션 명령에 따릅니다 (원본 FSM 은 문을 3.5 s 뒤 자동으로 닫아 로봇이 끼어서 안 씀).
 
 | 항목 | 값 |
@@ -103,6 +103,6 @@ python3 src/echo_trash_mission/echo_trash_mission/tools/test_mission_fsm.py
 
 ## 5. 참고
 - `docs/architecture/modules/mission.md`, `docs/architecture/02_SCENARIO_FLOWCHART.md`
-- 엘리베이터 원본: `second_floor/elevator_controller.py`, B1 팔 투입 원본: `second_floor/nov_30_B1_pick.py`
+- 엘리베이터 구동부: `second_floor/elevator_controller.py` (`elevator_robot.py` 가 불러 씀), 팔 IK(`ArmKinematics`): `second_floor/nov_30_B1_pick.py` (버튼 누르기·`--arm-dump` 에서 불러 씀. 두 파일 다 main 에 포함, 지우거나 옮기면 엘리베이터가 안 움직임)
 
 다음: [08_RUN_FULL_SCENARIO.md](08_RUN_FULL_SCENARIO.md)

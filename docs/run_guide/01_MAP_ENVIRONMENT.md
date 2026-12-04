@@ -6,11 +6,12 @@
 |:---|:---|
 | `assets/scenes/changro_map/changro_map.usd` | **시나리오가 여는 맵** (모든 수정이 이미 저장돼 있음 — 그냥 열면 됨) |
 | `assets/scenes/changro_map/textures/` | 벽화 사진 `corridor_photo.jpg`, 호수 표찰 `apt/unit_1xx.png`, 자전거 텍스처 |
-| `second_floor/corridor_env.usd`, `second_floor/elevator_controller.py` | 엘리베이터·B1 원본(팀원 작업). 맵에는 이미 복사돼 있고, 런타임에 `elevator_controller.py` 의 카·문·LED 구동부를 가져다 씀 |
+| `second_floor/elevator_controller.py` | 엘리베이터 카·문·버튼 LED 구동부 — 런타임에 `elevator_robot.py` 가 불러 씀 (main 에 포함, 수정하지 말 것) |
+| `second_floor/corridor_env.usd` | 엘리베이터·B1 구성 원본 USD — `add_elevator.py` 로 맵을 다시 만들 때만 읽음 |
 | `assets/scenes/corridor_env/corridor_env.usd` | 예전 복도 맵 (문 없음). `ECHO_SCENE=corridor` 일 때만 |
 
 맵 선택은 `assets/robot/mobile_manipulator/demo_bag_pick/setup_scene.py` 가 합니다:
-`builtins._scene_map` → 환경변수 `ECHO_SCENE` → 기본 **`changro`**.
+`builtins._scene_map` → 환경변수 `ECHO_SCENE` → 기본 **`changro`** (= `changro_map.usd`, main 의 최종 맵. 이름만 이렇고 따로 받을 것은 없음).
 `setup_scene.py` 는 맵을 연 뒤 **세션 레이어**에만 로봇·바구니 경첩·쓰레기통 벽 높이를 덧씌우므로 **맵 파일은 바뀌지 않습니다.**
 
 ### 맵만 눈으로 보고 싶을 때
@@ -110,7 +111,7 @@ Isaac GUI 에서 `File → Open` → `assets/scenes/changro_map/changro_map.usd`
 
 ## 4. 맵을 다시 만들거나 고치고 싶을 때 (선택)
 
-평소엔 필요 없음. 맵 파일을 직접 고치는 스크립트들 (Isaac GUI 없이 Isaac 의 python 으로, 여러 번 돌려도 결과 같음):
+평소엔 필요 없음 (main 의 `changro_map.usd` 에 아래 결과가 전부 반영돼 있음). 맵 파일을 직접 고치는 스크립트들 (Isaac GUI 없이 Isaac 의 python 으로, 여러 번 돌려도 결과 같음):
 
 ```bash
 d=$(ls -d ~/isaacsim/extscache/omni.usd.libs-* | head -1)
@@ -119,7 +120,6 @@ PYTHONPATH=$d LD_LIBRARY_PATH=$d/bin ~/isaacsim/python.sh assets/scenes/changro_
 
 | 스크립트 | 하는 일 | 되돌리기 |
 |:---|:---|:---|
-| `extract_changro_map.py <changro_world.usd>` | 원본 월드에서 맵만 추출 (로봇·봉투·Replicator 그래프 제거) + 아래 `fix_doors` 적용 | — |
 | `fix_doors_kinematic.py` | 문 고정, 무한 바닥 평면, 장애물 복사, 문3 이동 + `add_elevator` 호출 | — |
 | `add_elevator.py` | `second_floor/corridor_env.usd` 에서 엘리베이터·B1·재질 복사, 벽 구멍, 충돌 예외 | — |
 | `set_corridor_wall_color.py` | 벽·가벽 흰색 통일 | — |

@@ -55,7 +55,7 @@ ROS 토픽 (네임스페이스 `tray_robot`): `/tray_robot/cmd_vel`, `/tray_robo
 ## 3. 로봇 배치 스크립트만 따로 돌리기
 
 ```bash
-# Isaac GUI 가 떠 있고 8226 소켓이 켜진 상태
+# Isaac GUI 가 떠 있고 코드 소켓($ECHO_ISAAC_PORT)이 켜진 상태, source scripts/echo_env.sh 한 터미널
 python3 isaac_sim/send_isaac.py assets/robot/mobile_manipulator/demo_bag_pick/setup_scene.py
 ```
 - 맵(changro_map) 열기 + 두 로봇 배치 + 덤프 경첩 + 카메라 뷰. `scene ready` 가 찍히면 성공

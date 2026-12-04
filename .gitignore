@@ -49,3 +49,6 @@ models/**/*.ckpt
 !models/wrist_v2/*.pth
 !models/wrist_v3/*.pt
 !models/wrist_v3/*.pth
+
+# 개인 PC 환경값 (scripts/echo_env.example.sh 를 복사해 만듦)
+scripts/echo_env.local.sh

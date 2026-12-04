@@ -57,7 +57,7 @@ MISSION = HERE / "mission_runner.py"
 DEFAULT_DOORS = ("3", "2", "1")
 ROBOT_NS = ("arm_robot", "tray_robot")
 
-ISAAC_HOST = "127.0.0.1"
+ISAAC_HOST = os.environ.get("ECHO_ISAAC_HOST", "127.0.0.1")   # Isaac 코드 소켓 주소 (기본 같은 PC, 바꾸려면 ECHO_ISAAC_HOST)
 ISAAC_PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8226"))   # Isaac 코드 소켓 (12-02: 혼자 쓰므로 기본 8226, 바꾸려면 ECHO_ISAAC_PORT)
 # 12-02: 장면 스크립트는 Isaac 안에서 돌아 이 터미널의 환경변수를 못 봄 → 이 값들은 실행 전에 Isaac 쪽 os.environ 에 넣어 줌
 #   (예전엔 ECHO_BAG_OFFSET 을 이 터미널에만 줘서 Isaac 에선 안 먹었음). 이 터미널에 없으면 Isaac 쪽에서도 지움 (이전 값 남지 않게)

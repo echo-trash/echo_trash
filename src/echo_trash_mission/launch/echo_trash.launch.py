@@ -24,7 +24,7 @@
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py bags:="3:3" bag_kg:=5   # 문 3 구역에 5 kg 봉투 3개 → 만재 → 배출 뒤 나머지 문 (WORKLOG 65)
   ros2 launch isaac_sim/nav2_test/echo_trash.launch.py pick:=vision_pick doors:="2" elevator:=false   # Part 3 vision_pick 파지 (12-02 통합)
       vp_mode:=pitch_fallback|pitch_rescan|vertical_repos  vision_model:=v9|v6|v2  wrist_cam:=true(손목 카메라 화면)
-인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic|vision_pick), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port,
+인자: ui, detect(yolo|truth), pick(camera|pointcloud|classic|vision_pick), doors, setup, nav2_running, rviz, yolo_view, elevator, isaac_port, isaac_host,
       bags(문:개수;…), bag_kg(봉투 질량, 기본 2.5), bag_offset(문:dx,dy;…), bag_gap(2개 사이 틈 m), monitor(팔 부하 감시),
       recording_views(천장·AMR 추적 분할 화면), vp_mode·vision_model·wrist_cam (pick:=vision_pick 일 때)
 ⚠ 새 이름 /echo_trash/yolo/image_annotated, /arm_robot/wrist_camera/* 는 ICD 미기재 (팀장 합의 필요)
@@ -88,7 +88,7 @@ def _launch(context):
         return [LogInfo(msg=f"인자 오류: detect={detect} (yolo|truth), pick={pick} ({'|'.join(PICK_MODES)}), vp_mode={vp_mode} ({'|'.join(VP_MODES)})"),
                 EmitEvent(event=Shutdown())]
     vc = g("vision_conf").strip()
-    env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port"),
+    env = {"ECHO_DETECT": detect, "ECHO_PICK": pick, "ECHO_ISAAC_PORT": g("isaac_port"), "ECHO_ISAAC_HOST": g("isaac_host"),
            "ECHO_VP_MODE": vp_mode, "ECHO_VP_MODEL": vm, "ECHO_YOLO_WEIGHTS": vm,
            "ECHO_IK_MARKERS": "1" if _true(g("ik_markers")) else "0"}   # detect·yolo_view·vision_pick 모델 통일
     if vc:
@@ -186,5 +186,7 @@ def generate_launch_description():
         DeclareLaunchArgument("bag_gap", default_value=os.environ.get("ECHO_BAG_GAP", ""), description="구역에 봉투 2개일 때 사이 틈 m (비우면 0.05)"),
         DeclareLaunchArgument("monitor", default_value="false", description="true = 팔 부하 감시 (관절 오차·토크 %·쥐는 힘 → logs/arm_load)"),
         DeclareLaunchArgument("isaac_port", default_value=os.environ.get("ECHO_ISAAC_PORT", "8226"), description="Isaac 코드 소켓 포트"),
+        DeclareLaunchArgument("isaac_host", default_value=os.environ.get("ECHO_ISAAC_HOST", "127.0.0.1"),
+                              description="Isaac 코드 소켓 주소 (기본 같은 PC. 다른 PC 는 docs/run_guide/10_REMOTE_AND_CONFIG.md 제약 확인)"),
         OpaqueFunction(function=_launch),
     ])

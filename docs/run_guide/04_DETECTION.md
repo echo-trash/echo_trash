@@ -6,7 +6,7 @@
 Isaac 손목 D455 ──(wrist_cam_ros.py)──▶ /arm_robot/wrist_camera/{rgb/image_raw, depth/image_rect_raw, camera_info}
                                               │
                                               ▼
-                     echo_trash_perception_node  (~/venvs/yolo 파이썬, GPU 모델 1회 로드)
+                     echo_trash_perception_node  ($ECHO_YOLO_PY 파이썬, GPU 모델 1회 로드)
                        ├─ Service /echo_trash/perception/infer (common_interfaces/srv/InferPerception)
                        │     mode=detect_3d       ← isaac_sim_adapter (/echo_trash/detect_trash 처리 중)
                        │     mode=segment_frames  ← vision_pick (파지용 마스크)
@@ -45,15 +45,15 @@ Isaac 손목 D455 ──(wrist_cam_ros.py)──▶ /arm_robot/wrist_camera/{rgb
 ## 4. 단독 실행 / 테스트 (Isaac 없어도 됨)
 
 ```bash
-cd ~/echo_trash && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+cd ~/echo_trash && source scripts/echo_env.sh && source /opt/ros/jazzy/setup.bash && source install/setup.bash
 export PYTHONPATH=$PWD/src/echo_trash_perception:$PYTHONPATH
 
 # 1) 노드만 띄우기 (Isaac 이 Play 중이면 실제 손목 영상 사용)
-~/venvs/yolo/bin/python -m echo_trash_perception.nodes.perception_node \
+"$ECHO_YOLO_PY" -m echo_trash_perception.nodes.perception_node \
     --ros-args -p model:=prod -p conf_threshold:=0.70 -p publish_debug_image:=true
 
 # 2) Mock 카메라 + 3모드 검증 + 발표용 그림 (입력 이미지 폴더 필요)
-~/venvs/yolo/bin/python -m echo_trash_perception.tools.test_perception_node \
+"$ECHO_YOLO_PY" -m echo_trash_perception.tools.test_perception_node \
     --images-dir <이미지 폴더> --out-dir docs/evidence/perception --max-images 8 --conf 0.70
 
 # 3) 서비스 직접 호출 (이미지 한 장)
