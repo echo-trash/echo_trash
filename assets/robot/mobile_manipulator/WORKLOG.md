@@ -1286,3 +1286,32 @@
   원인 (내 버그): 어댑터가 `--target -3.04,-2.92` 로 넘김 → argparse 가 음수 좌표를 옵션으로 읽어 브리지가 시작 전에 종료.
   에러 줄이 소문자 'error:' 라 로그 필터에도 안 걸림. 해결: `--target=x,y`, 'error' 대소문자 무시, 결과 없으면 종료 코드·마지막 출력 기록.
   확인: Isaac 없이(닫힌 포트) 실행 → 인자 통과·v9 로드·Isaac 단계에서 연결 거부로 정상 실패 응답.
+
+## 69. 다른 PC 에서도 실행되게 (1) 코드 소켓 자동 활성 + LiDAR 로컬화 (12-04, improve/portable-run)
+- **배경**: 강사님 요청 "ROS 2 + Nav2 + Isaac 만 있는 PC 에서 바로 실행". 최종본(origin/main b660267) 점검 결과 막히는 곳 4개 + 확인 필요 3개.
+- **문제 1 — 코드 소켓**: 런치(scene_prepare)가 Isaac 에 장면 준비 코드를 보내는 통로 = `isaacsim.code_editor.vscode` 확장(포트 8226).
+  이 PC 는 사용자 설정(user.config.json)으로 켜 둔 것이고 Isaac 기본 앱(.kit)에는 없음 → 새 PC 에서는 "코드 소켓 연결 실패" 로 첫 단계에서 멈춤.
+  - 해결: `scripts/isaac_sim_env.sh` 의 `isaac` / `isaac_gui` 가 `--enable isaacsim.code_editor.vscode --/exts/isaacsim.code_editor.vscode/port=${ECHO_ISAAC_PORT:-8226}` 로 실행.
+    `run_full_scenario.check_isaac` 연결 실패 메시지에 켜는 방법 안내 추가.
+- **문제 2 — LiDAR 인터넷 참조**: 로봇 USD 4개(m0609c·tray_amr·예전 m1013 2개)의 LiDAR(RPLIDAR S2E)가 NVIDIA S3 주소로만 연결 → 오프라인 PC 면 /scan 없음 → Nav2 불가.
+  - 해결: LiDAR USD + 하위 파일 3개(RPLIDAR_S2E.usda, materials.usd, ../configurations/rplidar_ROS.usd, 합 5.8 MB)를 S3 폴더 구조 그대로
+    `assets/third_party/nvidia_isaac_sensors/Slamtec/` 에 복사 → `scripts/localize_isaac_assets.py` 로 참조를 상대 경로
+    `../../third_party/nvidia_isaac_sensors/Slamtec/RPLIDAR_S2E/Slamtec_RPLIDAR_S2E.usd` 로 바꿈.
+  - 로봇 USD 를 build_robot.py / build_tray_amr.py 로 다시 만들면 S3 주소가 다시 들어감 → 두 빌드 스크립트에 "다시 빌드하면 localize 실행" 주석.
+- **수치/확인 (오프라인 pxr)**: 남은 인터넷 참조 4개 파일 모두 0개. 두 로봇 모두 OmniLidar prim(`.../rplidar_s2e/RPLidar_S2E`, 속성 38개)이 로컬 사본으로 합성됨.
+  USD diff = 참조 줄 1개 + 같은 뜻의 relationship 표기 변경(단일 대상 `[ ]` 생략)뿐. 원본 백업은 scratchpad usd_backup.
+- **남은 것**: Isaac 실기 시험(사용자) — /arm_robot/scan, /tray_robot/scan 이 나오고 Nav2 AMCL 위치가 잡히는지. 다음 = README·설치 목록.
+- **문제 3 — 복도 맵 텍스처가 저장소 밖**: 기본 맵 `assets/scenes/changro_map/changro_map.usd` 의 벽·바닥·문 텍스처 10개가
+  `../../../../echo_trash_changro/assets/scenes/corridor_wo_roof/model/…` (저장소 옆에 있던 changro 폴더)를 가리킴 → 이 PC 에만 그 폴더가 있어서 보였던 것.
+  다른 PC 는 텍스처 없음 → 화면 + (텍스처 있는 환경에서 학습한) 인식 정확도에 영향 가능.
+  - 해결: 같은 파일이 저장소 `assets/scenes/corridor_wo_roof/model/` 에 있음 (10개 md5 동일 확인) → 참조를 `../corridor_wo_roof/model/…` 로 바꿈 (pxr ModifyAssetPaths).
+  - 확인: 저장소 밖을 가리키는 경로 0개. 남은 건 Isaac 기본 MDL(gltf/pbr.mdl, Isaac 이 제공)과 바닥 격자 텍스처 3개(NVIDIA 서버, 오프라인이면 무늬만 빠짐 · 동작 영향 없음).
+  - 다른 씬(corridor_env 3개)·봉투 USD 는 이미 저장소 안 상대 경로. `assets/props/trashbag_2k_temp.usd` 는 밖을 가리키지만 코드에서 안 씀.
+- **문제 4 — 바닥 격자 텍스처 인터넷 참조**: 씬 USD 4개(changro_map·corridor_env ×3)의 Grid 텍스처 3개가 NVIDIA S3 → `assets/third_party/nvidia_isaac_environments/Grid/` 사본(2.0 MB)으로.
+  `localize_isaac_assets.py` 를 서버 폴더별(Sensors/ · Environments/) 사본 매핑으로 일반화하고 기본 대상에 씬 4개 추가. 남은 인터넷 참조 8개 파일 모두 0개.
+- **확인 — 인식 모델 오프라인 로드**: 빈 캐시(HF_HOME·TORCH_HOME·XDG_CACHE_HOME 새 폴더) + HF_HUB_OFFLINE=1 로 `RfDetrSegPerceptor(models/wrist_v3/rfdetr_nano.pth)` 로드 2.1 s · 추론 정상 → 첫 실행에 인터넷 필요 없음.
+- **문제 5·6 — README·설치 목록 없음**: README 를 실행 안내 중심으로 다시 씀 (필요한 것 → `scripts/setup_deps.sh` 한 줄 설치·빌드 → 터미널 2개 실행 → 안 될 때 표 → 구조). 기존 팀 규칙은 7장으로.
+  - `scripts/setup_deps.sh`: apt(Nav2·MPPI·cv_bridge·rqt_image_view·colcon·python3-numpy/scipy/opencv/yaml/pil/matplotlib/tk) → `~/venvs/yolo` (--system-site-packages, 런치 기본 경로) → `colcon build --symlink-install`.
+  - `requirements-perception.txt`: rfdetr==1.12.1, ultralytics==8.4.222 (이 PC venv 에서 동작한 버전).
+  - 확인한 것: `ros_net_env.sh` 는 10.10.0.x 가 없으면 경고만 하고 기본 FastDDS 로 동작 (한 PC 실행 OK). ROS 2 브리지는 Isaac 기본 앱에서 자동 시작. 코드 소켓 확장만 이 PC 사용자 설정(user.config.json)으로 켜져 있었음 → 문제 1.
+- **남은 것**: 다른 PC(또는 새 계정)에서 README 만 보고 처음부터 따라 하는 시험 (사용자).

@@ -620,7 +620,7 @@ def compute(db):
             }
 
             def Xform "rplidar_s2e" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Sensors/Slamtec/RPLIDAR_S2E/Slamtec_RPLIDAR_S2E.usd@
+                prepend references = @../../third_party/nvidia_isaac_sensors/Slamtec/RPLIDAR_S2E/Slamtec_RPLIDAR_S2E.usd@
             )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
@@ -875,9 +875,7 @@ def compute(db):
             custom string inputs:qosProfile
             custom uint64 inputs:queueSize
             custom bool inputs:staticPublisher = 1
-            custom rel inputs:targetPrims = [
-                </tray_amr/base_link/lidar_link>,
-            ] (
+            custom rel inputs:targetPrims = </tray_amr/base_link/lidar_link> (
                 customData = {
                     dictionary omni = {
                         dictionary graph = {

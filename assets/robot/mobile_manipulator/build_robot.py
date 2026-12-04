@@ -571,6 +571,8 @@ housing.CreateDisplayColorAttr([Gf.Vec3f(0.08, 0.08, 0.09)])
 if C.SENSOR_HOUSING_COLLISION_ENABLED:
     _apply_physx_collision(housing.GetPrim(), contact_offset=C.COLLIDER_CONTACT_OFFSET, rest_offset=C.COLLIDER_REST_OFFSET)
 
+# [12-04] 여기서 만든 LiDAR 는 USD 에 NVIDIA 에셋 서버(인터넷) 주소로 들어감 → 로봇 USD 를 다시 빌드했으면
+#   `~/isaacsim/python.sh scripts/localize_isaac_assets.py` 로 저장소 안 사본(assets/third_party/nvidia_isaac_sensors)을 가리키게 바꿀 것 (오프라인 PC 대비)
 ok, lidar_prim = omni.kit.commands.execute(
     "IsaacSensorCreateRtxLidar",
     path=f"{BASE}/{C.PRIM_LIDAR}/rplidar_s2e",

@@ -77,12 +77,21 @@ isaac_python() {
     "${ISAAC_PATH}/python.sh" "$@"
 }
 
+# 코드 소켓(isaacsim.code_editor.vscode) 확장을 항상 켜고 실행: 런치(scene_prepare)가 이 포트로 장면 준비 코드를 보냄.
+#   새 PC 에서는 이 확장이 기본으로 꺼져 있음 → 안 켜면 "Isaac 코드 소켓 연결 실패" 로 런치가 첫 단계에서 멈춤.
+#   포트 = ECHO_ISAAC_PORT (기본 8226, 런치 쪽 run_full_scenario.py 와 같은 값)
+_isaac_socket_args() {
+    echo "--enable isaacsim.code_editor.vscode --/exts/isaacsim.code_editor.vscode/port=${ECHO_ISAAC_PORT:-8226}"
+}
+
 isaac() {
-    "${ISAAC_PATH}/isaac-sim.sh" "$@"
+    # shellcheck disable=SC2046
+    "${ISAAC_PATH}/isaac-sim.sh" $(_isaac_socket_args) "$@"
 }
 
 isaac_gui() {
-    "${ISAAC_PATH}/isaac-sim.sh" "$@"
+    # shellcheck disable=SC2046
+    "${ISAAC_PATH}/isaac-sim.sh" $(_isaac_socket_args) "$@"
 }
 
 ros2() {
@@ -96,3 +105,4 @@ echo "  - ISAAC_PATH  : ${ISAAC_PATH}"
 echo "  - ROS_DISTRO  : ${ROS_DISTRO}"
 echo "  - DISPLAY     : ${DISPLAY:-headless_only}"
 echo "  - 실행 명령어 : isaac (또는 isaac_gui) / isaac_python <script.py>"
+echo "  - 코드 소켓   : 127.0.0.1:${ECHO_ISAAC_PORT:-8226} (isaacsim.code_editor.vscode 자동 활성)"

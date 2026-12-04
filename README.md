@@ -1,41 +1,159 @@
 # Echo Trash (가제)
 
-NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 하이브리드 쓰레기 수거 2대 협업 로봇(`Arm AMR` + `Tray AMR`)** 프로젝트입니다.
+NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 쓰레기 수거 2대 협업 로봇(`Arm AMR` + `Tray AMR`)** 프로젝트입니다.
+주민이 호출 버튼(101~103호)을 누르면 두 로봇이 복도를 주행해 봉투를 인식·파지·적재하고, 엘리베이터 버튼을 팔로 눌러 B1 집하장에서 바구니를 기울여 배출한 뒤 돌아옵니다.
 
-## 1. 디렉터리 구조 및 파트별 작업 구역
+- 기준 버전: **Isaac Sim 5.1 · ROS 2 Jazzy (Ubuntu 24.04) · Nav2 · RF-DETR nano**
+- 전체 구조: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`
 
-Git 충돌을 방지하기 위해 **자신이 맡은 파트 폴더 안의 파일만 수정**하는 것을 원칙으로 합니다.
+---
+
+## 1. 필요한 것
+
+| 항목 | 내용 |
+|---|---|
+| OS | Ubuntu 24.04 |
+| GPU | NVIDIA RTX (Isaac Sim 5.1 요구 사양) |
+| Isaac Sim 5.1 | `~/isaacsim` (또는 `~/isaac-sim`, `/isaac-sim`)에 설치. 다른 경로면 `export ISAAC_PATH=<경로>` — 없으면 아래 1-1 |
+| ROS 2 Jazzy | Desktop 설치 (`/opt/ros/jazzy`) — 없으면 아래 1-1 |
+| 나머지 | 아래 `scripts/setup_deps.sh` 한 줄이 설치 (Nav2, cv_bridge, rqt, tkinter, 인식용 가상환경, 빌드) |
+
+> 인터넷 없이 실행되도록 정리했습니다: 로봇 LiDAR·바닥 격자 텍스처 등 NVIDIA 에셋은 `assets/third_party/` 에 사본을 두었고, 인식 모델 가중치는 `models/` 에 있습니다 (설치 단계에는 인터넷 필요).
+
+### 1-1. 기본 프로그램 설치 (빈 PC 일 때만 — 이미 있으면 2장으로)
+
+**ROS 2 Jazzy** (공식 문서 `docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html` 순서 그대로)
+```bash
+# ① UTF-8 언어 설정
+sudo apt update && sudo apt install -y locales
+sudo locale-gen en_US en_US.UTF-8
+sudo update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export LANG=en_US.UTF-8
+
+# ② ROS 2 apt 저장소 등록
+sudo apt install -y software-properties-common
+sudo add-apt-repository universe
+sudo apt update && sudo apt install curl -y
+export ROS_APT_SOURCE_VERSION=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/ros-infrastructure/ros-apt-source/releases/latest | awk -F/ '{print $NF}')
+curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb"
+sudo dpkg -i /tmp/ros2-apt-source.deb
+
+# ③ 시스템 업데이트 후 ROS 2 Jazzy Desktop 설치 (업데이트를 먼저 해야 의존성 충돌이 안 남)
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y ros-jazzy-desktop
+```
+
+**Isaac Sim 5.1** (공식 문서 `docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_workstation.html`)
+1. NVIDIA 그래픽 드라이버 설치 (공식 시험 버전 580.65.06 이상 권장, `nvidia-smi` 로 확인)
+2. 다운로드 페이지 `docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/download.html` 에서 **Linux x86_64 zip** 받기
+   (`isaac-sim-standalone-5.1.0-linux-x86_64.zip`, 약 수 GB — 에셋 팩은 받지 않아도 됨)
+3. `~/isaacsim` 에 압축 풀기
+```bash
+mkdir ~/isaacsim
+cd ~/Downloads
+unzip "isaac-sim-standalone-5.1.0-linux-x86_64.zip" -d ~/isaacsim
+cd ~/isaacsim
+./post_install.sh
+./isaac-sim.selector.sh      # 첫 실행 확인용: 'Isaac Sim Full' → START (처음엔 화면이 뜨기까지 5~10분 걸릴 수 있음)
+```
+첫 실행이 정상으로 뜨면 창을 닫고 2장으로 갑니다 (이후에는 3장의 `isaac` 명령으로 켬).
+
+> 공식 최소 사양: Ubuntu 22.04/24.04, RAM 32 GB, SSD 50 GB, RTX GPU (RT 코어 필요 — A100/H100 불가). 우리 팀은 RTX 5080·5070 (12 GB) 노트북·데스크탑에서 실행했습니다.
+
+## 2. 처음 한 번: 설치 + 빌드
+
+> **git 을 몰라도 됩니다**: GitHub 저장소 페이지에서 초록색 **Code → Download ZIP** 으로 받아 압축을 풀고, 그 폴더에서 터미널을 열어 아래 순서대로 하면 됩니다 (폴더 이름은 그대로 둬도 됨).
+
+```bash
+cd echo_trash                    # 이 저장소 루트 (폴더 이름은 무엇이든 됨)
+bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(RF-DETR) → colcon build
+```
+
+수동으로 하려면 `scripts/setup_deps.sh` 안의 세 단계를 그대로 따라 하면 됩니다.
+빌드는 **반드시 저장소 루트에서** `colcon build --symlink-install` 로 합니다.
+
+## 3. 빠른 실행 (터미널 2개)
+
+두 터미널의 **도메인 번호(아래 예: `123`)를 같게** 맞춥니다.
+
+**터미널 ① — Isaac Sim 켜기**
+```bash
+cd echo_trash
+source scripts/isaac_sim_env.sh 123     # Isaac 전용 환경 (이 창에서는 ros2 명령을 쓰지 않음)
+isaac                                   # Isaac Sim GUI 실행 (코드 소켓 127.0.0.1:8226 자동 활성)
+```
+Isaac 창이 완전히 뜰 때까지 기다립니다 (빈 화면이어도 됨 — 장면은 다음 단계가 자동으로 엽니다).
+
+**터미널 ② — 전체 시나리오 실행**
+```bash
+cd echo_trash
+source scripts/ros_net_env.sh 123       # ROS 2 Jazzy + 같은 도메인
+source install/setup.bash
+ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true
+```
+
+자동으로 일어나는 일:
+1. Isaac 에 복도 맵·로봇 2대·봉투를 올리고 **Play**
+2. Nav2 두 벌(Arm·Tray), 조작 노드(`isaac_sim_adapter`), 인식 노드(RF-DETR), `mission_runner` 시작
+3. **호출 버튼 창**과 인식 화면(rqt)이 뜸 → 터미널에 Nav2 준비 완료가 보이면 **101 / 102 / 103호 버튼 클릭**
+4. 수거 → 엘리베이터 → B1 배출 → 2층 복귀. 끝나면 다음 호출을 기다림 (종료는 터미널 ②에서 `Ctrl+C`)
+
+자주 쓰는 옵션:
+```bash
+ros2 launch isaac_sim/nav2_test/echo_trash.launch.py                    # 버튼 없이 3 → 2 → 1호 자동 한 바퀴
+ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true elevator:=false   # B1 배출 없이 2층에서만
+ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true rviz:=combined    # RViz 로 두 로봇 경로 보기
+```
+전체 인자 목록: `src/echo_trash_mission/launch/echo_trash.launch.py` 맨 위 설명.
+
+## 4. 안 될 때
+
+| 증상 | 확인 |
+|---|---|
+| `Isaac 코드 소켓 127.0.0.1:8226 연결 실패` | 터미널 ①에서 `isaac` 으로 켰는지 (직접 켰다면 *Window > Extensions* 에서 `isaacsim.code_editor.vscode` 활성화). 포트를 바꾸려면 두 터미널 모두 `export ECHO_ISAAC_PORT=<포트>` |
+| `ROS_DOMAIN_ID 가 다름` | 두 터미널의 `source … 123` 번호를 같게 |
+| Nav2 가 `map 없음` / 활성 안 됨 | 위 도메인 확인, 이전 실행이 남았으면 `Ctrl+C` 후 다시 (런치가 남은 Nav2 를 알려줌) |
+| `인지 venv 파이썬 없음` | `scripts/setup_deps.sh` 2단계 (가상환경) 확인. 다른 경로면 `export ECHO_YOLO_PY=<venv>/bin/python` |
+| 토픽이 다른 PC 에서 안 보임 (2대 PC 운용) | `docs/05_DEV_ENV_AND_NETWORK.md` — 유선 스위치 `10.10.0.x` 에 있으면 `ros_net_env.sh` 가 FastDDS 를 유선으로 고정 (한 PC 에서는 신경 쓸 필요 없음) |
+| 로봇 USD 를 `build_robot.py` 등으로 다시 만들었음 | `~/isaacsim/python.sh scripts/localize_isaac_assets.py` 로 NVIDIA 에셋 참조를 다시 로컬로 |
+
+## 5. 디렉터리 구조
 
 ```text
 echo_trash/
-├── AGENTS.md                        # AI 에이전트 공통 가이드 (자동 로드됨)
-├── docs/                            # 프로젝트 기획·시스템 명세·회의 시트·인터페이스(ICD)
-│   ├── 00_KICKOFF_AGENDA.md         # 킥오프 회의 진행 및 결정 체크시트
-│   ├── 01_BR_DRAFT.md               # 비즈니스/서비스 기획서 (BR)
-│   ├── 02_SR_DRAFT.md               # 시스템 요구사항 명세 및 상위 상태 흐름도 (SR)
-│   ├── 03_MASTER_PLAN_WBS.md        # 일정표(~12/4) 및 4인 역할 분담 (WBS)
-│   ├── 04_ICD_TEMPLATE.md           # 파트 간 ROS 2 토픽/서비스/좌표계 약속 (ICD)
-│   ├── 05_DEV_ENV_AND_NETWORK.md    # 스위치망(10.10.0.x + Wi-Fi) 및 원격 연동 가이드
-│   ├── 06_MODULE_ARCHITECTURE.md    # 파트별 경계·입출력 배선 및 단계별 통합 플로우차트
-│   └── 07_EXECUTION_PLAN_AND_CRITICAL_PATH.md # 사전 조사·페어 분담·크리티컬 패스 실행 계획서
-├── scripts/
-│   └── ros_net_env.sh               # 유선 IP 자동 고정(FastDDS) + ROS_DOMAIN_ID 설정 스크립트
-├── assets/                          # [Part 1 담당] 로봇/복도/장애물/쓰레기봉투 3D 에셋
-├── isaac_sim/                       # [Part 1 담당] Isaac Sim 월드 실행 및 센서/스폰 브리지
-└── src/                             # ROS 2 패키지 소스 (colcon build 대상)
-    ├── common_interfaces/           # [공용 - 팀장 관리] 커스텀 메시지/서비스 정의
-    ├── part2_nav_coordinator/       # [Part 2 담당] 복도 주행(Nav2) 및 전체 시나리오 제어
-    ├── part3_perception/            # [Part 3 담당] 카메라 쓰레기봉투 인식 및 3D 좌표 계산
-    └── part4_manipulation/          # [Part 4 담당] 로봇팔 파지·적재 및 트레이 하차 제어
+├── README.md · AGENTS.md            # 실행 안내 · AI 에이전트 공통 규칙
+├── requirements-perception.txt      # 인식 노드 가상환경 패키지
+├── scripts/                         # setup_deps.sh(설치) · isaac_sim_env.sh · ros_net_env.sh · localize_isaac_assets.py
+├── assets/                          # 로봇(USD) · 복도 씬 · 봉투 · third_party(NVIDIA 센서·텍스처 사본)
+├── map/ · second_floor/             # 복도·2층/B1 씬
+├── isaac_sim/nav2_test/             # 장면 준비(scene_prepare) · 전체 런치 래퍼 · 촬영 화면
+├── navigation/                      # Nav2 두 벌 런치 · 파라미터 · 복도 지도
+├── ui/call_button_ui.py             # 주민 호출 버튼 창
+├── models/                          # 인식 모델 가중치 (기본 prod = wrist_v3/rfdetr_nano.pth)
+├── src/                             # ROS 2 패키지 (colcon build 대상)
+│   ├── common_interfaces/           # DetectTrash · PickTrash · InferPerception (srv), PressButton (action)
+│   ├── echo_trash_mission/          # mission_runner (FSM · 호출 큐) + 전체 런치
+│   ├── echo_trash_perception/       # 인식 노드 (RF-DETR / YOLO, 마스크 + 깊이 → 3D)
+│   ├── echo_trash_manipulation/     # isaac_sim_adapter + vision_pick (PCA · IK · 충돌 · 재배치)
+│   └── part2_nav_coordinator/       # (초기) 주행 코디네이터
+└── docs/                            # 기획 · ICD · 아키텍처(docs/architecture) · 트러블슈팅 · 근거 자료
 ```
 
-## 2. AI 에이전트와 함께 작업 시작하기 (팀원 온보딩)
+## 6. 문서
+
+- 시스템·노드 아키텍처: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`, 모듈별 `docs/architecture/modules/`
+- 멀티 PC 네트워크: `docs/05_DEV_ENV_AND_NETWORK.md`
+- 개발 기록(문제 → 원인 → 해결 → 수치): `assets/robot/mobile_manipulator/WORKLOG.md`
+
+## 7. 팀 개발 규칙
+
+### 7-1. AI 에이전트와 함께 작업 시작하기 (팀원 온보딩)
 
 이 저장소를 클론한 뒤 AI 에이전트(Antigravity 등)로 폴더를 열면 루트의 `AGENTS.md`가 자동으로 적용됩니다. 첫 대화에서 아래와 같이 입력해 시작하세요:
 
 > "나는 Part [번호] 담당이야. `AGENTS.md`와 `docs/` 문서를 읽고, 오늘 내가 해야 할 작업과 개념을 쉽게 설명해 주면서 내 작업 브랜치 세팅부터 도와줘."
 
-## 3. Git 초보자를 위한 안전 수칙 3가지
+### 7-2. Git 초보자를 위한 안전 수칙 3가지
 
 1. **`main` 브랜치에서 직접 수정하지 않기**: 에이전트에게 *"내 파트용 작업 브랜치(`feat/part번호-기능명`) 먼저 만들어줘"*라고 요청하세요.
 2. **내 파트 폴더만 수정하기**: 다른 팀원 폴더나 `common_interfaces`, `docs/04_ICD_TEMPLATE.md` 수정이 필요하면 먼저 팀장에게 공유해 주세요.

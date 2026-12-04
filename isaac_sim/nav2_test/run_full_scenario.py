@@ -104,7 +104,9 @@ def check_isaac() -> None:
     try:
         out = send_code("import os\nprint('@@' + str(os.environ.get('ROS_DOMAIN_ID')))\n", timeout=10)
     except OSError as e:
-        sys.exit(f"Isaac 코드 소켓 {ISAAC_HOST}:{ISAAC_PORT} 연결 실패 ({e}) → Isaac 이 켜져 있는지 확인")
+        sys.exit(f"Isaac 코드 소켓 {ISAAC_HOST}:{ISAAC_PORT} 연결 실패 ({e}) → Isaac 이 켜져 있는지 확인. "
+                 "Isaac 은 `source scripts/isaac_sim_env.sh <DOMAIN_ID>` 후 `isaac` 으로 켜야 코드 소켓 확장"
+                 "(isaacsim.code_editor.vscode)이 자동으로 켜짐 (직접 켰다면 Window > Extensions 에서 활성화)")
     isaac_dom = next((l[2:] for l in out.splitlines() if l.startswith("@@")), "?")
     mine = os.environ.get("ROS_DOMAIN_ID")
     say(f"Isaac 연결 OK (포트 {ISAAC_PORT}), ROS_DOMAIN_ID Isaac={isaac_dom} / 이 터미널={mine}")
