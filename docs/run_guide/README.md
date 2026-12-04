@@ -1,0 +1,64 @@
+# Echo Trash 실행 가이드 (main 기준, 2026-12-04)
+
+Isaac Sim이 깔린 PC라면 누구든 **main 브랜치의 쓰레기 수거 시나리오 전체**를 실행할 수 있도록, 파트별로 나눈 문서입니다.
+각 문서는 따로 읽어도 되지만, 처음이라면 번호 순서대로 보세요.
+
+> 시나리오 한 줄 요약: 엘리베이터 앞에서 출발한 **Arm AMR(M0609C + 2FG-P20 + 손목 D455)**과 **Tray AMR(무게 센서 + 바구니)**가
+> 2층 복도의 **현관문 3곳(101·102·103호)** 앞 봉투를 인식·파지해 Tray에 싣고, **엘리베이터로 B1에 내려가 쓰레기통에 쏟은 뒤** 2층으로 돌아옵니다.
+
+## 문서 목록
+
+| # | 문서 | 내용 |
+|:-:|:---|:---|
+| 0 | [00_ENV_SETUP.md](00_ENV_SETUP.md) | Isaac Sim 5.1 · ROS 2 Jazzy · colcon 빌드 · 인식용 venv · Isaac 코드 소켓(8226) 설정 |
+| 1 | [01_MAP_ENVIRONMENT.md](01_MAP_ENVIRONMENT.md) | 맵 환경: 복도, 현관문 3개, 엘리베이터, B1 쓰레기실(쓰레기통 3개), 가벽 벽화(트릭아트), 천장, 장애물 |
+| 2 | [02_AMR_ROBOTS.md](02_AMR_ROBOTS.md) | Arm AMR / Tray AMR 에셋, 스폰 위치, 센서·토픽, 덤프용 바구니 경첩 |
+| 3 | [03_NAVIGATION.md](03_NAVIGATION.md) | Nav2 두 벌(`/arm_robot`, `/tray_robot`), 지도, 편대 주행 |
+| 4 | [04_DETECTION.md](04_DETECTION.md) | 손목 D455 + 상주 인지 노드(RF-DETR / YOLO), 서비스 모드, 단독 테스트 |
+| 5 | [05_MODELS.md](05_MODELS.md) | 인식 모델 가져오기: `models/registry.yaml` 별칭, 포함된 가중치, 없는 가중치 처리 |
+| 6 | [06_GRASP.md](06_GRASP.md) | 파지: `isaac_sim_adapter` + `vision_pick`(2D PCA + IK + 재배치), 다른 플래너 |
+| 7 | [07_MISSION_ELEVATOR.md](07_MISSION_ELEVATOR.md) | 미션 FSM, 호출 UI, 엘리베이터 승하차, B1 덤프 배출 |
+| 8 | [08_RUN_FULL_SCENARIO.md](08_RUN_FULL_SCENARIO.md) | **전체 실행 순서(터미널별 명령)**, 런치 인자, 부분 실행 |
+| 9 | [09_TROUBLESHOOTING.md](09_TROUBLESHOOTING.md) | 자주 겪는 문제와 해결 |
+
+## 빠른 시작 (환경이 이미 갖춰진 경우)
+
+```bash
+# [터미널 A] Isaac Sim GUI (Python 3.11 전용 창)
+cd ~/echo_trash
+source scripts/isaac_sim_env.sh 87          # 87 = ROS_DOMAIN_ID (팀에서 정한 값으로)
+isaac_gui                                   # 뜬 뒤 Window → Extensions → isaacsim.code_editor.vscode 켜기 (포트 8226)
+
+# [터미널 B] ROS 2 (Python 3.12)
+cd ~/echo_trash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install              # 처음 한 번 (저장소 루트에서만!)
+source install/setup.bash
+export ROS_DOMAIN_ID=87                     # 터미널 A 와 같게
+ros2 launch echo_trash_mission echo_trash.launch.py
+```
+
+런치 한 줄이 Isaac 장면 준비(맵 열기 → 로봇·봉투 배치 → Play) → Nav2 두 벌 → 인지 노드 → 파지 어댑터 → 미션까지 차례로 모두 띄웁니다.
+
+## 노드 / 프로세스 한눈에 보기
+
+```text
+ros2 launch echo_trash_mission echo_trash.launch.py
+ ├─ ① scene_prepare.py          (1회 실행, Isaac 코드 소켓 8226 으로 장면 스크립트 전송)   → 01, 02
+ │     setup_scene.py → nav_spawn_bag.py → Play → wrist_cam_ros.py → recording_views.py
+ └─ ② ①이 성공(종료 코드 0)하면 동시에
+       ├─ Nav2 × 2 (navigation/nav2_dual.launch.py)  /arm_robot, /tray_robot            → 03
+       ├─ echo_trash_perception_node (~/venvs/yolo 파이썬)  /echo_trash/perception/infer   → 04, 05
+       ├─ isaac_sim_adapter          /echo_trash/detect_trash, pick_and_load, press_button  → 06
+       ├─ mission_runner             수거 FSM + 엘리베이터 + B1 배출                          → 07
+       ├─ rqt_image_view             /echo_trash/yolo/image_annotated (시연 화면)
+       └─ (ui:=true) call_button_ui  /echo_trash/call_room 101~103호 호출
+```
+
+## 원본 상세 문서 (main 에 이미 있음)
+
+- 모듈별 설계·ADR: `docs/architecture/modules/{mission,navigation,perception,manipulation,simulation_ui}.md`
+- 시스템 구조·시나리오: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`, `02_SCENARIO_FLOWCHART.md`
+- ROS 인터페이스(ICD): `docs/04_ICD_TEMPLATE.md`, `isaac_sim/nav2_test/ROS_INTERFACE.md`
+- 네트워크(두 PC로 나눠 쓸 때): `docs/05_DEV_ENV_AND_NETWORK.md`
+- 작업 기록(왜 이렇게 했는지): `assets/robot/mobile_manipulator/WORKLOG.md`
