@@ -1,0 +1,7 @@
+# 상주 인지 노드 통합 추론 서비스 (/echo_trash/perception/infer)
+string mode          # "detect_3d" | "segment_frames" | "infer_image"
+string request_json  # 모드별 입력 파라미터 JSON
+---
+bool success         # 서비스 실행 성공 여부
+string result_json   # 추론 결과 및 타이밍/메타데이터 JSON
+string message       # 상태/오류 메시지

@@ -1,0 +1,52 @@
+{
+  "case_a_nominal": {
+    "grasp_point_base": [
+      0.6841,
+      0.0395,
+      0.25
+    ],
+    "grasp_yaw_deg": -60.4,
+    "bag_long_cm": 22.09,
+    "bag_short_cm": 15.41,
+    "ik_ok": true,
+    "collision_free": true,
+    "min_clearance_cm": 4.99
+  },
+  "case_b_pitch_fallback": [
+    {
+      "pitch_deg": 90.0,
+      "ik_ok": false,
+      "collision_free": false,
+      "min_clearance_cm": 0.0
+    },
+    {
+      "pitch_deg": 75.0,
+      "ik_ok": true,
+      "collision_free": true,
+      "min_clearance_cm": 8.38
+    },
+    {
+      "pitch_deg": 60.0,
+      "ik_ok": true,
+      "collision_free": true,
+      "min_clearance_cm": 3.7
+    }
+  ],
+  "case_c_m4_reposition": {
+    "bag_world_xyz": [
+      1.08,
+      0.3,
+      0.25
+    ],
+    "initial_ik_ok": false,
+    "suggested_base_pose": [
+      0.34,
+      0.095,
+      15.5
+    ],
+    "after_reposition_feasible": true,
+    "min_clearance_cm": 10.53,
+    "reason": "ok"
+  },
+  "figure": "/home/jsb/workspace/echo_trash/docs/evidence/manipulation/manipulation_pca_ik_reposition.png"
+}
