@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-DEFAULT_HOST = os.environ.get("ISAAC_HOST", "10.10.0.1")
-DEFAULT_PORT = int(os.environ.get("ISAAC_PORT", "8227"))
+DEFAULT_HOST = os.environ.get("ISAAC_HOST") or os.environ.get("ECHO_ISAAC_HOST") or "10.10.0.1"
+DEFAULT_PORT = int(os.environ.get("ISAAC_PORT") or os.environ.get("ECHO_ISAAC_PORT") or "8227")
 DEFAULT_TIMEOUT_S = 15.0
 
 

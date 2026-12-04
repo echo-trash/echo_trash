@@ -1315,3 +1315,12 @@
   - `requirements-perception.txt`: rfdetr==1.12.1, ultralytics==8.4.222 (이 PC venv 에서 동작한 버전).
   - 확인한 것: `ros_net_env.sh` 는 10.10.0.x 가 없으면 경고만 하고 기본 FastDDS 로 동작 (한 PC 실행 OK). ROS 2 브리지는 Isaac 기본 앱에서 자동 시작. 코드 소켓 확장만 이 PC 사용자 설정(user.config.json)으로 켜져 있었음 → 문제 1.
 - **남은 것**: 다른 PC(또는 새 계정)에서 README 만 보고 처음부터 따라 하는 시험 (사용자).
+
+## 70. 12-04 팀원 모듈 테스트·실행 가이드(changro_module_file) 병합 정리
+
+- **병합**: `origin/changro_module_file` (docs/module_tests 9종, docs/run_guide 11종, scripts/echo_env.sh, nav_goal_cmd.py, ECHO_ISAAC_HOST) → improve/portable-run.
+  - 충돌 2개: changro_map.usd = 우리 쪽 (복도 텍스처 수정은 양쪽 같고, 우리 쪽에 바닥 격자 텍스처 로컬화가 더 있음) / README = 우리 쪽 + run_guide·module_tests 안내 링크.
+- **문서를 69번 수정에 맞춤**: "Isaac 뜨면 Window → Extensions 에서 코드 소켓 켜기" 단계 7곳 → `isaac`/`isaac_gui` 가 자동으로 켬.
+- **문제 — 저장소 경로 고정**: `echo_env.example.sh` 기본값 `ECHO_TRASH_ROOT=$HOME/echo_trash` → ZIP 으로 받으면 폴더가 `echo_trash-main` 이라 틀림. Isaac 쪽 스크립트(nav_pick_bag·autoplay 등)는 이 변수를 자동 탐색보다 먼저 봄.
+  → 기본값을 "이 파일의 상위 폴더"로 자동 계산, `ISAAC_PATH` 도 이미 있으면 유지. /tmp 에서 source 해도 ROOT 정확히 나옴 확인. 문서의 `~/echo_trash` = 압축 푼 폴더 안내 추가.
+- **Isaac 없이 모듈 테스트 실행 확인**: 파지 IK (`test_manipulation_viz.py`) PASS · 인식 상주 노드 (`test_perception_node`, model=prod) PASS, 추론 196.8 ms / 왕복 208.1 ms, 3D 검출 성공.

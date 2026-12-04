@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOST = "127.0.0.1"
+HOST = os.environ.get("ECHO_ISAAC_HOST", "127.0.0.1")   # Isaac 코드 소켓 주소 (다른 PC 면 ECHO_ISAAC_HOST)
 PORT = int(os.environ.get("ECHO_ISAAC_PORT", "8226"))
 OUT_DIR = ROOT / "logs/arm_load"
 FETCH_S = 1.0                  # 가져오는 주기

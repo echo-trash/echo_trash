@@ -5,6 +5,7 @@ NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 쓰레기 수거 2대 협업 
 
 - 기준 버전: **Isaac Sim 5.1 · ROS 2 Jazzy (Ubuntu 24.04) · Nav2 · RF-DETR nano**
 - 전체 구조: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`
+- 자세한 실행 가이드(파트별): [`docs/run_guide/README.md`](docs/run_guide/README.md) · **한 부분만 시험**(팔만 / 주행만 / UI만 / 엘리베이터만 …): [`docs/module_tests/README.md`](docs/module_tests/README.md)
 
 ---
 
@@ -141,6 +142,8 @@ echo_trash/
 
 ## 6. 문서
 
+- 파트별 실행 가이드: `docs/run_guide/` (환경 → 맵 → 로봇 → 주행 → 인식 → 모델 → 파지 → 미션 → 전체 실행 → 문제 해결 → 원격·설정)
+- 모듈별 단독 테스트: `docs/module_tests/` (팔 · 주행 · UI · 엘리베이터 · 인식 · 파지 · Tray · 센서 · 미션, Isaac 없이 되는 것 표시)
 - 시스템·노드 아키텍처: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`, 모듈별 `docs/architecture/modules/`
 - 멀티 PC 네트워크: `docs/05_DEV_ENV_AND_NETWORK.md`
 - 개발 기록(문제 → 원인 → 해결 → 수치): `assets/robot/mobile_manipulator/WORKLOG.md`
