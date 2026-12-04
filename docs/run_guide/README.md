@@ -22,6 +22,8 @@ Isaac Sim이 깔린 PC라면 누구든 **main 브랜치의 쓰레기 수거 시�
 | 9 | [09_TROUBLESHOOTING.md](09_TROUBLESHOOTING.md) | 자주 겪는 문제와 해결 |
 | 10 | [10_REMOTE_AND_CONFIG.md](10_REMOTE_AND_CONFIG.md) | **포트·IP·경로 바꾸기, 원격 GPU PC 에서 돌리기** (`scripts/echo_env.local.sh`) |
 
+> **한 부분만 시험하고 싶다면** (팔만 / 주행만 / UI만 / 엘리베이터만 …) → [`docs/module_tests/README.md`](../module_tests/README.md)
+
 ## 빠른 시작 (환경이 이미 갖춰진 경우)
 
 ```bash
