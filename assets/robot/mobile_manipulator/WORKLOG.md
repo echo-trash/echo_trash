@@ -1324,3 +1324,11 @@
 - **문제 — 저장소 경로 고정**: `echo_env.example.sh` 기본값 `ECHO_TRASH_ROOT=$HOME/echo_trash` → ZIP 으로 받으면 폴더가 `echo_trash-main` 이라 틀림. Isaac 쪽 스크립트(nav_pick_bag·autoplay 등)는 이 변수를 자동 탐색보다 먼저 봄.
   → 기본값을 "이 파일의 상위 폴더"로 자동 계산, `ISAAC_PATH` 도 이미 있으면 유지. /tmp 에서 source 해도 ROOT 정확히 나옴 확인. 문서의 `~/echo_trash` = 압축 푼 폴더 안내 추가.
 - **Isaac 없이 모듈 테스트 실행 확인**: 파지 IK (`test_manipulation_viz.py`) PASS · 인식 상주 노드 (`test_perception_node`, model=prod) PASS, 추론 196.8 ms / 왕복 208.1 ms, 3D 검출 성공.
+
+## 71. 12-04 ZIP 받아 실행 시험 — 빌드 안 하면 rqt 빈 화면
+
+- **재현**: GitHub main ZIP → `~/Downloads/echo_trash-main` → 빌드 없이 3장 실행. `source install/setup.bash` 가 "파일 없음" 내고 지나감 → 런치는 그대로 진행.
+- **증상**: rqt(인식 화면) 빈 화면. launch.log: `isaac_sim_adapter`·`perception_node` 시작 0.1 s 만에 exit 1.
+- **원인**: `install/` 없음 → `ModuleNotFoundError: common_interfaces` (두 노드 모두 공용 메시지 사용). 미션·Nav2 는 떠서 겉보기엔 정상.
+- **해결**: 런치 시작 시 `common_interfaces` 를 못 찾으면 "setup_deps.sh / source install/setup.bash 하세요" 출력 후 바로 종료. (install 없는 환경 → 안내 후 종료, 있는 환경 → 통과 확인)
+  README: 빌드는 처음 한 번만·폴더마다 따로·Isaac 터미널에서 빌드 금지, 런치 옵션 붙이는 법(`이름:=값`)과 옵션 표(ui·rviz·elevator·doors·setup).

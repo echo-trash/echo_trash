@@ -66,8 +66,22 @@ def _true(v: str) -> bool:
     return v.strip().lower() in ("1", "true", "yes", "on")
 
 
+def _build_missing():
+    """공용 메시지(common_interfaces)를 못 찾으면 빌드 안 된 것 → 어댑터·인식 노드가 바로 죽으므로 먼저 알려 줌"""
+    import importlib.util
+    try:
+        return importlib.util.find_spec("common_interfaces") is None
+    except (ImportError, ValueError):
+        return True
+
+
 def _launch(context):
     g = lambda k: LaunchConfiguration(k).perform(context)   # noqa: E731
+    if _build_missing():
+        return [LogInfo(msg="[오류] 빌드가 안 돼 있거나 'source install/setup.bash' 를 안 했습니다 (common_interfaces 없음).\n"
+                            "  처음이면 저장소 폴더에서: bash scripts/setup_deps.sh  (또는 colcon build --symlink-install)\n"
+                            "  빌드했다면 이 터미널에서: source install/setup.bash  후 다시 실행"),
+                EmitEvent(event=Shutdown())]
     ui, detect, pick = _true(g("ui")), g("detect").strip(), g("pick")
     vm = g("vision_model").strip()
     # detect + vision_model 통합: vision_model:=truth|gt 이면 정답 모드, 그 외 모델 지정 시 자동으로 비전 모드(yolo)

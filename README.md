@@ -75,6 +75,17 @@ cd ~/Downloads/echo_trash-main   # ← 저장소(압축 푼) 폴더. 내 경로�
 bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(RF-DETR) → colcon build
 ```
 
+- **일반 새 터미널에서 실행하세요.** `isaac_sim_env.sh` 를 source 한 Isaac 터미널(3장 ①)에서는 Python·ROS 설정이 Isaac 용으로 바뀌어 있어 빌드가 꼬입니다.
+- 마지막에 **"설치 완료"** 가 나오고 폴더 안에 `install/` 이 생기면 성공. 중간에 오류로 멈추면(sudo 비밀번호·인터넷 등) 빌드까지 안 된 것이니 원인을 고치고 다시 실행하세요.
+- **빌드는 처음 한 번만** 하면 됩니다. 실행할 때마다 다시 할 필요 없고, 새 터미널마다 `source install/setup.bash` 만 하면 됩니다.
+  다시 빌드가 필요한 경우: 저장소를 다른 폴더에 새로 받았을 때, `src/common_interfaces` 의 메시지 정의나 `package.xml`·`setup.py` 를 바꿨을 때 (파이썬 코드만 고친 건 빌드 없이 바로 반영).
+
+| `setup_deps.sh` 단계 | 설치 위치 | 다른 폴더에서 또? |
+|:---|:---|:---:|
+| [1/3] apt 패키지 (Nav2 등) | PC 전체 | ✕ |
+| [2/3] 인식용 가상환경 | PC 전체 (`~/venvs/yolo`) | ✕ |
+| [3/3] `colcon build` | **이 폴더 안** (`build/` `install/` `log/`) | ⭕ |
+
 수동으로 하려면 `scripts/setup_deps.sh` 안의 세 단계를 그대로 따라 하면 됩니다.
 빌드는 **반드시 저장소 루트에서** `colcon build --symlink-install` 로 합니다.
 
@@ -110,13 +121,23 @@ ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true
 3. **호출 버튼 창**과 인식 화면(rqt)이 뜸 → 터미널에 Nav2 준비 완료가 보이면 **101 / 102 / 103호 버튼 클릭**
 4. 수거 → 엘리베이터 → B1 배출 → 2층 복귀. 끝나면 다음 호출을 기다림 (종료는 터미널 ②에서 `Ctrl+C`)
 
-자주 쓰는 옵션:
+**옵션 붙이는 법**: 실행 명령 **뒤에 띄어쓰기하고 `이름:=값`** 형식으로 붙입니다 (`=` 가 아니라 `:=`). 여러 개를 같이 붙여도 됩니다.
+
+| 옵션 | 뜻 (기본값) |
+|:---|:---|
+| `ui:=true` | 호출 버튼 창 띄우기 — 101~103호 버튼으로 출동 (기본 `false` = 버튼 없이 3 → 2 → 1호 자동) |
+| `rviz:=combined` | RViz 로 두 로봇의 지도·위치·경로 보기. `arm` / `tray` = 한 대만, `both` = 창 2개 (기본 `none` = 안 띄움) |
+| `elevator:=false` | B1 배출 없이 2층에서만 (기본 `true`) |
+| `doors:="3"` | 수거할 문 순서 — 예 `"3"` = 103호만, `"2 1"` = 102 → 101호 (`ui:=true` 면 버튼으로 정함) |
+| `setup:=false` | Isaac 장면이 이미 떠 있을 때 다시 열지 않기 (기본 `true`) |
+
+자주 쓰는 조합:
 ```bash
 ros2 launch isaac_sim/nav2_test/echo_trash.launch.py                    # 버튼 없이 3 → 2 → 1호 자동 한 바퀴
 ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true elevator:=false   # B1 배출 없이 2층에서만
 ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true rviz:=combined    # RViz 로 두 로봇 경로 보기
 ```
-전체 인자 목록: `src/echo_trash_mission/launch/echo_trash.launch.py` 맨 위 설명.
+전체 인자 목록: `ros2 launch isaac_sim/nav2_test/echo_trash.launch.py --show-args` 또는 `src/echo_trash_mission/launch/echo_trash.launch.py` 맨 위 설명.
 
 ## 3-1. 모듈별로 한 부분만 시험하기
 
