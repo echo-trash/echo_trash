@@ -65,8 +65,13 @@ cd ~/isaacsim
 
 > **git 을 몰라도 됩니다**: GitHub 저장소 페이지에서 초록색 **Code → Download ZIP** 으로 받아 압축을 풀고, 그 폴더에서 터미널을 열어 아래 순서대로 하면 됩니다 (폴더 이름은 그대로 둬도 됨).
 
+> 📁 **새 터미널을 열 때마다 먼저 저장소 폴더로 이동하세요.** 아래 명령들은 `scripts/…`, `src/…` 처럼 이 폴더 기준 경로를 쓰므로, 다른 폴더에서 치면 "파일 없음" 오류가 납니다.
+> - 예: `~/Downloads` 에 ZIP 을 풀었다면 `cd ~/Downloads/echo_trash-main` (내가 푼 위치·폴더 이름으로 바꾸기)
+> - 또는 파일 탐색기에서 그 폴더를 열고 빈 곳 **오른쪽 클릭 → 터미널에서 열기**
+> - 맞는 폴더인지 확인: `ls` 했을 때 `README.md`, `scripts`, `src` 가 보이면 OK
+
 ```bash
-cd echo_trash                    # 이 저장소 루트 (폴더 이름은 무엇이든 됨)
+cd ~/Downloads/echo_trash-main   # ← 저장소(압축 푼) 폴더. 내 경로로 바꾸기
 bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(RF-DETR) → colcon build
 ```
 
@@ -79,7 +84,7 @@ bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(R
 
 **터미널 ① — Isaac Sim 켜기**
 ```bash
-cd echo_trash
+cd ~/Downloads/echo_trash-main   # ← 저장소 폴더 (새 터미널마다)
 source scripts/isaac_sim_env.sh 123     # Isaac 전용 환경 (이 창에서는 ros2 명령을 쓰지 않음)
 isaac                                   # Isaac Sim GUI 실행 (코드 소켓 127.0.0.1:8226 자동 활성)
 ```
@@ -87,7 +92,7 @@ Isaac 창이 완전히 뜰 때까지 기다립니다 (빈 화면이어도 됨 �
 
 **터미널 ② — 전체 시나리오 실행**
 ```bash
-cd echo_trash
+cd ~/Downloads/echo_trash-main   # ← 저장소 폴더 (새 터미널마다)
 source scripts/ros_net_env.sh 123       # ROS 2 Jazzy + 같은 도메인
 source install/setup.bash
 ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true
@@ -106,6 +111,51 @@ ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true elevator:=false   
 ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true rviz:=combined    # RViz 로 두 로봇 경로 보기
 ```
 전체 인자 목록: `src/echo_trash_mission/launch/echo_trash.launch.py` 맨 위 설명.
+
+## 3-1. 모듈별로 한 부분만 시험하기
+
+전체 시나리오 말고 **팔만 / 주행만 / UI만 …** 따로 확인하는 방법입니다. 자세한 단계와 확인할 것은 [`docs/module_tests/`](docs/module_tests/README.md) 에 있고, 여기는 바로 쳐 볼 대표 명령만 모았습니다.
+
+**터미널 준비** — 새 터미널마다 먼저 저장소 폴더로 이동 (`cd ~/Downloads/echo_trash-main` 처럼, 2장 📁 참고)
+- 🅘 Isaac 터미널: `source scripts/isaac_sim_env.sh 123` (여기서는 `ros2` 명령 안 됨)
+- 🅡 ROS 터미널: `source scripts/ros_net_env.sh 123 && source install/setup.bash` (여러 개 열어도 됨)
+
+**① Isaac 없이 되는 것** (노트북만 있어도 됨, 🅡 에서)
+| 모듈 | 명령 | 결과 |
+|:---|:---|:---|
+| 미션 두뇌(FSM) | `python3 src/echo_trash_mission/echo_trash_mission/tools/test_mission_fsm.py --out-dir captures/mission_test` | `[PASS]` + 상태 타임라인 그림 |
+| 파지 계산(IK·PCA) | `python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_manipulation_viz.py` | `[PASS]` + `docs/evidence/manipulation/` 그림 |
+| 인식 | [`05_PERCEPTION.md`](docs/module_tests/05_PERCEPTION.md) A (인식 노드 켜고 → 저장된 사진으로 시험) | `[PASS]` + 마스크 그림 |
+| 호출 UI | 🅡-1 `ros2 topic echo /echo_trash/call_room` / 🅡-2 `python3 ui/call_button_ui.py` | 버튼 누르면 101~103 출력 |
+
+**② Isaac 이 작은 시험 장면을 직접 띄우는 것** (Isaac GUI 는 끄고, 🅘 에서 — `--gui` 빼면 화면 없이)
+| 모듈 | 명령 | 결과 |
+|:---|:---|:---|
+| 팔 (6축·IK·그리퍼) | `isaac_python assets/robot/mobile_manipulator/test_arm.py --gui` | `test_results/test_arm.json` PASS/FAIL |
+| 주행 (전후좌우·회전·odom) | `isaac_python assets/robot/mobile_manipulator/test_drive.py --gui` | `test_results/` JSON |
+| 센서 (LiDAR·카메라·TF) | `isaac_python assets/robot/mobile_manipulator/test_sensors.py --gui` | `test_results/` JSON |
+| Tray 무게 센서 | `isaac_python assets/robot/tray_amr/test_weight.py --gui` | `test_results/` JSON |
+
+**③ 복도 장면에서 시험** — 🅘 `isaac` 로 Isaac 을 켠 뒤, 🅡 에서 장면만 먼저 띄움:
+```bash
+python3 isaac_sim/nav2_test/scene_prepare.py --pick vision_pick --detect truth   # 복도 + 로봇 2대 + 봉투 + Play
+```
+| 모듈 | 명령 (🅡) |
+|:---|:---|
+| 직접 몰기 | `ros2 topic pub -r 20 /arm_robot/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"` (Ctrl+C 로 멈춤) |
+| Nav2 목표 | 🅡-1 `ros2 launch navigation/nav2_dual.launch.py` / 🅡-2 `python3 scripts/nav_goal_cmd.py arm door3 --send` (지점 목록: `--list`) |
+| 엘리베이터 카만 | `python3 isaac_sim/send_isaac.py assets/robot/mobile_manipulator/demo_bag_pick/elevator_robot.py` 후 [`04_ELEVATOR.md`](docs/module_tests/04_ELEVATOR.md) A |
+| 엘리베이터 승하차만 (수거 없이) | Nav2 켠 상태에서 `python3 src/echo_trash_mission/echo_trash_mission/mission_runner.py --detect truth --elevator-only` |
+| 센서 토픽 | `ros2 topic hz /arm_robot/scan` · `ros2 topic hz /tray_robot/scan` · `ros2 topic echo /tray_robot/bin_weight` |
+
+**④ 미션을 짧게** (3장 런치에 인자만 추가)
+| 하고 싶은 것 | 인자 |
+|:---|:---|
+| 문 하나만, 엘리베이터 없이 | `doors:="3" elevator:=false` |
+| 문 하나 + B1 배출까지 | `doors:="3"` |
+| 장면이 이미 떠 있음 | `setup:=false` |
+
+모듈별 전체 목록(팔 자세 바꾸기, 버튼 누르기, 덤프 배출, 파지만 등): [`docs/module_tests/README.md`](docs/module_tests/README.md)
 
 ## 4. 안 될 때
 
