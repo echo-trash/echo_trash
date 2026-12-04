@@ -79,6 +79,7 @@ FOLLOW_MIN_GAP_M = 1.00        # 앞장이 아직 가는 중인데 이보다 가
 FOLLOW_RESEND_M = 0.05         # 일렬 자리가 이만큼 바뀌면 목표 다시 전송 (Arm 실제 정차 위치 반영)
 NAV_RETRY_MAX = 2              # Nav2 실패 시 같은 목표 재시도 횟수
 NAV_RETRY_WAIT_S = 2.0
+ARM_RETURN_Y_OFFSET_M = -0.25  # Tray 반대편에 복귀해 Arm 이 마지막 방향을 맞출 공간 확보
 # Nav2 + cmd_vel 섞어 쓰기 (12-01 사용자 제안): 먼 길은 Nav2, Arm 옆 마지막 정렬만 cmd_vel 직접
 #   Nav2 는 장애물(Arm) 바로 옆으로 붙을 때 팽창 구역 때문에 머뭇거림 (순수 Nav2 시험: 정렬 20~38 s, 오차 최대 6.5 cm)
 STAGE_BACK_M = 0.40            # Tray Nav2 목표 = 일렬 자리에서 Arm 반대쪽으로 이만큼 뒤 (대기점)
@@ -172,6 +173,7 @@ ELEV_TIMEOUT_S = 120.0
 #   어깨→버튼 0.67 m (IK 시험: 접근·면·누르기 모두 풀림). 누른 뒤 ARM_HALL_X 에서 시작 y 로 물러나 Tray 탑승 길을 비움
 ARM_HALL_X, ARM_HALL_Y = -6.60, 3.06
 PRESS_TIMEOUT_S = 40.0
+ARM_TRAVEL_POSE_TIMEOUT_S = 20.0
 # 카 안 버튼 (12-01 사용자): 문 앞 자리(x -5.967)에서 누르면 팔이 문틀에 걸림 → 탄 뒤 차체를 앞(차체 카메라 쪽 = 카 서쪽 벽)으로
 #   18 cm 옮긴 뒤 누름. 어깨→버튼 0.69 → 0.82 m (IK 풀림, 팔꿈치·손목이 카 안쪽 y ≥ 4.33 — 문틀 y 4.155 에서 떨어짐).
 #   앞 끝 x -6.52 (+카메라 -6.54) vs 카 서쪽 벽 -6.59. 내릴 때는 문 앞 x 로 먼저 돌아온 뒤 나감
@@ -340,6 +342,8 @@ class Mission(Node):
         self.port = int(self.declare_parameter("isaac_port", ISAAC_PORT).value)
         self.arm_sp = _spawn("assets/robot/mobile_manipulator/mm_config.py")
         self.tray_sp = _spawn("assets/robot/tray_amr/tray_config.py")
+        # 시작 좌표는 지도 원점이므로 복귀 목표만 별도로 옮긴다.
+        self.arm_return = (self.arm_sp[0], self.arm_sp[1] + ARM_RETURN_Y_OFFSET_M, self.arm_sp[2])
         self.targets = {}
         self._load_targets()
 
@@ -952,7 +956,7 @@ class Mission(Node):
         else:
             self._set("WAIT_CALL")
 
-    # --- 복귀: 둘 다 Nav2 로 각자 시작 자리. 엘리베이터에 가까운 쪽이 앞장, 다른 쪽은 간격 유지하며 따라옴 ----
+    # --- 복귀: 둘 다 Nav2 로 정차 지점에 이동. 엘리베이터에 가까운 쪽이 앞장서고 뒤 로봇은 간격을 유지한다. ----
     def _start_return(self, why):
         self._cancel_nav()
         self.navs["tray"].cancel()
@@ -964,7 +968,7 @@ class Mission(Node):
         except Exception as e:  # noqa: BLE001
             self.get_logger().warn(f"인터록 끄기 실패 ({e}) → 만재면 Tray 가 안 움직일 수 있음")
         a, t = self.pose["arm"], self.pose["tray"]
-        home = {"arm": (self.arm_sp[0], self.arm_sp[1], math.radians(self.arm_sp[2])),
+        home = {"arm": (self.arm_return[0], self.arm_return[1], math.radians(self.arm_return[2])),
                 "tray": (self.tray_sp[0], self.tray_sp[1], math.radians(self.tray_sp[2]))}
         lobby = ((self.arm_sp[0] + self.tray_sp[0]) / 2, (self.arm_sp[1] + self.tray_sp[1]) / 2)
         # 기본 Tray 앞장 (Tray 자리가 엘리베이터 안쪽). Arm 이 확실히 더 가까우면 Arm 앞장 (복도에서 추월 불가)
@@ -1023,6 +1027,8 @@ class Mission(Node):
         for nv in self.navs.values():
             nv.cancel()
         a2, t2 = self.arm_sp, self.tray_sp                       # 2층 시작 자리 (엘리베이터 앞, yaw 180)
+        # 단독 엘리베이터 시험은 시작 자리에서, 수거 미션은 간격을 띄운 복귀 자리에서 출발한다.
+        arm_approach_y = a2[1] if self.elevator_only else self.arm_return[1]
         fp = str(ELEV_SCRIPT.resolve())
         self.eseq = [
             ("isaac", f"__file__ = {fp!r}\nexec(compile(open({fp!r}, encoding='utf-8').read(), {fp!r}, 'exec'), globals())\n"),
@@ -1030,29 +1036,35 @@ class Mission(Node):
             #   Arm 이 0.30 m 남기고 걸려 시간 초과 (여유 몇 cm). → 버튼 가기 전에 Tray 를 시작 자리에 cmd_vel 정렬 (2 cm / 2°)
             ("drive", "tray", [(t2[0], t2[1], t2[2])]),
             # Arm 이 2층 호출 버튼 앞으로 → 팔로 누름 → 물러남 (엘리베이터는 버튼 눌림을 보고 로봇 전용으로 올라옴)
-            ("drive", "arm", [(ARM_HALL_X, a2[1], 180.0), (ARM_HALL_X, ARM_HALL_Y, 180.0)]),
+            ("drive", "arm", [(ARM_HALL_X, arm_approach_y, 180.0), (ARM_HALL_X, ARM_HALL_Y, 180.0)]),
             ("press", "hall_upper"),
             ("drive", "arm", [(ARM_HALL_X, a2[1], 180.0)]),
             # 승강장 호출: 카가 이미 2층에 있으면 버튼 누르는 동안 문이 열려 버림 → '닫힘 먼저' 없이 열림만 봄 (12-01)
             ("elev", "upper", False),
             # 탑승: Tray(안쪽 자리) 먼저 → Arm. 차 방향 180 그대로 옆으로 들어감 (4륜 조향, 차체 0.80 m 가 문 0.90 m 폭 방향)
             ("drive", "tray", [(ELEV_X, t2[1], 180.0), (ELEV_X, TRAY_IN_CAR_Y, 180.0)]),
+            ("arm_pose", True),   # 2층 탑승 전 팔을 수직으로 세움
             ("drive", "arm", [(ELEV_X, a2[1], 180.0), (ELEV_X, ARM_IN_CAR_Y, 180.0), (ARM_PRESS_X, ARM_IN_CAR_Y, 180.0)]),
             ("press", "car"),                                  # 카 안 '내려가는' 버튼 → 문 닫히고 B1 로
             ("elev", "lower", True),                           # 카 안 버튼 직후엔 문이 아직 열림 → 닫힘을 본 뒤 다시 열림 = 도착
             # 하차: 문 쪽(Arm) 먼저 → 쓰레기통 앞, 그다음 Tray 가 Arm 북쪽에
+            ("arm_pose", True),   # B1 하차 전, 카 안 버튼 동작이 끝난 뒤 자세 재확인
             ("drive", "arm", [(ELEV_X, ARM_IN_CAR_Y, 180.0), (ELEV_X, CAR_EXIT_Y, 180.0), ARM_B1_FINAL if ARM_DUMP else ARM_B1_PARK]),
+            ("arm_pose", False),  # 문을 완전히 지난 뒤 주행·배출 자세로 복귀
             ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), TRAY_B1_FINAL if ARM_DUMP else TRAY_B1_DUMP]),
             # 배출: Arm 팔로 바구니 봉투를 하나씩 쓰레기통에 (팀원 nov_30 ArmPickPlace). 봉투가 멀면 Tray 180° 회전 요청이 옴
             *([("isaac", "import builtins\nbuiltins._elev_robot.dump_basket_to_bin()\n"), ("wait", DUMP_WAIT_S)]
               if TELEPORT_DUMP else [("armdump",)] if ARM_DUMP else [("traydump",)] if DUMP_SOCKET else [("unload",)]),
             # 다시 탑승: Tray(안쪽) 먼저 → Arm
             ("drive", "tray", [(ELEV_X, CAR_EXIT_Y, 180.0), (ELEV_X, TRAY_IN_CAR_Y, 180.0)]),
+            ("arm_pose", True),   # B1 재탑승 전 팔을 수직으로 세움
             ("drive", "arm", [(ELEV_X, CAR_EXIT_Y, 180.0), (ELEV_X, ARM_IN_CAR_Y, 180.0), (ARM_PRESS_X, ARM_IN_CAR_Y, 180.0)]),
             ("press", "car"),                                  # 카 안 버튼 → 문 닫히고 2층으로
             ("elev", "upper", True),
             # 2층 하차: 문 쪽(Arm) 먼저 → 시작 자리, 그다음 Tray
+            ("arm_pose", True),   # 2층 하차 전 자세 재확인
             ("drive", "arm", [(ELEV_X, ARM_IN_CAR_Y, 180.0), (ELEV_X, a2[1], 180.0), (a2[0], a2[1], a2[2])]),
+            ("arm_pose", False),  # 2층 주차가 끝나면 다음 수거를 할 주행 자세로 복귀
             ("drive", "tray", [(ELEV_X, t2[1], 180.0), (t2[0], t2[1], t2[2])]),
             ("isaac", "import builtins\nbuiltins._elev_robot.release()\n"),
             ("amcl",),
@@ -1079,7 +1091,9 @@ class Mission(Node):
                     "armdump": "Arm 팔로 바구니 봉투 → 쓰레기통 투입",
                     "traydump": "Tray 바구니 기울여 쓰레기통에 쏟기 (덤프, 소켓)",
                     "unload": f"Tray 덤프 배출 요청 (ROS 서비스 {SRV_UNLOAD_TRAY})"}.get(st[0], st[0])
-            if st[0] == "drive":
+            if st[0] == "arm_pose":
+                desc = "Arm 팔 수직으로 세우기" if st[1] else "Arm 팔 주행 자세로 접기"
+            elif st[0] == "drive":
                 desc = f"{st[1]} cmd_vel → " + " → ".join(f"({x:.2f}, {y:.2f}, {yw:.0f}°)" for x, y, yw in st[2])
             elif st[0] == "isaac":
                 desc += ": " + st[1].strip().splitlines()[-1][:60]
@@ -1132,6 +1146,8 @@ class Mission(Node):
             self._unload_tick(now)
         elif kind in ("armdump", "traydump"):
             self._armdump_tick(now, "tray_dump" if kind == "traydump" else "arm_dump")
+        elif kind == "arm_pose":
+            self._elev_arm_pose_tick(now, step[1])
         elif kind == "press" and not SOCKET_CMD:
             self._press_tick(now, step[1])
         elif kind == "press":
@@ -1180,6 +1196,30 @@ class Mission(Node):
                     self._elev_next()
                 else:
                     self.e_wp += 1
+
+    def _elev_arm_pose_tick(self, now, upright):
+        starting = self.e_wp == 0
+        if not starting and now - self._e_poll < ELEV_POLL_S:
+            return
+        self._e_poll = now
+        code = "import builtins, json\n"
+        if starting:
+            self._stop("arm")
+            code += f"builtins._elev_robot.set_arm_travel_pose({upright!r})\n"
+        code += "print('@@' + json.dumps(builtins._elev_robot.presser.travel_pose_status()))"
+        try:
+            out = send_code(code, self.host, self.port, timeout=10)
+            result = json.loads(next(line[2:] for line in out.splitlines() if line.startswith("@@")))
+        except (OSError, StopIteration, ValueError) as exc:
+            self.get_logger().error(f"[ADMIN_ALERT] 승하차 팔 자세 확인 실패 ({exc}) → 정지")
+            self._set("HALT")
+            return
+        self.e_wp = 1
+        if result.get("phase") == "done":
+            self._elev_next()
+        elif now - self.e_t0 > ARM_TRAVEL_POSE_TIMEOUT_S:
+            self.get_logger().error("[ADMIN_ALERT] 승하차 팔 자세 도달 시간 초과 → 정지")
+            self._set("HALT")
 
     def _press_tick(self, now, which):
         """ICD 액션 /echo_trash/press_button. e_wp: 0 = 서버 대기·목표 보냄, 1 = 수락 대기, 2 = 결과 대기"""

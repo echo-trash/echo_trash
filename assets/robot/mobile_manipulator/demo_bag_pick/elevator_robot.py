@@ -14,6 +14,7 @@
   - 로봇 전용 중 층 호출 버튼은 무시 (다른 사람 못 탐)
 미션이 부르는 것 (builtins._elev_robot):
   press(which)           Arm 팔로 버튼 누르기 (which = "hall_upper" | "hall_lower" | "car"). 진행: builtins._elev_press
+  set_arm_travel_pose(upright) 승하차 전 팔을 세우거나 승강장에 내린 뒤 접음
   release()              문 닫고 로봇 전용 끝
   arm_dump()             (12-01) Arm 팔로 바구니 봉투를 하나씩 집어 초록 쓰레기통에 넣음 — 팀원 nov_30 ArmPickPlace 그대로.
                          진행: builtins._elev_dump {"phase": running|turn|done|failed, "results", "log"}
@@ -27,6 +28,7 @@ import builtins
 import importlib.util
 import json
 import math
+import runpy
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +53,10 @@ PRESS_STEP_M = 0.01           # 직선 구간 IK 간격
 PRESS_SPEED_MPS = 0.05        # 직선 구간 속도
 PRESS_HOLD_S = 0.6
 JOINT_MOVE_S = 3.0            # 홈 ↔ 접근 자세 관절 보간 시간
+BOARDING_JOINTS_DEG = (0.0, 0.0, 0.0, 0.0, 0.0, 180.0)
+TRAVEL_JOINT_MOVE_S = 4.0
+TRAVEL_JOINT_TOL_RAD = math.radians(2.0)
+ARM_CONFIG = ROOT / "assets/robot/mobile_manipulator/mm_config.py"
 FINGER_PRESS_GAP_M = 0.09     # 손가락 최소 간격 (2FG-P20) → 한쪽 손끝으로 누르려고 TCP 를 반 간격 옆으로
 CAR_BTN_TOUCH_M = 0.005       # 손가락이 카 안 버튼 상자에 이만큼 안으로 닿으면 눌림
 PLANE_PATH = "/World/FloorPlane/CollisionPlane"
@@ -125,6 +131,11 @@ class RobotElevator:
         if self.presser is None:
             self.presser = ArmPresser(self.stage)
         self.presser.start(which)
+
+    def set_arm_travel_pose(self, upright):
+        if self.presser is None:
+            self.presser = ArmPresser(self.stage)
+        self.presser.start_travel_pose(upright)
 
     def _car_button_touched(self):
         bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"])
@@ -379,8 +390,8 @@ def _nov30_module():
     return ArmPresser._mod
 
 
-def _arm_q_actual(stage, m):
-    """지금 팔 관절 실제 값 (rad). 실패하면 USD 드라이브 목표값"""
+def _arm_q_actual(stage, m, *, allow_target_fallback=True):
+    """팔 관절 실측값을 읽는다. 요청한 경우에만 USD 드라이브 목표값으로 대체한다."""
     try:
         from isaacsim.core.simulation_manager import SimulationManager
         v = SimulationManager.get_physics_sim_view().create_articulation_view("/World/arm_amr/base_link")
@@ -388,6 +399,8 @@ def _arm_q_actual(stage, m):
         pos = v.get_dof_positions().reshape(-1)
         return np.array([float(pos[names.index(f"joint_{i}")]) for i in range(1, 7)])
     except Exception as e:  # noqa: BLE001
+        if not allow_target_fallback:
+            raise RuntimeError("팔 관절 실측값을 읽지 못했습니다.") from e
         print(f"[ElevRobot][팔] 실제 관절 읽기 실패 ({e}) → USD 목표값 사용")
     return np.array([math.radians(float(UsdPhysics.DriveAPI.Get(stage.GetPrimAtPath(f"{m.ARM_MODEL}/{n}"), "angular").GetTargetPositionAttr().Get() or 0.0))
                      for n in m.ARM_JOINTS])
@@ -493,6 +506,7 @@ class ArmPresser:
     def __init__(self, stage):
         self.m, self.stage = _nov30_module(), stage
         self.segs, self.si, self.st = [], 0, 0.0
+        self.travel_target = None
         builtins._elev_press = {"phase": "idle"}
 
     @staticmethod
@@ -518,20 +532,33 @@ class ArmPresser:
         return tips
 
     def _q_now(self):
-        """지금 팔 관절 (실제 값 우선 — 파지 스크립트가 텐서 API 로 움직였으면 USD 목표값이 낡았을 수 있음)"""
-        try:
-            from isaacsim.core.simulation_manager import SimulationManager
-            v = SimulationManager.get_physics_sim_view().create_articulation_view("/World/arm_amr/base_link")
-            names = list(v.shared_metatype.dof_names)
-            pos = v.get_dof_positions().reshape(-1)
-            return np.array([float(pos[names.index(f"joint_{i}")]) for i in range(1, 7)])
-        except Exception as e:  # noqa: BLE001
-            print(f"[ElevRobot][팔] 실제 관절 읽기 실패 ({e}) → USD 목표값 사용")
-        q = []
-        for name in self.m.ARM_JOINTS:
-            drv = UsdPhysics.DriveAPI.Get(self.stage.GetPrimAtPath(f"{self.m.ARM_MODEL}/{name}"), "angular")
-            q.append(math.radians(float(drv.GetTargetPositionAttr().Get() or 0.0)))
-        return np.array(q)
+        return _arm_q_actual(self.stage, self.m)
+
+    def start_travel_pose(self, upright):
+        current = _arm_q_actual(self.stage, self.m, allow_target_fallback=False)
+        target_deg = BOARDING_JOINTS_DEG if upright else runpy.run_path(str(ARM_CONFIG))["ARM_FOLD_DEG"]
+        target = np.radians(target_deg)
+        # J6의 ±180° 중 가까운 표현을 써 승강기 안에서 손목이 한 바퀴 돌지 않게 한다.
+        if abs(target[-1]) == math.pi:
+            target[-1] = math.copysign(math.pi, current[-1])
+        if not np.isfinite(current).all():
+            raise RuntimeError("팔 관절 실측값이 유효하지 않습니다.")
+        self.travel_target = target
+        self.segs, self.si, self.st = [], 0, 0.0
+        if float(np.max(np.abs(target - current))) > TRAVEL_JOINT_TOL_RAD:
+            self.segs = [("joint", current, target, TRAVEL_JOINT_MOVE_S)]
+        else:
+            self._set_q(target)
+
+    def travel_pose_status(self):
+        if self.segs:
+            return {"phase": "moving"}
+        current = _arm_q_actual(self.stage, self.m, allow_target_fallback=False)
+        error = self.travel_target - current
+        error[-1] = math.remainder(float(error[-1]), math.tau) if math.isfinite(error[-1]) else math.inf
+        # 목표 명령을 보낸 뒤 관절 실측값이 도달해야 차체가 움직인다.
+        reached = float(np.max(np.abs(error))) <= TRAVEL_JOINT_TOL_RAD
+        return {"phase": "done" if reached else "moving"}
 
     def _set_q(self, q):
         for name, qi in zip(self.m.ARM_JOINTS, q):
@@ -543,6 +570,7 @@ class ArmPresser:
             UsdPhysics.DriveAPI.Get(self.stage.GetPrimAtPath(f"{self.m.ARM_TOOL}/{name}"), "linear").GetTargetPositionAttr().Set(float(sgn * d))
 
     def start(self, which):
+        self.travel_target = None
         cap, normal, close_ax = BUTTONS[which]
         normal, close_ax = np.array(normal), np.array(close_ax)
         bc = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "render"])
@@ -600,10 +628,11 @@ class ArmPresser:
         if done:
             self.si, self.st = self.si + 1, 0.0
             if self.si >= len(self.segs):
-                w = builtins._elev_press.get("which")
-                print(f"[ElevRobot][팔] {w} 누르기 끝 → 홈 자세")
-                builtins._elev_press = {"phase": "done", "which": w, "msg": ""}
                 self.segs = []
+                if self.travel_target is None:
+                    w = builtins._elev_press.get("which")
+                    print(f"[ElevRobot][팔] {w} 누르기 끝 → 홈 자세")
+                    builtins._elev_press = {"phase": "done", "which": w, "msg": ""}
 
 
 class RosServices:
