@@ -869,8 +869,8 @@ def compute(db):
                 over "joint_2"
                 {
                     float drive:angular:physics:maxForce = 160
-                    float drive:angular:physics:targetPosition = -55
-                    float state:angular:physics:position = -55
+                    float drive:angular:physics:targetPosition = -65
+                    float state:angular:physics:position = -65
                 }
             }
 
@@ -911,8 +911,8 @@ def compute(db):
                 over "joint_5"
                 {
                     float drive:angular:physics:maxForce = 45
-                    float drive:angular:physics:targetPosition = 10
-                    float state:angular:physics:position = 10
+                    float drive:angular:physics:targetPosition = 60
+                    float state:angular:physics:position = 60
                 }
             }
 
