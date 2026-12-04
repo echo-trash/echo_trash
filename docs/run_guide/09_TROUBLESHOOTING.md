@@ -23,5 +23,7 @@
 | 저장소를 `~/echo_trash` 가 아닌 곳에 둠 → Isaac 스크립트가 루트를 못 찾음 | `setup_scene.py` 의 루트 탐색 실패 | Isaac 실행 전 `export ECHO_TRASH_ROOT=<저장소 경로>` |
 | `ECHO_ISAAC_HOST` 를 다른 PC 로 바꿨더니 장면 스크립트가 `FileNotFoundError` | Isaac 에 파일 '경로'를 보내는 구조라 그 PC 에 같은 경로의 파일이 없음 | 런치·미션·어댑터를 Isaac 과 같은 PC 에서 실행 (10 의 2·3번) |
 | 어댑터를 손으로 띄웠더니 모델을 못 찾음 | 어댑터 기본 모델이 `v9`(git 에 없음) | `ECHO_VP_MODEL=prod` 를 붙여 실행 (08 STEP 2-B ④) — 런치로 띄우면 자동 |
+| 복도 바닥·문 색이 이상함(텍스처 없음) | 맵의 텍스처 경로가 저장소 밖을 가리킴 (예전 맵) | 이 브랜치 맵은 `../corridor_wo_roof/model/` 로 수정됨. Isaac 콘솔에 `Could not open asset` 이 나오면 경로 확인 |
+| 라이다(`/arm_robot/scan`)가 아예 없음, Nav2 안 뜸 | 라이다 USD 를 NVIDIA 에셋 서버에서 못 받음 (오프라인) | 인터넷 연결 후 장면 다시 열기, 또는 Isaac 로컬 에셋 팩 설정 |
 
 더 자세한 원인 분석: `docs/troubleshooting/`, `assets/robot/mobile_manipulator/WORKLOG.md` (번호별 기록).

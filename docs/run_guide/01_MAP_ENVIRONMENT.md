@@ -6,6 +6,7 @@
 |:---|:---|
 | `assets/scenes/changro_map/changro_map.usd` | **시나리오가 여는 맵** (모든 수정이 이미 저장돼 있음 — 그냥 열면 됨) |
 | `assets/scenes/changro_map/textures/` | 벽화 사진 `corridor_photo.jpg`, 호수 표찰 `apt/unit_1xx.png`, 자전거 텍스처 |
+| `assets/scenes/corridor_wo_roof/model/` | 복도 메시 재질 텍스처(바닥 카펫, 문, 걸레받이 등) — 맵이 `../corridor_wo_roof/model/` 상대경로로 참조 |
 | `second_floor/elevator_controller.py` | 엘리베이터 카·문·버튼 LED 구동부 — 런타임에 `elevator_robot.py` 가 불러 씀 (main 에 포함, 수정하지 말 것) |
 | `second_floor/corridor_env.usd` | 엘리베이터·B1 구성 원본 USD — `add_elevator.py` 로 맵을 다시 만들 때만 읽음 |
 | `assets/scenes/corridor_env/corridor_env.usd` | 예전 복도 맵 (문 없음). `ECHO_SCENE=corridor` 일 때만 |

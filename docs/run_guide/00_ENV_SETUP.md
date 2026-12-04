@@ -13,6 +13,7 @@ main 의 시나리오는 **Isaac Sim(시뮬레이터, Python 3.11)** 과 **ROS 2
 | ROS 2 | **Jazzy** (`/opt/ros/jazzy`) + `nav2_bringup`, `navigation2`, `rqt_image_view`, `cv_bridge` |
 | Python 패키지(ROS 쪽) | `numpy`, `scipy`, `opencv-python`(또는 `python3-opencv`), `pyyaml` |
 | 인식용 venv | `~/venvs/yolo` (아래 4번) — `torch`, `ultralytics`, `rfdetr` |
+| 인터넷 (첫 실행) | 로봇의 2D 라이다(`RPLIDAR S2E`)와 바닥 그리드 텍스처는 Isaac 이 NVIDIA 에셋 서버(`omniverse-content-production.s3...`)에서 받음. 오프라인이면 라이다가 안 생겨 Nav2 가 못 뜸 |
 
 ```bash
 sudo apt install ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-rqt-image-view ros-jazzy-cv-bridge \
