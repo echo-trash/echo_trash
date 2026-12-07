@@ -1332,17 +1332,3 @@
 - **원인**: `install/` 없음 → `ModuleNotFoundError: common_interfaces` (두 노드 모두 공용 메시지 사용). 미션·Nav2 는 떠서 겉보기엔 정상.
 - **해결**: 런치 시작 시 `common_interfaces` 를 못 찾으면 "setup_deps.sh / source install/setup.bash 하세요" 출력 후 바로 종료. (install 없는 환경 → 안내 후 종료, 있는 환경 → 통과 확인)
   README: 빌드는 처음 한 번만·폴더마다 따로·Isaac 터미널에서 빌드 금지, 런치 옵션 붙이는 법(`이름:=값`)과 옵션 표(ui·rviz·elevator·doors·setup).
-
-## 72. 바퀴·바닥 마찰 재질 명시 (12-07, improve/wheel-floor-friction, 사용자: "바퀴랑 바닥 마찰 재질 명시해줘")
-
-- **문제**: 물리 속성 점검 결과 바퀴(Cylinder 충돌체)·바닥에 물리 재질이 없음 → PhysX 기본 0.5/0.5 로 돌고 있었음.
-  바닥의 WhiteFloorMat 등은 화면용 재질(마찰 값 없음). 동작 문제는 없지만 "왜 이 마찰?"에 답할 근거가 없음.
-- **값 결정**: 바퀴(고무·우레탄) 0.8/0.7, 바닥(광택 타일) 0.5/0.4, 반발 0, 결합 average → 실제 접촉 **0.65/0.55**.
-  38번의 판단(광택 바닥 + 고무 바퀴 ≈ 0.4~0.7, 마찰을 올려 밀림을 가리면 현실과 안 맞음)과 맞춤. 처음 0.9/0.8 + 0.6/0.5(접촉 0.75) 로 넣었다가 이 범위를 넘어 낮춤.
-  기존 0.5 → 0.65: 124 kg Arm AMR 미끄럼 한계 약 600 N → 약 790 N.
-- **해결**: `scripts/set_wheel_floor_friction.py` (다시 실행 가능, `--check` 로 확인만, pxr 없으면 ~/isaacsim USD 라이브러리로 자동 재실행)
-  - 로봇 3개(m0609c·tray_amr·m1013): `*_wheel_link` 아래 충돌체 4개씩 ← `/<로봇>/Physics_Materials/WheelRubber`
-  - 씬 4개: 이름에 floor 가 든 충돌체 + 무한 바닥 Plane ← `/World/Physics_Materials/FloorTile` (changro_map 6개: 복도 바닥 2·엘리베이터 카/피트·집하장·FloorPlane)
-  - 'physics' 용도 직접 연결이라 화면용 재질보다 우선. build_robot.py / build_tray_amr.py 에 "다시 빌드하면 이 스크립트도 실행" 주석.
-- **확인 (오프라인 pxr)**: 바퀴 12개 0.80/0.70, 바닥 14개 0.50/0.40 연결.
-- **남은 것 (사용자 Isaac 시험)**: ① Nav2 주행(문3 목표 도착 오차·떨림) ② 파지 중 차체 밀림(40번 기준 0.0~0.3 mm 유지) ③ Tray 마지막 cmd_vel 정렬.

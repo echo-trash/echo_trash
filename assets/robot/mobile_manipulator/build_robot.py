@@ -573,7 +573,6 @@ if C.SENSOR_HOUSING_COLLISION_ENABLED:
 
 # [12-04] 여기서 만든 LiDAR 는 USD 에 NVIDIA 에셋 서버(인터넷) 주소로 들어감 → 로봇 USD 를 다시 빌드했으면
 #   `~/isaacsim/python.sh scripts/localize_isaac_assets.py` 로 저장소 안 사본(assets/third_party/nvidia_isaac_sensors)을 가리키게 바꿀 것 (오프라인 PC 대비)
-#   (12-07) 바퀴 마찰 재질도 빠지므로 `python3 scripts/set_wheel_floor_friction.py` 도 이어서 실행 (바퀴 0.8/0.7 고무)
 ok, lidar_prim = omni.kit.commands.execute(
     "IsaacSensorCreateRtxLidar",
     path=f"{BASE}/{C.PRIM_LIDAR}/rplidar_s2e",

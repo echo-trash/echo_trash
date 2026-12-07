@@ -147,7 +147,7 @@ flowchart TD
     GRASP --> DONE["결과 반환<br/>성공 여부 · 힘 · 위치 오차"]
 ```
 
-서비스 관점 시나리오와 시연 스토리보드: [`docs/architecture/02_SCENARIO_FLOWCHART.md`](docs/architecture/02_SCENARIO_FLOWCHART.md) · 기능 플로우차트 원본(draw.io): `docs/architecture/04_FUNCTIONAL_FLOWCHART.drawio`
+서비스 관점 시나리오와 시연 스토리보드: [`docs/architecture/02_SCENARIO_FLOWCHART.md`](docs/architecture/02_SCENARIO_FLOWCHART.md)
 
 ## 개발 환경
 
