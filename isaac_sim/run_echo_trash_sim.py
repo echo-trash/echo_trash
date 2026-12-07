@@ -24,19 +24,42 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
+def _strip_system_ros_paths(path_str: str) -> str:
+    """시스템 ROS 2(Python 3.12) 경로를 제거해 Isaac Sim 내장 Python 3.11 rclpy와 충돌 방지."""
+    parts = [p for p in path_str.split(":") if p]
+    cleaned = [
+        p for p in parts
+        if not p.startswith("/opt/ros/") and "/install/" not in p and "python3.12" not in p
+    ]
+    return ":".join(cleaned)
+
+
 def _ensure_ros2_bridge_env() -> None:
-    """isaacsim.ros2.bridge 내장 Jazzy 라이브러리 경로가 없으면 자동 설정 후 재실행."""
+    """isaacsim.ros2.bridge 내장 Jazzy 환경 격리 (시스템 ROS Python 3.12 경로 제거 + 내장 lib 설정)."""
     isaac_root = Path(os.environ.get("ISAAC_PATH", str(Path.home() / "isaacsim"))).expanduser()
     bridge_lib = isaac_root / "exts/isaacsim.ros2.bridge/jazzy/lib"
     if not bridge_lib.is_dir():
         return
-    cur_ld = os.environ.get("LD_LIBRARY_PATH", "")
-    if str(bridge_lib) in cur_ld.split(":") and os.environ.get("ROS_DISTRO"):
+
+    if os.environ.get("_ECHO_ISAAC_ENV_READY") == "1":
         return
+
     env = os.environ.copy()
-    env.setdefault("ROS_DISTRO", "jazzy")
+    env["_ECHO_ISAAC_ENV_READY"] = "1"
+    env["ROS_DISTRO"] = "jazzy"
     env.setdefault("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp")
-    env["LD_LIBRARY_PATH"] = f"{cur_ld}:{bridge_lib}" if cur_ld else str(bridge_lib)
+
+    clean_py = _strip_system_ros_paths(env.get("PYTHONPATH", ""))
+    if clean_py:
+        env["PYTHONPATH"] = clean_py
+    else:
+        env.pop("PYTHONPATH", None)
+
+    clean_ld = _strip_system_ros_paths(env.get("LD_LIBRARY_PATH", ""))
+    env["LD_LIBRARY_PATH"] = f"{bridge_lib}:{clean_ld}" if clean_ld else str(bridge_lib)
+    for k in ("AMENT_PREFIX_PATH", "CMAKE_PREFIX_PATH", "COLCON_PREFIX_PATH"):
+        env.pop(k, None)
+
     os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
 
