@@ -7,6 +7,188 @@ NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 쓰레기 수거 2대 협업 
 - 전체 구조: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`
 - 자세한 실행 가이드(파트별): [`docs/run_guide/README.md`](docs/run_guide/README.md) · **한 부분만 시험**(팔만 / 주행만 / UI만 / 엘리베이터만 …): [`docs/module_tests/README.md`](docs/module_tests/README.md)
 
+| 목차 | |
+|---|---|
+| 프로젝트 소개 | [주요 기능](#주요-기능) · [시스템 설계](#시스템-설계) · [알고리즘 플로우차트](#알고리즘-플로우차트) · [개발 환경](#개발-환경) · [사용 장비](#사용-장비) |
+| 설치·실행 | [1. 필요한 것](#1-필요한-것) · [2. 설치 + 빌드 (의존성)](#2-처음-한-번-설치--빌드) · [3. 실행 순서](#3-실행-순서-터미널-2개) · [3-1. 모듈별 시험](#3-1-모듈별로-한-부분만-시험하기) · [4. 안 될 때](#4-안-될-때) |
+
+---
+
+## 주요 기능
+
+**1. 호출 → 2대 협업 출동**
+- 주민이 호출 버튼(101~103호)을 누르면 `Arm AMR`(선두)과 `Tray AMR`(후속)이 함께 출동합니다.
+- 수거 중 들어온 호출은 작업 큐에 바로 합쳐지고, 엘리베이터에 가까운 순(3 → 2 → 1호)으로 방문합니다.
+- Tray는 Arm과의 중심 간격이 1.30 m보다 벌어지면 출발하고 1.00 m보다 가까우면 멈춥니다. 문 앞에서는 Arm 옆에 0.85 m 간격으로 일렬 정렬합니다.
+
+**2. 문 앞 봉투 인식 (RF-DETR 세그멘테이션)**
+- 문 약 1.4 m 앞에 정차한 뒤 손목 카메라(RealSense D455)로 문 앞 구역을 촬영합니다.
+- 4개 클래스(`trash_bag`, `parcel_box`, `fire_extinguisher`, `bicycle`)를 구분해 택배·소화기·자전거는 건드리지 않습니다.
+- 봉투 마스크와 깊이 영상을 합쳐 봉투의 3D 위치를 계산합니다. 모델은 `v3_rfdetr_nano`(FP16, 64 MB)이고 신뢰도 기준은 0.70입니다.
+
+**3. 자율 파지 · 적재 (vision_pick)**
+- 봉투 마스크를 2D PCA로 분석해 짧은 축 방향으로 그리퍼를 돌려 집습니다.
+- M0609 역기구학(IK)과 충돌 검사를 통과한 자세만 씁니다. 수직 접근이 안 되면 접근 각도를 90° → 75° → 60°로 낮춥니다.
+- 들어 올리는 동안 그리퍼 힘을 유지하고, Tray 바구니의 빈 칸에 내려놓습니다.
+- 집기 어려운 자리면 차체를 옮길 위치(`suggested_base_pose`)를 계산해 최대 3회 다시 시도합니다.
+
+**4. 좁은 복도 자율주행 (Dual Nav2)**
+- 로봇마다 Nav2를 한 벌씩 돌립니다 (AMCL 위치 추정 + MPPI 제어기).
+- 4륜 독립 조향 차체라 옆 이동(Omni 모델)과 후진을 씁니다.
+- 직사각형 차체 전체로 충돌을 검사해 문·상자 옆을 닿지 않고 지나갑니다.
+
+**5. 만차 배출 · 예외 처리**
+- 바구니 무게가 14 kg이 되면 엘리베이터 버튼을 팔로 눌러 B1 집하장으로 가서 바구니를 기울여 비웁니다. 남은 호출은 기억했다가 이어서 방문합니다.
+- 봉투가 없거나 끝내 집지 못하면 팔을 접고 관리자 알림(`[ADMIN_ALERT]`)을 남긴 뒤 다음 호수로 갑니다.
+
+## 시스템 설계
+
+시스템은 **인지 · 조작 · 주행 · 미션 · 시뮬레이션** 다섯 모듈로 나뉩니다. 모듈끼리는 서로의 코드를 직접 부르지 않고 ROS 2 토픽 · 서비스 · 액션으로만 통신합니다.
+
+| 모듈 | 위치 | 하는 일 |
+|---|---|---|
+| 미션 (Decision) | `src/echo_trash_mission/` | `mission_runner`: 호출 큐, 상태 머신(FSM), 두 로봇에 주행·파지 지시, 만차 판단 |
+| 인지 (Perception) | `src/echo_trash_perception/` | `echo_trash_perception_node`: 모델을 한 번만 올려 두고 요청마다 추론, 봉투 3D 위치 계산 |
+| 조작 (Manipulation) | `src/echo_trash_manipulation/` | `isaac_sim_adapter` + `vision_pick`: 파지 자세 계산, IK·충돌 검사, 팔·그리퍼 제어, 엘리베이터 버튼 |
+| 주행 (Navigation) | `isaac_sim/nav2_test/`, `navigation/` | Arm·Tray Nav2 두 벌, 파라미터(`nav2_params_omni.yaml`), 복도 지도 |
+| 공용 인터페이스 | `src/common_interfaces/` | `DetectTrash.srv`, `PickTrash.srv`, `InferPerception.srv`, `PressButton.action` |
+| 시뮬레이션 · UI | `assets/`, `isaac_sim/`, `ui/` | 로봇·복도 USD, 장면 준비, 호출 버튼 창 |
+
+**전체 구조** (화살표: `-->` 토픽 · `<-->` 서비스 · `<==>` 액션)
+
+```mermaid
+flowchart LR
+    subgraph UI["사용자"]
+        CALL["call_button_ui<br/>호출 버튼"]
+        RQT["rqt_image_view<br/>인식 화면"]
+    end
+    subgraph MIS_L["미션"]
+        MIS["mission_runner<br/>호출 큐 · FSM"]
+    end
+    subgraph NAV_L["주행"]
+        NAV_A["/arm_robot Nav2<br/>AMCL + MPPI"]
+        NAV_T["/tray_robot Nav2<br/>AMCL + MPPI"]
+    end
+    subgraph PER_L["인지"]
+        PER["perception_node<br/>RF-DETR 상주 추론"]
+    end
+    subgraph MAN_L["조작"]
+        ADP["isaac_sim_adapter<br/>vision_pick"]
+    end
+    subgraph SIM_L["시뮬레이션"]
+        ISAAC["Isaac Sim 5.1<br/>Arm AMR · Tray AMR · 복도"]
+    end
+
+    CALL -->|"/echo_trash/call_room"| MIS
+    MIS <==>|"navigate_to_pose"| NAV_A
+    MIS <==>|"navigate_to_pose"| NAV_T
+    MIS <-->|"detect_trash · pick_and_load"| ADP
+    MIS <==>|"press_button"| ADP
+    ADP <-->|"perception/infer"| PER
+    PER -->|"image_annotated"| RQT
+    ISAAC -->|"손목 RGB-D"| PER
+    ISAAC -->|"LiDAR · odom · TF"| NAV_A
+    ISAAC -->|"LiDAR · odom · TF"| NAV_T
+    NAV_A -->|"cmd_vel"| ISAAC
+    NAV_T -->|"cmd_vel"| ISAAC
+    ADP <-->|"관절 · 그리퍼"| ISAAC
+    ISAAC -->|"bin_weight"| MIS
+```
+
+주요 인터페이스
+
+| 송신 → 수신 | 방식 | 이름 | 타입 |
+|---|---|---|---|
+| 호출 버튼 → 미션 | Topic | `/echo_trash/call_room` | `std_msgs/Int32` |
+| 미션 ↔ Nav2 | Action | `/arm_robot/navigate_to_pose`, `/tray_robot/navigate_to_pose` | `nav2_msgs/NavigateToPose` |
+| 미션 ↔ 조작 | Service | `/echo_trash/detect_trash`, `/echo_trash/pick_and_load` | `DetectTrash`, `PickTrash` |
+| 미션 ↔ 조작 | Action | `/echo_trash/press_button` | `PressButton` |
+| 조작 ↔ 인지 | Service | `/echo_trash/perception/infer` | `InferPerception` |
+| Isaac → 인지 | Topic | `/arm_robot/wrist_camera/{rgb,depth,camera_info}` | `sensor_msgs/Image`, `CameraInfo` |
+| Isaac → 미션 | Topic | `/tray_robot/bin_weight`, `/tray_robot/bin_full` | `Float32`, `Bool` |
+
+자세한 설계와 의사결정: [`docs/architecture/01_SYSTEM_ARCHITECTURE.md`](docs/architecture/01_SYSTEM_ARCHITECTURE.md) · [`03_DESIGN_DECISIONS.md`](docs/architecture/03_DESIGN_DECISIONS.md) · 모듈별 [`docs/architecture/modules/`](docs/architecture/modules/)
+
+## 알고리즘 플로우차트
+
+**미션 전체 흐름 (`mission_runner` 상태 머신)**
+
+```mermaid
+flowchart TD
+    IDLE(["IDLE<br/>엘리베이터 앞 대기"]) -->|"호출 수신"| QUEUE["작업 큐 정렬 3 → 2 → 1<br/>이동 중 새 호출은 합침"]
+    QUEUE --> NAV["NAV_PRE_STOP<br/>Arm 앞장 · Tray 따라감<br/>문 1.4 m 앞 정차 + 일렬 정렬"]
+    NAV --> DET["DETECT_SCAN<br/>손목 D455 촬영 → RF-DETR"]
+    DET -->|"봉투 없음"| SKIP["팔 접기 + ADMIN_ALERT<br/>→ 다음 호수"]
+    DET -->|"봉투 있음"| PICK["PICK_AND_LOAD<br/>파지 → Tray 바구니 적재"]
+    PICK -->|"실패 + 옮길 자리 있음"| REPOS["REPOSITION<br/>팔 접고 차체 이동<br/>(최대 3회)"]
+    REPOS --> PICK
+    PICK -->|"최종 실패"| SKIP
+    PICK -->|"성공"| FULL{"바구니 ≥ 14 kg?"}
+    FULL -->|"아니오"| DET
+    FULL -->|"예"| DUMP["RETURN_AND_DUMP<br/>엘리베이터 버튼 → B1 집하장<br/>바구니 기울여 배출"]
+    SKIP --> NEXT{"남은 호출?"}
+    NEXT -->|"있음"| QUEUE
+    NEXT -->|"없음"| DUMP
+    DUMP -->|"남은 호출 있음"| QUEUE
+    DUMP -->|"완료"| IDLE
+```
+
+**파지 알고리즘 (`vision_pick`)**
+
+```mermaid
+flowchart TD
+    REQ["PickTrash 요청<br/>봉투 위치 · 적재 칸"] --> OBS["손목 D455로 봉투 촬영"]
+    OBS --> SEG["인지 노드: 봉투 마스크 + 깊이 → 3D 점군"]
+    SEG --> PCA["2D PCA<br/>파지 중심 · 짧은 축 폭 · 그리퍼 회전각"]
+    PCA --> IK{"M0609 IK + 충돌 검사<br/>접근각 90° → 75° → 60°"}
+    IK -->|"통과"| GRASP["내려가기 → 집기(힘 유지)<br/>→ 들어 올리기 → 바구니 빈 칸에 놓기"]
+    IK -->|"모든 각도 실패"| M4["차체 옮길 자리 계산<br/>suggested_base_pose"]
+    M4 --> BACK["미션에 재배치 요청"]
+    GRASP --> DONE["결과 반환<br/>성공 여부 · 힘 · 위치 오차"]
+```
+
+서비스 관점 시나리오와 시연 스토리보드: [`docs/architecture/02_SCENARIO_FLOWCHART.md`](docs/architecture/02_SCENARIO_FLOWCHART.md)
+
+## 개발 환경
+
+| 항목 | 내용 |
+|---|---|
+| OS | Ubuntu 24.04 LTS (Noble Numbat) |
+| Middleware | ROS 2 Jazzy Jalisco (DDS: FastDDS `rmw_fastrtps_cpp`) |
+| Simulator | NVIDIA Isaac Sim 5.1 (물리 엔진 PhysX, 120 Hz) |
+| Language | Python 3.12 (ROS 2 노드) · Python 3.11 (Isaac Sim 내장) |
+| 주행 | Nav2 (AMCL, MPPI Controller, Omni 모델) |
+| 인식 | RF-DETR 1.12.1 (`v3_rfdetr_nano`), Ultralytics 8.4.222 (YOLO 비교·학습), PyTorch |
+| 주요 라이브러리 | `rclpy`, `cv_bridge`, `numpy`, `scipy`, `opencv`, `matplotlib`, `tkinter` (호출 버튼 창) |
+| 로봇 모델 | USD (Isaac Sim Articulation), Doosan M0609 · AgileX Ranger Mini 원본 에셋 기반 |
+
+## 사용 장비
+
+**개발 · 실행 PC**
+
+| 장비 | 사양 | 역할 |
+|---|---|---|
+| MSI 노트북 × 2 | RTX 5080 Laptop 12 GB · RAM 64 GB · SSD 1 TB | Isaac Sim 실행 (물리·센서·로봇), 인식 추론 |
+| 데스크탑 | RTX 5070 12 GB | 재택 개발 시 Isaac Sim 실행 |
+| 개인 노트북 × 2+ | — | ROS 2 노드 개발·실행, 원격 제어 |
+| 유선 스위치 | `10.10.0.0/24` | 여러 PC 사이 ROS 2 통신 (FastDDS를 유선으로 고정) |
+
+한 PC에서도 전체 시나리오가 돌아갑니다. 여러 PC로 나눠 돌릴 때는 [`docs/05_DEV_ENV_AND_NETWORK.md`](docs/05_DEV_ENV_AND_NETWORK.md)를 참고하세요.
+
+**로봇 (Isaac Sim 안의 모델)**
+
+| 로봇 | 구성 요소 | 모델 | 주요 토픽 |
+|---|---|---|---|
+| Arm AMR (`/arm_robot`) | 이동 차체 | AgileX Ranger Mini (4륜 독립 조향) | `/arm_robot/cmd_vel`, `/arm_robot/odom` |
+| | 로봇팔 | Doosan M0609 (6축) | `joint_states`, 관절 명령 |
+| | 그리퍼 | OnRobot 2FGP20 (2지, 곡면 패드 핑거) | 그리퍼 힘·위치 |
+| | 손목 카메라 | Intel RealSense D455 (RGB-D) | `/arm_robot/wrist_camera/{rgb,depth,camera_info}` |
+| | 2D LiDAR | Slamtec RPLIDAR S2E | `/arm_robot/scan` |
+| Tray AMR (`/tray_robot`) | 이동 차체 | AgileX Ranger Mini (4륜 독립 조향) | `/tray_robot/cmd_vel`, `/tray_robot/odom` |
+| | 적재 바구니 | 다중 적재 (최대 14 kg), 후방 틸팅 배출 | 바구니 관절 명령 |
+| | 무게 센서 | 바구니 적재 무게 | `/tray_robot/bin_weight`, `/tray_robot/bin_full` |
+| | 2D LiDAR | Slamtec RPLIDAR S2E | `/tray_robot/scan` |
+
 ---
 
 ## 1. 필요한 것
@@ -87,9 +269,37 @@ bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(R
 | [3/3] `colcon build` | **이 폴더 안** (`build/` `install/` `log/`) | ⭕ |
 
 수동으로 하려면 `scripts/setup_deps.sh` 안의 세 단계를 그대로 따라 하면 됩니다.
+
+### 2-1. 의존성 목록
+
+`setup_deps.sh` 가 설치하는 내용입니다. 손으로 설치할 때는 아래를 그대로 실행하세요.
+
+**① ROS 2 패키지 (apt)**
+```bash
+sudo apt update
+sudo apt install -y \
+    ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-nav2-mppi-controller \
+    ros-jazzy-cv-bridge ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
+    python3-colcon-common-extensions python3-venv python3-pip \
+    python3-numpy python3-scipy python3-opencv python3-yaml python3-pil python3-matplotlib python3-tk
+```
+
+**② Python 라이브러리 (`requirements-perception.txt`)**: 인식 노드(RF-DETR)용 가상환경 `~/venvs/yolo`
+```bash
+python3 -m venv --system-site-packages ~/venvs/yolo     # 시스템 ROS 2 의 rclpy·cv_bridge 를 같이 씀
+~/venvs/yolo/bin/pip install -r requirements-perception.txt   # rfdetr==1.12.1, ultralytics==8.4.222 (torch 등 함께 설치)
+```
+
+**③ ROS 2 워크스페이스 빌드 (저장소 루트)**
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+```
+
+Isaac Sim 쪽 Python 패키지는 Isaac Sim 5.1 에 들어 있는 것만 씁니다 (따로 설치 없음).
 빌드는 **반드시 저장소 루트에서** `colcon build --symlink-install` 로 합니다.
 
-## 3. 빠른 실행 (터미널 2개)
+## 3. 실행 순서 (터미널 2개)
 
 > ⚠️ **실행 전에 꼭 확인**
 > 1. **이미 켜 둔 Isaac Sim·시나리오가 있으면 먼저 끄세요.** (Isaac 창 닫기, 실행 중인 터미널은 `Ctrl+C`) 두 개가 동시에 돌면 포트(8226)와 ROS 토픽이 겹쳐 엉뚱하게 동작합니다.
@@ -115,7 +325,7 @@ source install/setup.bash
 ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true
 ```
 
-자동으로 일어나는 일:
+launch 한 번으로 아래 순서대로 자동 실행됩니다:
 1. Isaac 에 복도 맵·로봇 2대·봉투를 올리고 **Play**
 2. Nav2 두 벌(Arm·Tray), 조작 노드(`isaac_sim_adapter`), 인식 노드(RF-DETR), `mission_runner` 시작
 3. **호출 버튼 창**과 인식 화면(rqt)이 뜸 → 터미널에 Nav2 준비 완료가 보이면 **101 / 102 / 103호 버튼 클릭**
