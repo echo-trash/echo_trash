@@ -50,9 +50,9 @@ NVIDIA Isaac Sim + ROS 2 기반 **아파트 방문 쓰레기 수거 2대 협업 
 | 미션 (Decision) | `src/echo_trash_mission/` | `mission_runner`: 호출 큐, 상태 머신(FSM), 두 로봇에 주행·파지 지시, 만차 판단 |
 | 인지 (Perception) | `src/echo_trash_perception/` | `echo_trash_perception_node`: 모델을 한 번만 올려 두고 요청마다 추론, 봉투 3D 위치 계산 |
 | 조작 (Manipulation) | `src/echo_trash_manipulation/` | `isaac_sim_adapter` + `vision_pick`: 파지 자세 계산, IK·충돌 검사, 팔·그리퍼 제어, 엘리베이터 버튼 |
-| 주행 (Navigation) | `isaac_sim/nav2_test/`, `navigation/` | Arm·Tray Nav2 두 벌, 파라미터(`nav2_params_omni.yaml`), 복도 지도 |
+| 주행 (Navigation) | `src/echo_trash_navigation/` | Arm·Tray Nav2 두 벌(`nav2_dual.launch.py`), 파라미터(`nav2_params_omni.yaml`), 복도 지도 |
 | 공용 인터페이스 | `src/common_interfaces/` | `DetectTrash.srv`, `PickTrash.srv`, `InferPerception.srv`, `PressButton.action` |
-| 시뮬레이션 · UI | `assets/`, `isaac_sim/`, `ui/` | 로봇·복도 USD, 장면 준비, 호출 버튼 창 |
+| 시뮬레이션 · UI · 도구 | `assets/`, `isaac_sim/`, `src/echo_trash_ui/`, `src/echo_trash_tools/` | 로봇·복도 USD, 장면 준비·Standalone 런처, 호출 버튼 창, 웹캠 테스트 노드 |
 
 **전체 구조** (화살표: `-->` 토픽 · `<-->` 서비스 · `<==>` 액션)
 
@@ -279,7 +279,7 @@ bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(R
 sudo apt update
 sudo apt install -y \
     ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-nav2-mppi-controller \
-    ros-jazzy-cv-bridge ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
+    ros-jazzy-cv-bridge ros-jazzy-vision-msgs ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
     python3-colcon-common-extensions python3-venv python3-pip \
     python3-numpy python3-scipy python3-opencv python3-yaml python3-pil python3-matplotlib python3-tk
 ```
@@ -293,6 +293,7 @@ python3 -m venv --system-site-packages ~/venvs/yolo     # 시스템 ROS 2 의 rc
 **③ ROS 2 워크스페이스 빌드 (저장소 루트)**
 ```bash
 source /opt/ros/jazzy/setup.bash
+source ~/venvs/yolo/bin/activate      # ros2 run perception_node 가 venv 파이썬을 쓰도록 고정
 colcon build --symlink-install
 ```
 
@@ -363,7 +364,7 @@ ros2 launch isaac_sim/nav2_test/echo_trash.launch.py ui:=true rviz:=combined    
 | 미션 두뇌(FSM) | `python3 src/echo_trash_mission/echo_trash_mission/tools/test_mission_fsm.py --out-dir captures/mission_test` | `[PASS]` + 상태 타임라인 그림 |
 | 파지 계산(IK·PCA) | `python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_manipulation_viz.py` | `[PASS]` + `docs/evidence/manipulation/` 그림 |
 | 인식 | [`05_PERCEPTION.md`](docs/module_tests/05_PERCEPTION.md) A (인식 노드 켜고 → 저장된 사진으로 시험) | `[PASS]` + 마스크 그림 |
-| 호출 UI | 🅡-1 `ros2 topic echo /echo_trash/call_room` / 🅡-2 `python3 ui/call_button_ui.py` | 버튼 누르면 101~103 출력 |
+| 호출 UI | 🅡-1 `ros2 topic echo /echo_trash/call_room` / 🅡-2 `ros2 run echo_trash_ui call_button_ui` | 버튼 누르면 101~103 출력 |
 
 **② Isaac 이 작은 시험 장면을 직접 띄우는 것** (Isaac GUI 는 끄고, 🅘 에서 — `--gui` 빼면 화면 없이)
 | 모듈 | 명령 | 결과 |
@@ -380,7 +381,7 @@ python3 isaac_sim/nav2_test/scene_prepare.py --pick vision_pick --detect truth  
 | 모듈 | 명령 (🅡) |
 |:---|:---|
 | 직접 몰기 | `ros2 topic pub -r 20 /arm_robot/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"` (Ctrl+C 로 멈춤) |
-| Nav2 목표 | 🅡-1 `ros2 launch navigation/nav2_dual.launch.py` / 🅡-2 `python3 scripts/nav_goal_cmd.py arm door3 --send` (지점 목록: `--list`) |
+| Nav2 목표 | 🅡-1 `ros2 launch echo_trash_navigation nav2_dual.launch.py` / 🅡-2 `python3 scripts/nav_goal_cmd.py arm door3 --send` (지점 목록: `--list`) |
 | 엘리베이터 카만 | `python3 isaac_sim/send_isaac.py assets/robot/mobile_manipulator/demo_bag_pick/elevator_robot.py` 후 [`04_ELEVATOR.md`](docs/module_tests/04_ELEVATOR.md) A |
 | 엘리베이터 승하차만 (수거 없이) | Nav2 켠 상태에서 `python3 src/echo_trash_mission/echo_trash_mission/mission_runner.py --detect truth --elevator-only` |
 | 센서 토픽 | `ros2 topic hz /arm_robot/scan` · `ros2 topic hz /tray_robot/scan` · `ros2 topic echo /tray_robot/bin_weight` |
@@ -413,17 +414,16 @@ echo_trash/
 ├── requirements-perception.txt      # 인식 노드 가상환경 패키지
 ├── scripts/                         # setup_deps.sh(설치) · isaac_sim_env.sh · ros_net_env.sh · localize_isaac_assets.py
 ├── assets/                          # 로봇(USD) · 복도 씬 · 봉투 · third_party(NVIDIA 센서·텍스처 사본)
-├── map/ · second_floor/             # 복도·2층/B1 씬
-├── isaac_sim/nav2_test/             # 장면 준비(scene_prepare) · 전체 런치 래퍼 · 촬영 화면
-├── navigation/                      # Nav2 두 벌 런치 · 파라미터 · 복도 지도
-├── ui/call_button_ui.py             # 주민 호출 버튼 창
+├── isaac_sim/                       # Standalone 런처(run_echo_trash_sim.py) · 표준 브리지(ros2_arm_bridge.py) · nav2_test/
 ├── models/                          # 인식 모델 가중치 (기본 prod = wrist_v3/rfdetr_nano.pth)
-├── src/                             # ROS 2 패키지 (colcon build 대상)
+├── src/                             # ROS 2 표준 패키지 7종 (colcon build 대상)
 │   ├── common_interfaces/           # DetectTrash · PickTrash · InferPerception (srv), PressButton (action)
 │   ├── echo_trash_mission/          # mission_runner (FSM · 호출 큐) + 전체 런치
-│   ├── echo_trash_perception/       # 인식 노드 (RF-DETR / YOLO, 마스크 + 깊이 → 3D)
-│   ├── echo_trash_manipulation/     # isaac_sim_adapter + vision_pick (PCA · IK · 충돌 · 재배치)
-│   └── part2_nav_coordinator/       # (초기) 주행 코디네이터
+│   ├── echo_trash_navigation/       # Nav2 두 벌 런치 · 파라미터 · 복도 지도 · coords · go_to_bag
+│   ├── echo_trash_perception/       # 인식 노드 (RF-DETR / YOLO, ApproximateTimeSynchronizer · TF2 · 3D)
+│   ├── echo_trash_manipulation/     # manipulation_node + isaac_sim_adapter + vision_pick (PCA · IK · 충돌 · 재배치)
+│   ├── echo_trash_ui/               # 주민 호출 버튼 창 (call_button_ui)
+│   └── echo_trash_tools/            # 범용 웹캠/이미지 테스트 퍼블리셔 (webcam_publisher)
 └── docs/                            # 기획 · ICD · 아키텍처(docs/architecture) · 트러블슈팅 · 근거 자료
 ```
 

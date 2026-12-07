@@ -1,9 +1,8 @@
 name: Notify Slack on Main Push
 
 on:
-  push:
-    branches:
-      - main
+  # 자동 슬랙 알림 비활성화 (필요 시 GitHub Actions에서 수동 실행만 허용)
+  workflow_dispatch:
 
 jobs:
   notify:
