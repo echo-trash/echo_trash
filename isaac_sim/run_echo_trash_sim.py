@@ -15,12 +15,29 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+
+def _ensure_ros2_bridge_env() -> None:
+    """isaacsim.ros2.bridge 내장 Jazzy 라이브러리 경로가 없으면 자동 설정 후 재실행."""
+    isaac_root = Path(os.environ.get("ISAAC_PATH", str(Path.home() / "isaacsim"))).expanduser()
+    bridge_lib = isaac_root / "exts/isaacsim.ros2.bridge/jazzy/lib"
+    if not bridge_lib.is_dir():
+        return
+    cur_ld = os.environ.get("LD_LIBRARY_PATH", "")
+    if str(bridge_lib) in cur_ld.split(":") and os.environ.get("ROS_DISTRO"):
+        return
+    env = os.environ.copy()
+    env.setdefault("ROS_DISTRO", "jazzy")
+    env.setdefault("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp")
+    env["LD_LIBRARY_PATH"] = f"{cur_ld}:{bridge_lib}" if cur_ld else str(bridge_lib)
+    os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -48,6 +65,7 @@ def _load_default_scene() -> None:
 
 
 def main() -> int:
+    _ensure_ros2_bridge_env()
     args = _parse_args()
 
     from isaacsim import SimulationApp  # Isaac Sim Python 환경 전용

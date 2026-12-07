@@ -133,7 +133,10 @@ class IsaacRos2ArmBridge:
     def _spin_loop(self) -> None:
         import rclpy
         while not self._spin_stop.is_set() and rclpy.ok():
-            rclpy.spin_once(self._node, timeout_sec=0.02)
+            try:
+                rclpy.spin_once(self._node, timeout_sec=0.02)
+            except Exception:  # noqa: BLE001
+                break
 
     def bind_physics_views(self) -> bool:
         """Timeline Play 이후 PhysX ArticulationView / RigidContactView 바인딩."""
