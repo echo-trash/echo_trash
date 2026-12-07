@@ -19,6 +19,7 @@ setup(
     extras_require={'test': ['pytest']},
     entry_points={
         'console_scripts': [
+            'manipulation_node = echo_trash_manipulation.nodes.manipulation_node:main',
             'isaac_sim_adapter = echo_trash_manipulation.isaac_sim_adapter:main',
             'test_manipulation_viz = echo_trash_manipulation.tools.test_manipulation_viz:main',
             'test_grasp_planners = echo_trash_manipulation.tools.test_grasp_planners:main',

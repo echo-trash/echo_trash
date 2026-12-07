@@ -115,6 +115,12 @@ def _launch(context):
         if g(arg).strip():
             env[key] = g(arg).strip()
 
+    backend = g("backend").strip().lower() or "legacy"
+    use_sim_time = _true(g("use_sim_time"))
+    if backend not in ("ros2", "legacy"):
+        return [LogInfo(msg=f"인자 오류: backend={backend} (ros2|legacy)"),
+                EmitEvent(event=Shutdown())]
+
     prep = ExecuteProcess(
         name="scene_prepare", output="screen", cwd=str(ROOT), additional_env=env,
         cmd=[PY, str(SIM_DIR / "scene_prepare.py"), "--pick", pick, "--detect", detect]
@@ -135,8 +141,17 @@ def _launch(context):
     if not _true(g("nav2_running")):
         rest.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(str(NAV_LAUNCH)),
                                              launch_arguments={"rviz": g("rviz"), "log_level": g("nav2_log")}.items()))
-    rest.append(ExecuteProcess(name="isaac_sim_adapter", output="screen", cwd=str(ROOT), additional_env=env,
-                               cmd=[PY, str(ROOT / "src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py")]))
+    if backend == "ros2":
+        rest.append(Node(
+            package="echo_trash_manipulation",
+            executable="manipulation_node",
+            name="echo_trash_manipulation_node",
+            output="screen",
+            parameters=[{"use_sim_time": use_sim_time}],
+        ))
+    else:
+        rest.append(ExecuteProcess(name="isaac_sim_adapter", output="screen", cwd=str(ROOT), additional_env=env,
+                                   cmd=[PY, str(ROOT / "src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py")]))
     rest.append(mission)
     if detect == "yolo":
         if Path(YOLO_PY).is_file():
@@ -144,6 +159,7 @@ def _launch(context):
             pub_dbg = "true" if _true(g("yolo_view")) else "false"
             perc_cmd = [
                 YOLO_PY, str(perc_script), "--ros-args",
+                "-p", f"use_sim_time:={'true' if use_sim_time else 'false'}",
                 "-p", f"model:={env.get('ECHO_VP_MODEL', 'prod')}",
                 "-p", f"conf_threshold:={float(env.get('ECHO_VISION_CONF', '0.70'))}",
                 "-p", f"publish_debug_image:={pub_dbg}",
@@ -164,6 +180,10 @@ def _launch(context):
     rest.append(RegisterEventHandler(OnProcessExit(target_action=mission, on_exit=[
         LogInfo(msg="미션 끝 → 전체 종료"), EmitEvent(event=Shutdown(reason="mission_runner 종료"))])))
 
+    if backend == "ros2":
+        # Phase 3 표준 모드: TCP 8226 scene_prepare 없이 바로 ROS 2 노드들 기동
+        return rest
+
     def _after_prep(event, _ctx):
         if event.returncode != 0:
             return [LogInfo(msg=f"장면 준비 실패 (코드 {event.returncode}) → 위 [전체 시나리오] 메시지 확인, 종료"),
@@ -175,6 +195,8 @@ def _launch(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument("backend", default_value="legacy", description="조작 백엔드: ros2(Phase 3 표준 ROS 2, 8226 없음) | legacy(기존 isaac_sim_adapter)"),
+        DeclareLaunchArgument("use_sim_time", default_value="true", description="시뮬레이션 /clock 동기화 사용 여부"),
         DeclareLaunchArgument("ui", default_value="false", description="true = 호출 버튼 창, 문 미리 안 정함, 한 바퀴 뒤에도 호출 대기"),
         DeclareLaunchArgument("detect", default_value=os.environ.get("ECHO_DETECT", ""), description="(하위호환) 비워두면 vision_model 로 자동 결정 (vision_model:=truth|gt → 정답, 모델명 → 비전)"),
         DeclareLaunchArgument("pick", default_value=os.environ.get("ECHO_PICK", "vision_pick"), description="vision_pick(기본) | camera | pointcloud | classic"),
