@@ -18,7 +18,7 @@ Isaac Sim이 깔린 PC라면 누구든 **main 브랜치의 쓰레기 수거 시�
 | 3 | [03_NAVIGATION.md](03_NAVIGATION.md) | Nav2 두 벌(`/arm_robot`, `/tray_robot`), 지도, 편대 주행 |
 | 4 | [04_DETECTION.md](04_DETECTION.md) | 손목 D455 + 상주 인지 노드(RF-DETR / YOLO), 서비스 모드, 단독 테스트 |
 | 5 | [05_MODELS.md](05_MODELS.md) | 인식 모델 가져오기: `models/registry.yaml` 별칭, 포함된 가중치, 없는 가중치 처리 |
-| 6 | [06_GRASP.md](06_GRASP.md) | 파지: `isaac_sim_adapter` + `vision_pick`(2D PCA + IK + 재배치), 다른 플래너 |
+| 6 | [06_GRASP.md](06_GRASP.md) | 파지: 외부 표준 `manipulation_node` + `vision_pick`(2D PCA + IK + 재배치), 다른 플래너 |
 | 7 | [07_MISSION_ELEVATOR.md](07_MISSION_ELEVATOR.md) | 미션 FSM, 호출 UI, 엘리베이터 승하차, B1 덤프 배출 |
 | 8 | [08_RUN_FULL_SCENARIO.md](08_RUN_FULL_SCENARIO.md) | **실행 절차서** — 어느 터미널에서 무엇을 치고 무엇이 보여야 하는지, 파트별로 하나씩 켜기, 런치 인자 |
 | 9 | [09_TROUBLESHOOTING.md](09_TROUBLESHOOTING.md) | 자주 겪는 문제와 해결 |
@@ -32,19 +32,20 @@ Isaac Sim이 깔린 PC라면 누구든 **main 브랜치의 쓰레기 수거 시�
 # 처음 한 번: 내 PC 값(포트·IP·경로·도메인)을 한 파일에
 cp scripts/echo_env.example.sh scripts/echo_env.local.sh && nano scripts/echo_env.local.sh
 
-# [터미널 A] Isaac Sim GUI (Python 3.11 전용 창)
+# [터미널 A] Isaac Sim + 표준 ROS 2 브리지 (TCP 8226 없음, Python 3.11 자동 격리)
 cd ~/echo_trash
 source scripts/echo_env.sh
-source scripts/isaac_sim_env.sh "$ROS_DOMAIN_ID" "$ECHO_SUBNET"
-isaac_gui                                   # 코드 소켓 익스텐션 자동으로 켜짐 (포트 = $ECHO_ISAAC_PORT)
+source scripts/ros_net_env.sh                 # 멀티 PC 유선 스위치망일 때
+~/isaacsim/python.sh isaac_sim/run_echo_trash_sim.py
 
 # [터미널 B] ROS 2 (Python 3.12)
 cd ~/echo_trash
 source scripts/echo_env.sh
+source scripts/ros_net_env.sh
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install              # 처음 한 번 (저장소 루트에서만!)
 source install/setup.bash
-ros2 launch echo_trash_mission echo_trash.launch.py
+ros2 launch echo_trash_mission echo_trash.launch.py backend:=ros2
 ```
 
 런치 한 줄이 Isaac 장면 준비(맵 열기 → 로봇·봉투 배치 → Play) → Nav2 두 벌 → 인지 노드 → 파지 어댑터 → 미션까지 차례로 모두 띄웁니다.
@@ -52,22 +53,22 @@ ros2 launch echo_trash_mission echo_trash.launch.py
 ## 노드 / 프로세스 한눈에 보기
 
 ```text
-ros2 launch echo_trash_mission echo_trash.launch.py
- ├─ ① scene_prepare.py          (1회 실행, Isaac 코드 소켓으로 장면 스크립트 전송)   → 01, 02
- │     setup_scene.py → nav_spawn_bag.py → Play → wrist_cam_ros.py → recording_views.py
- └─ ② ①이 성공(종료 코드 0)하면 동시에
-       ├─ Nav2 × 2 (navigation/nav2_dual.launch.py)  /arm_robot, /tray_robot            → 03
-       ├─ echo_trash_perception_node ($ECHO_YOLO_PY)  /echo_trash/perception/infer   → 04, 05
-       ├─ isaac_sim_adapter          /echo_trash/detect_trash, pick_and_load, press_button  → 06
-       ├─ mission_runner             수거 FSM + 엘리베이터 + B1 배출                          → 07
-       ├─ rqt_image_view             /echo_trash/yolo/image_annotated (시연 화면)
-       └─ (ui:=true) call_button_ui  /echo_trash/call_room 101~103호 호출
+[Isaac PC]  ~/isaacsim/python.sh isaac_sim/run_echo_trash_sim.py
+              └─ 씬·로봇·손목카메라 + isaac_sim/ros2_arm_bridge.py (/joint_states, /contact_forces, /joint_trajectory, /sim/reset_scene)
+
+[ROS PC]    ros2 launch echo_trash_mission echo_trash.launch.py backend:=ros2
+              ├─ Nav2 × 2 (echo_trash_navigation/nav2_dual.launch.py)  /arm_robot, /tray_robot    → 03
+              ├─ perception_node          /echo_trash/perception/trigger, /detections_3d, /target_cloud  → 04, 05
+              ├─ manipulation_node        /echo_trash/detect_trash, /pick_and_load, /stow_arm     → 06
+              ├─ mission_runner           수거 FSM + 엘리베이터 + B1 배출                           → 07
+              ├─ rqt_image_view           /echo_trash/yolo/image_annotated (시연 화면)
+              └─ (ui:=true) call_button_ui (echo_trash_ui) /echo_trash/call_room 101~103호 호출
 ```
 
 ## 원본 상세 문서 (main 에 이미 있음)
 
 - 모듈별 설계·ADR: `docs/architecture/modules/{mission,navigation,perception,manipulation,simulation_ui}.md`
 - 시스템 구조·시나리오: `docs/architecture/01_SYSTEM_ARCHITECTURE.md`, `02_SCENARIO_FLOWCHART.md`
-- ROS 인터페이스(ICD): `docs/04_ICD_TEMPLATE.md`, `isaac_sim/nav2_test/ROS_INTERFACE.md`
+- ROS 인터페이스(ICD): `docs/04_ICD_TEMPLATE.md`
 - 네트워크(두 PC로 나눠 쓸 때): `docs/05_DEV_ENV_AND_NETWORK.md`
 - 작업 기록(왜 이렇게 했는지): `assets/robot/mobile_manipulator/WORKLOG.md`

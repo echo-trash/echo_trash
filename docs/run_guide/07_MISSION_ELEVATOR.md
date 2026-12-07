@@ -50,7 +50,7 @@ python3 src/echo_trash_mission/echo_trash_mission/mission_runner.py --detect yol
 
 ## 2. 호출 UI `call_button_ui`
 
-파일: `ui/call_button_ui.py` — 101/102/103호 버튼 + 종료 버튼, `/echo_trash/call_room` 발행만 함.
+파일: `src/echo_trash_ui/echo_trash_ui/call_button_ui.py` (`ros2 run echo_trash_ui call_button_ui`) — 101/102/103호 버튼 + 종료 버튼, `/echo_trash/call_room` 발행만 함.
 ```bash
 ros2 launch echo_trash_mission echo_trash.launch.py ui:=true     # 문 미리 안 정함, 버튼으로 호출, 계속 대기
 # UI 없이 손으로 호출:

@@ -11,12 +11,12 @@
 인지 모듈은 **손목 D455 RGB-D 카메라 영상으로부터 4개 클래스(`trash_bag`, `parcel_box`, `fire_extinguisher`, `bicycle`)를 세그멘테이션하고, `trash_bag`의 3D 월드좌표·점군 및 파지용 마스크를 제공하는 순수 인지 계층**입니다.
 
 - **담당 범위**:
-  - 모델 1회 로드 및 GPU 상주 추론 (`BaseSegPerceptor` 어댑터 기반 YOLO / RF-DETR 공용)
-  - 2D 마스크 → 그리퍼 가장자리 제외(`EDGE_IGNORE_FRAC`) → 마스크 침식 → Depth 역투영 → 3D 월드좌표 및 반사 보정 점군 생성
-  - `vision_pick` 파지 파이프라인용 프레임 세그멘테이션(`segment_frames`)
-  - 시연/디버깅용 실시간 오버레이 이미지 발행(`/echo_trash/yolo/image_annotated`)
+  - 모델 1회 로드 및 상주 추론 (`BaseSegPerceptor` 어댑터 기반 YOLO / RF-DETR 공용, CUDA 미지원 PC 자동 CPU 폴백)
+  - `message_filters.ApproximateTimeSynchronizer` 기반 RGB(Raw/Compressed) + Depth + CameraInfo 동기화 링 버퍼 (`sync_buffer.py`)
+  - `tf2_ros` 기반 카메라 광학 프레임 → `target_frame`(`map` 등) 순수 핀홀 3D 역투영
+  - 표준 출력 발행: `/echo_trash/detections_3d` (`Detection3DArray`) + `/echo_trash/target_cloud` (`PointCloud2`) + `/echo_trash/yolo/image_annotated` (옵션)
 - **비담당 범위 (경계 분리)**:
-  - 로봇팔 스캔 자세 이동(`wrist_scan.py`), Nav2 주행, 시뮬레이터 정답(GT) 매칭은 미션·어댑터·조작 모듈에서 처리
+  - 파지 전용 편향 보정·2D PCA·IK(조작 모듈 `echo_trash_manipulation`), 로봇팔 이동, Nav2 주행, 시뮬레이터 정답(GT) 매칭
 
 ---
 
@@ -25,22 +25,28 @@
 ### 2.1 토픽 (Topics)
 | 방향 | 토픽명 | 타입 | 용도 |
 | :---: | :--- | :--- | :--- |
-| **구독** | `/arm_robot/wrist_camera/rgb/image_raw` | `sensor_msgs/Image` | 손목 D455 컬러 영상 |
+| **구독** | `/arm_robot/wrist_camera/rgb/image_raw` *(또는 `/compressed`)* | `sensor_msgs/Image` *(`CompressedImage`)* | 손목 D455 컬러 영상 (`use_compressed_rgb` 선택) |
 | **구독** | `/arm_robot/wrist_camera/depth/image_rect_raw` | `sensor_msgs/Image` | 손목 D455 깊이 영상 (`32FC1`/`16UC1`) |
 | **구독** | `/arm_robot/wrist_camera/camera_info` | `sensor_msgs/CameraInfo` | 카메라 내부 파라미터 `K(fx, fy, cx, cy)` |
+| **구독** | `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | 카메라 프레임 → `target_frame` 3D 좌표 변환 |
+| **발행** | `/echo_trash/detections_3d` | `vision_msgs/Detection3DArray` | 전 클래스 3D 바운딩 박스 요약 (`header.stamp` 동기) |
+| **발행** | `/echo_trash/target_cloud` | `sensor_msgs/PointCloud2` | 타깃(`trash_bag`) 순수 3D 점군 (`detections_3d`와 동일 `stamp`) |
 | **발행** | `/echo_trash/yolo/image_annotated` | `sensor_msgs/Image` (`bgr8`) | 4클래스 마스크·bbox·신뢰도 오버레이 (옵션, `5 Hz`) |
 
 ### 2.2 서비스 (Services)
-| 서비스명 | 타입 | 모드 (`mode`) | 입력 (`request_json`) | 출력 (`result_json`) |
-| :--- | :--- | :--- | :--- | :--- |
-| `/echo_trash/perception/infer` | `common_interfaces/srv/InferPerception` | `detect_3d` | `cam_world_matrix(4×4)`, `door`, `zone_xy`, `require_fresh` | `found`, `conf`, `world_xy`, `center_xy`, `pts_world`, `others`, `infer_ms` |
-| `/echo_trash/perception/infer` | `common_interfaces/srv/InferPerception` | `segment_frames` | `frames_file(.npz)`, `target_xy_world`, `bag_class` | `segs_file(.npz)`, `n_frames`, `n_detected`, `infer_ms` |
-| `/echo_trash/perception/infer` | `common_interfaces/srv/InferPerception` | `infer_image` | `image_path`, `conf_threshold`, `save_overlay_path` | `detections[]`, `n_detections`, `infer_ms`, `model_meta` |
+| 서비스명 | 타입 | 설명 |
+| :--- | :--- | :--- |
+| `/echo_trash/perception/trigger` | `std_srvs/srv/Trigger` | **[표준]** 최신 동기 RGB-D 프레임 1회 추론 → `detections_3d` + `target_cloud` 발행 |
+| `/echo_trash/perception/infer` | `common_interfaces/srv/InferPerception` | **[Legacy/Deprecated]** 기존 `isaac_sim_adapter` 하위 호환용 (`detect_3d`/`segment_frames`/`infer_image`) |
 
 ### 2.3 주요 ROS 2 파라미터
 | 파라미터 | 기본값 | 설명 |
 | :--- | :--- | :--- |
-| `model` | `prod` | `models/registry.yaml` 별칭 (`prod`, `v3_rfdetr_nano`, `v3_yolo11n`, `v3_yolov8n`, `v3_yolo26n`) 또는 `.pt`/`.pth` 경로 |
+| `model` | `prod` | `models/registry.yaml` 별칭 (`prod`, `v3_rfdetr_nano`, `v3_yolo26n`, `v3_yolo11n`, `v3_yolov8n`) 또는 `.pt`/`.pth` 경로 |
+| `device` | `cuda` | 추론 장치 (`cuda` 지정 시 GPU 없으면 자동으로 `cpu` 폴백) |
+| `target_frame` | `map` | 3D 변환 출력 기준 프레임 (`tf2_ros` 조회) |
+| `sync_slop_s` | `0.05` | `ApproximateTimeSynchronizer` 허용 시각 오차 (초) |
+| `use_compressed_rgb` | `false` | `true` 시 `/rgb/image_raw/compressed` 구독 |
 | `conf_threshold` | `0.70` | `trash_bag` 채택 및 디버그 표시 최소 신뢰도 |
 | `publish_debug_image` | `true` | rqt 디버그 오버레이 토픽 발행 여부 |
 | `debug_hz` | `5.0` | 디버그 오버레이 발행 주기 |

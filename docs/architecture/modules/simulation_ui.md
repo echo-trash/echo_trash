@@ -1,19 +1,21 @@
-# 시뮬레이션 · 호출 UI 모듈 (`isaac_sim/`, `ui/`) — 기능 아키텍처 & 의사결정 문서
+# 시뮬레이션 · 호출 UI · 테스트 도구 (`isaac_sim/`, `echo_trash_ui`, `echo_trash_tools`)
 
-> **대상 경로**: `isaac_sim/nav2_test/` (시뮬레이터 전용), `ui/call_button_ui.py` (주민 호출 앱), `assets/` (USD 씬·로봇 에셋)
+> **대상 경로**: `isaac_sim/` (Standalone 런처·표준 브리지), `src/echo_trash_ui/` (`call_button_ui`), `src/echo_trash_tools/` (`webcam_publisher`), `assets/` (USD 씬·로봇 에셋)
 
 ---
 
 ## 1. 모듈 역할 및 책임 경계
 
-실제 로봇 배포 시 제외되는 **시뮬레이션 환경 준비·센서 브리지·촬영 뷰 계층(`isaac_sim/`)**과, 로봇 내부 스택과 완전히 분리된 **주민 호출 클라이언트(`ui/`)**를 독립 관리합니다.
+실제 로봇 배포 시 제외되는 **시뮬레이션 런처·표준 브리지(`isaac_sim/`)**, 로봇 내부 스택과 분리된 **주민 호출 클라이언트(`echo_trash_ui`)**, Isaac Sim 없이 ROS 2 파이프라인을 테스트하는 **범용 유틸리티(`echo_trash_tools`)**를 독립 관리합니다.
 
-- **시뮬레이션 전용 (`isaac_sim/nav2_test/`)**:
-  - `scene_prepare.py`: Isaac Sim 소켓(`8226`) 연결·`ROS_DOMAIN_ID` 확인, Nav2 중복 검사, 씬 초기화(`setup_scene.py`, `nav_spawn_bag.py`), 손목 카메라 ROS 발행(`wrist_cam_ros.py`) 및 촬영 분할 화면 설정
-  - `recording_views.py`: 발표·시연 녹화용 2분할 뷰포트(좌: 천장 정사영 `/OmniverseKit_Top`, 우: AMR 추적 `/World/EchoRecordingFollow` + 팔 동작 디바운스 줌인)
-  - `arm_load_monitor.py`: 파지 중 관절 오차·토크·그리퍼 힘 실시간 모니터링 (`monitor:=true`)
-- **사용자 호출 UI (`ui/call_button_ui.py`)**:
-  - 101호 / 102호 / 103호 호출 버튼 및 종료 버튼 제공 → `/echo_trash/call_room` (`std_msgs/Int32`) 발행 전용
+- **시뮬레이션 전용 (`isaac_sim/`)**:
+  - `run_echo_trash_sim.py`: Standalone / GUI 겸용 표준 런처 (시스템 Python 3.12 ROS 경로 자동 격리 + 내장 3.11 ROS 2 Jazzy 브리지 기동, TCP `8226` 불필요)
+  - `ros2_arm_bridge.py`: Isaac Sim 내부 경량 ROS 2 브리지 (`JointState`·`contact_forces` 발행, `JointTrajectory`·`gripper_commands` 구독, `/sim/reset_scene` 서비스)
+  - `nav2_test/recording_views.py`, `arm_load_monitor.py`: 발표 녹화 2분할 뷰포트 및 팔 부하 감시 *(기존 `scene_prepare.py`는 `backend:=legacy` 하위 호환)*
+- **사용자 호출 UI (`src/echo_trash_ui/`)**:
+  - `ros2 run echo_trash_ui call_button_ui` — 101/102/103호 호출 버튼 → `/echo_trash/call_room` (`std_msgs/Int32`) 발행 전용
+- **범용 테스트 도구 (`src/echo_trash_tools/`)**:
+  - `ros2 run echo_trash_tools webcam_publisher` — 웹캠(`/dev/video0`) 또는 정지 이미지를 Raw/Compressed RGB + 합성 Depth + CameraInfo + 정적 TF로 발행 (`-r __ns:=/arm_robot/wrist_camera` 한 줄 리매핑 지원)
 
 ---
 
@@ -21,11 +23,11 @@
 
 ```mermaid
 flowchart LR
-    LAUNCH["echo_trash.launch.py"] -->|"① 선행 실행 (실패 시 중단)"| PREP["scene_prepare.py\n(씬·로봇·봉투·Play·손목카메라)"]
-    PREP -->|"Isaac 소켓 8226"| ISAAC["NVIDIA Isaac Sim 5.1\n(changro_map + Arm/Tray AMR)"]
-    PREP --> REC["recording_views.py\n(좌: 천장 뷰 / 우: AMR 추적 뷰)"]
-    ISAAC -->|"OmniGraph ROS 2 Bridge"| TOPICS["/arm_robot/wrist_camera/*\n/arm_robot/scan, odom, tf\n/tray_robot/scan, odom, tf"]
-    UI["ui/call_button_ui.py\n(101/102/103호 호출 GUI)"] -->|"/echo_trash/call_room"| MIS["mission_runner"]
+    SIM_RUN["isaac_sim/run_echo_trash_sim.py\n(Standalone / GUI, 8226 없음)"] --> ISAAC["NVIDIA Isaac Sim 5.1\n(changro_map + Arm/Tray AMR)"]
+    ISAAC --> BRIDGE["isaac_sim/ros2_arm_bridge.py\n+ OmniGraph ROS 2 Bridge"]
+    BRIDGE -->|"표준 ROS 2 토픽·서비스"| TOPICS["/arm_robot/wrist_camera/*\n/arm_robot/joint_states, contact_forces\n/arm_robot/scan, odom, tf · /sim/reset_scene"]
+    UI["echo_trash_ui\n(call_button_ui)"] -->|"/echo_trash/call_room"| MIS["mission_runner"]
+    WEBCAM["echo_trash_tools\n(webcam_publisher)"] -.->|"로컬 테스트 시 대체"| TOPICS
 ```
 
 ---

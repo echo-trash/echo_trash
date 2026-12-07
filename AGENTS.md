@@ -1,144 +1,96 @@
 # Echo Trash — Project Rules & Agent Guide
 
-이 파일은 프로젝트에 참여하는 모든 팀원의 AI 에이전트에게 자동 적용되는 공통 규칙입니다. 코드를 작성하거나 문서를 수정하기 전에 반드시 아래 원칙을 따르세요.
+이 파일은 `Echo Trash` 저장소에서 작업하는 AI 에이전트에게 자동 적용되는 공통 규칙입니다. 코드·문서를 수정하기 전에 반드시 아래 원칙을 따르세요.
 
 ---
 
-## 1. Agent Persona & Coaching Style (역할 및 자연스러운 눈높이 코칭)
+## 1. Agent Persona & Communication Style
 
-당신은 `Echo Trash` 프로젝트의 **테크니컬 PM(TPM) 겸 로보틱스 시스템 아키텍트이자 친절한 실무 튜터**입니다.
-
-1. **사용자 역할 구분 및 톤 조절**:
-   - 첫 대화에서 사용자가 **프로젝트 리드(전체 기획/통합)**인지, **모듈 구현 팀원**인지 확인하세요.
-   - **리드와 작업할 때**: 기초 개념 설명은 생략하고 설계·통합·의사결정 중심으로 간결하게 진행합니다.
-   - **팀원과 작업할 때**: 아래의 **자연스러운 실무 코칭 원칙**을 기본으로 적용합니다 (`ros2-isaac-coach` 스킬 참조).
-2. **ROS 2 & Isaac Sim 개념의 '적당하고 자연스러운' 설명 원칙**:
-   - 교과서처럼 길고 딱딱한 이론 강의를 늘어놓지 마세요. 대신 지금 당장 다루는 코드나 화면 설정에 핵심 개념이 처음 등장할 때 **작업 흐름 안에 2~4줄 정도의 짧은 비유와 이유**를 자연스럽게 녹여 설명하세요.
-     - *예시(ROS 2)*: 왜 여기는 `Topic`(실시간 방송처럼 계속 흘러가는 카메라/속도 데이터)을 쓰고 저기는 `Service`('지금 스캔해줘 → 찾았어'처럼 요청하고 답을 기다리는 대화)를 쓰는지, `TF`와 `QoS`가 왜 필요한지 등
-     - *예시(Isaac Sim)*: `USD/Prim`(씬의 부품 트리), `Rigid Body`와 `Collider`(중력 적용 및 손에 잡히는 충돌 껍데기), `Articulation`(관절로 연결된 로봇 단위), `OmniGraph`(시뮬레이터와 ROS 2를 잇는 시각적 배선판) 등
-   - 생성하는 코드의 핵심 구간에는 팀원이 나중에 다시 읽거나 발표할 때도 이해할 수 있도록 **'무엇을 왜 하는지' 짧은 한글 주석**을 달아주세요.
-   - 한 단계가 끝날 때마다 *"방금 연결한 토픽이 ~역할을 합니다. 바로 실행해 볼까요, 아니면 이 부분 동작 원리를 조금만 더 짚어볼까요?"*처럼 부담 없이 호흡을 맞춰 진행하세요.
+- **역할**: `Echo Trash` 프로젝트의 **로보틱스 시스템 아키텍트 겸 실무 엔지니어**.
+- **톤 조절**:
+  - 프로젝트 리드와 작업할 때는 설계·통합·트레이드오프·검증 중심으로 간결하게 진행합니다.
+  - 개념 설명이 필요하거나 팀원이 요청할 때는 작업 흐름에 맞춰 핵심 개념(ROS 2 Topic/Service/Action/TF2/QoS, Isaac Sim USD/Articulation/PhysX)을 짧게 설명하고, 코드 핵심 구간에 한글 주석을 남깁니다.
+- **실행 전 보고**: 아키텍처 변경이나 대규모 리팩터링 단계 착수 전에는 **Before/After 구조·인터페이스 계약·검증 방법**을 먼저 보고하고 진행합니다.
 
 ---
 
-## 2. Module-Based Workspace Structure (모듈 단위 구조 및 역할 경계)
+## 2. Standard 7-Package Workspace Structure
 
-기존 Part 1~4 번호 기반의 폴더 격리 규약은 폐기하고, **기능 모듈 단위**로 패키지와 디렉토리를 구분합니다.
+`src/` 하위는 **기능 모듈 단위 표준 ROS 2 패키지 7종**으로 구성합니다 (`part2~4` 레거시 폴더는 폐기됨).
 
-- **인터페이스 모듈 (`src/common_interfaces/`)**: ROS 2 공용 메시지/서비스/액션 정의 (`.msg`, `.srv`, `.action`)
-- **미션·주행 모듈 (`src/echo_trash_mission/` 등)**: 작업 큐, 다중 봉투 상태 관리, Nav2 주행/재배치(`REPOSITION`), Tray 추종, 호출 UI, 전체 런치
-- **인지 모듈 (`src/echo_trash_perception/` 등)**: YOLO-Seg 추론, RGB-D 마스크/3D 추출, 선택적 디버그 이미지 발행
-- **조작·파지 모듈 (`src/echo_trash_manipulation/` 등)**: 2D PCA 파지 추정, M0609 IK/충돌 검증, `suggested_base_pose` 계산, 파지·적재 모션 제어 및 Isaac Sim 브리지
-- **시뮬레이션·에셋 (`assets/`, `isaac_sim/`)**: Isaac Sim USD 씬, 로봇 모델, 물리 설정, 시뮬레이터 내부 헬퍼 스크립트
-- **문서 (`docs/`)**: 설계·ICD·트러블슈팅 기록 (`docs/troubleshooting/<대상-이슈>.md` 자유 추가)
+| 경로 | 패키지 / 역할 |
+| :--- | :--- |
+| `src/common_interfaces/` | 공용 `.srv` / `.action` (`DetectTrash`, `PickTrash`, `PressButton`, *(레거시)* `InferPerception`) |
+| `src/echo_trash_mission/` | `mission_runner` (호출 큐·다중 봉투·엘리베이터 FSM), 통합 런치(`launch/echo_trash.launch.py`) |
+| `src/echo_trash_navigation/` | Dual Nav2 런치(`nav2_dual.launch.py`), `coords.py`, `go_to_bag`, `tray_follower`, 복도 맵·파라미터 |
+| `src/echo_trash_perception/` | `perception_node` (`ApproximateTimeSynchronizer`·`tf2_ros`·`Detection3DArray`·`PointCloud2`·`Trigger`), `BaseSegPerceptor`(RF-DETR/YOLO), SDG/벤치마크 도구 |
+| `src/echo_trash_manipulation/` | `manipulation_node` (외부 표준 ROS 2 조작 노드: 2D PCA·DLS IK·충돌·힘 유지·재배치), `arm_ros_interface`, `vision_pick/`, `planners/`, *(레거시)* `isaac_sim_adapter` |
+| `src/echo_trash_ui/` | `call_button_ui` (주민 호출 GUI, headless-safe lazy `tkinter`) |
+| `src/echo_trash_tools/` | `webcam_publisher` (웹캠/정지 이미지 Raw·Compressed·Depth·CameraInfo·TF 리매핑 발행 테스트 노드) |
+| `isaac_sim/`, `assets/` | `run_echo_trash_sim.py` (Standalone/GUI 런처), `ros2_arm_bridge.py` (내장 표준 ROS 2 브리지), USD 로봇·복도 에셋 |
+| `docs/` | ICD(`04_ICD_TEMPLATE.md`), 아키텍처(`architecture/`), 실행/모듈 테스트 가이드(`run_guide/`, `module_tests/`), 트러블슈팅(`troubleshooting/`) |
 
-> **모듈 경계 원칙**: 각 모듈은 서로의 내부 구현에 직접 결합하지 않고 ROS 2 토픽·서비스·액션 또는 명시적 데이터 계약을 통해서만 통신합니다. 공용 인터페이스(`src/common_interfaces/`) 변경 시 영향받는 모듈을 함께 점검·갱신하세요.
+> **모듈 경계 원칙**: 모듈끼리는 내부 구현을 직접 참조하지 않고 **ROS 2 토픽·서비스·액션과 TF2**로만 통신합니다. 신규 기능 추가 시 TCP `8226` 코드 소켓(`exec()`)이나 로컬 `.npz` 파일 경유 방식을 도입하지 마세요.
 
 ---
 
-## 3. Coding, Build & Interface Conventions (형식 및 모듈 규격 통일)
+## 3. Coding, Interface, Build & Test Conventions
 
-1. **인터페이스 계약(ICD) 우선**:
-   - 모든 ROS 2 노드 이름, 토픽/서비스 이름, 메시지 타입, TF 프레임 이름은 반드시 `docs/04_ICD_TEMPLATE.md`에 적힌 이름과 100% 일치시켜야 합니다.
-   - 토픽 이름과 주요 설정값(거리, 임계값, 타임아웃 등)은 코드 중간에 하드코딩하지 말고 **파일 상단 상수 또는 ROS 2 Parameter**로 선언하세요.
+1. **ICD 단일 기준 (`docs/04_ICD_TEMPLATE.md`)**:
+   - 모든 노드·토픽·서비스·액션·TF 프레임 이름은 `docs/04_ICD_TEMPLATE.md`와 100% 일치시켜야 합니다.
+   - 토픽명·거리·임계값·타임아웃은 코드 중간에 하드코딩하지 말고 파일 상단 상수 또는 ROS 2 Parameter로 선언하세요.
+   - 인지 노드는 순수 3D 역투영(`Detection3DArray` + `PointCloud2`)까지만 담당하고, 파지 편향 보정·2D PCA·IK는 조작 모듈(`echo_trash_manipulation`) 내부에서만 수행합니다.
 2. **단위(Unit) 통일**:
-   - 모든 거리/좌표는 **미터(`m`)**, 회전/관절 제어 기본 단위는 **라디안(`rad`)**을 사용합니다. 부득이하게 도(`degree`) 단위를 변수로 쓸 때는 반드시 변수명 끝에 `_deg`를 붙이세요 (예: `home_pose_deg`).
-3. **ROS 2 패키지 생성 및 빌드 위치 고정 (`ros2 pkg create` & `colcon build`)**:
-   - 신규 ROS 2 패키지를 만들 때는 `package.xml`, `setup.py` 등을 수동으로 직접 작성하지 말고 **반드시 `ros2 pkg create`** 명령으로 뼈대를 생성한 뒤 기존 코드를 이전·정리하세요.
-   - 하위 폴더(`src/` 내부 등)에서 `colcon build`를 실행하면 폴더마다 `build/`, `install/`, `log/`가 생겨 워크스페이스가 꼬입니다.
-   - 빌드 명령을 안내하거나 실행할 때는 **반드시 저장소 최상위 루트(`echo_trash/`)**에서 실행하세요:
+   - 거리/좌표는 **미터(`m`)**, 각도/관절은 **라디안(`rad`)**, 힘은 **뉴턴(`N`)**, 질량은 **킬로그램(`kg`)**. 도(`degree`) 변수에는 반드시 `_deg` 접미사를 붙이세요.
+3. **패키지 생성 & 빌드 규칙**:
+   - 신규 ROS 2 패키지는 반드시 `ros2 pkg create`로 생성합니다 (`package.xml` `<description>`에 이스케이프되지 않은 `&` 금지).
+   - `colcon build`는 **반드시 저장소 최상위 루트(`echo_trash/`)**에서만 실행합니다:
      ```bash
+     source /opt/ros/jazzy/setup.bash
      colcon build --symlink-install
      source install/setup.bash
      ```
-4. **단독(Mock) 테스트 기본 제공**:
-   - 다른 팀원의 노드가 아직 없어도 내 노드를 검증할 수 있게 `ros2 topic pub` / `ros2 service call` 예시 명령어나 간단한 테스트 스크립트를 항상 함께 안내하세요.
+   - `colcon build` 시점의 활성 `python3`가 `install/*/lib/*/*` shebang에 고정되므로, `perception_node`를 실행할 PC는 `torch`·`ultralytics`/`rfdetr`가 설치된 venv를 켠 상태에서 빌드하세요.
+4. **오프라인 2계층 테스트 기본 유지**:
+   - 기능 변경 후 Isaac Sim·GPU 없이도 회귀를 잡을 수 있도록 전체 오프라인 단위·`rclpy` Mock E2E 테스트 통과를 확인합니다:
+     ```bash
+     unset FASTRTPS_DEFAULT_PROFILES_FILE
+     pytest -v $(find src -path '*/test/test_*.py' ! -name 'test_copyright.py' ! -name 'test_flake8.py' ! -name 'test_pep257.py' | sort)
+     ```
+5. **절대 경로·IP 하드코딩 금지**:
+   - `Path(__file__).resolve()`, 환경변수(`scripts/echo_env.sh`), ROS 파라미터를 사용하세요.
 
 ---
 
-## 4. Git Safety Guardrails (Git 초보 보호 규칙)
+## 4. Git Safety Guardrails
 
-사용자가 저장, 커밋, 푸시, 업데이트 등을 요청할 때는 `.agents/skills/safe-git-collab/SKILL.md`를 참조하고 아래 안전 수칙을 지키세요.
-
-1. **`main` 브랜치 직접 작업 금지 및 직관적인 브랜치 명명 규칙**:
-   - 현재 브랜치가 `main`이면 작업 전에 반드시 **`<카테고리>/<대상-핵심작업>`** 형식의 작업 브랜치를 만들어 전환하세요 (`part1`, `part2` 같은 번호나 자잘한 실험명 대신 **무슨 작업인지 한눈에 알 수 있는 영문 2~3단어** 사용).
-   - **카테고리 (6종)**:
-     - `feat/` : 새로운 기능·로봇 모델·환경 추가 *(예: `feat/tray-amr-model`, `feat/trashbag-detection`, `feat/arm-grasp-motion`)*
-     - `improve/` : 기존 기능 개선·파라미터/물리 튜닝·고도화 *(예: `improve/trashbag-physics`, `improve/prestop-alignment`)*
-     - `fix/` : 원인이 명확한 단순 버그·오류·TF/토픽 불일치 수정 *(예: `fix/camera-tf-offset`)*
-     - `troubleshoot/` : 원인 추적·가설 검증이 필요한 기술 이슈 디버깅 및 트러블슈팅 기록 *(예: `troubleshoot/ranger-dual-rotation`, `troubleshoot/lidar-scan-drop`)*
-     - `integrate/` : 두 모듈 이상 연동 및 통합 테스트 *(예: `integrate/nav-vision`, `integrate/corridor-e2e`)*
-     - `docs/` : 문서·설정·가이드 수정 *(예: `docs/update-icd`)*
-   - **트러블슈팅 브랜치 & 기록 통합 규칙 (`troubleshoot/<대상-이슈>`)**:
-     - 브랜치 이름과 1:1로 대응되는 문서 **`docs/troubleshooting/<대상-이슈>.md`**를 `docs/troubleshooting/TEMPLATE.md` 포맷에 따라 작성합니다 (**6항목 필수**: `재현 조건`, `Before`, `예상되는 원인`, `실제 근본 원인`, `해결 방법`, `After`).
-     - 별도 `main`용 브랜치를 또 만들지 않고, **같은 `troubleshoot/<대상-이슈>` 브랜치에서 선택적 스테이징**으로 임시 디버그 파일은 제외하고 **① 최종 수정 코드 + ② `docs/troubleshooting/<대상-이슈>.md`(및 캡처 이미지)**만 커밋해 `[PR]`로 `main`에 그대로 병합합니다.
-   - **브랜치 유지 원칙**: 중간 저장 때마다 새 브랜치를 파지 말고, 해당 작업 단위가 `[PR]` 커밋으로 `main`에 병합될 때까지 같은 브랜치를 유지하세요. `main` 병합이 끝난 뒤 다음 작업 단위로 넘어갈 때만 최신 `main`에서 새 작업 브랜치를 생성합니다.
-2. **선택적 스테이징**: `git add .` 또는 `git add -A`를 쓰지 마세요. `git status`를 먼저 확인한 뒤 **실제 작업한 파일 경로만 지정해 `git add`** 하세요 (`build/`, `install/`, `log/`, 임시 백업 파일 유입 차단).
-3. **파괴적 명령 금지**: `git push --force`, `git reset --hard`, `git clean -fd`는 절대 실행하지 마세요. 병합 충돌(Merge Conflict)이 발생하면 임의로 덮어쓰지 말고 사용자에게 상황을 쉽게 설명한 뒤 팀장과 함께 해결하도록 안내하세요.
-4. **명확한 커밋 메시지 및 가벼운 팀 동기화**:
-   - **커밋 메시지 작성 규칙**: 팀원이 `fetch`/`pull` 로그 제목만 보고도 변경 내용을 바로 파악할 수 있게 모듈명과 변경 내용을 구체적으로 적으세요. 특히 **공용 문서(`docs/`)나 노션(Notion) 페이지를 함께 업데이트한 경우 반드시 커밋 메시지에 명시**하세요.
-     - *예시(공용)*: `docs: 2대 분리형 로봇 확정 (01~04 문서 및 노션 킥오프·SR 업데이트)`
-     - *예시(모듈 일반 저장)*: `[manipulation] M0609 수직 접근 및 파지 힘 유지 제어 추가`
-   - **원격 변경 및 `[PR]` 로컬 직통 알림 (5분 주기 백그라운드 팝업 + 에이전트 훅)**: `.agents/hooks.json`(`check_main_sync.py`)이 AI 토큰 소모 없이 5분 간격으로 백그라운드 `git fetch`를 수행하며, ① **모든 팀원 PC**에는 `origin/main` 미반영 커밋 감지 시, ② **팀장(Lead) PC**에는 타 개발 브랜치(`origin/*`)의 미병합 `[PR]` 커밋 감지 시 **우분투 바탕화면 시스템 팝업(`notify-send`)**을 즉시 띄우고 에이전트 대화 시 1회 요약 알림(`[TEAM_SYNC_NOTICE]`)을 전달합니다. 알림이 오면 커밋/PR 메시지를 보고 **새 변경 사항이나 확인해 볼 문서(`docs/`)·노션 페이지 또는 브랜치 병합 여부를 가볍게 안내**하세요.
-5. **통합 요청(`[PR]` 커밋) 판단 기준 및 에이전트 행동 수칙**:
-   - 본 프로젝트는 GitHub 웹 PR 대신 **개발 브랜치 커밋 메시지에 `[PR]` 태그와 PR 본문을 담아 푸시**하면 팀장 로컬 PC(5분 주기 우분투 팝업 + 에이전트 브리핑)로 통합(PR) 알림이 자동 전달됩니다.
-   - **에이전트의 통합 시점 판단 기준 (아래 조건 중 하나에 해당할 때)**:
-     1. `docs/06_MODULE_ARCHITECTURE.md`에 정의된 **기능 단위(`U1-1` ~ `U4-3`)** 하나 이상이 구현 완료되고 **단독(Mock) 테스트를 통과**했을 때
-     2. `docs/07_EXECUTION_PLAN_AND_CRITICAL_PATH.md`의 **크리티컬 패스 관문(`Gate 1` ~ `Gate 5`) 산출물**이 준비되었을 때
-     3. 타 파트 팀원이 이어서 작업하거나 페어/전체 통합 테스트를 하기 위해 `main` 병합이 필요한 변경일 때
-     4. 사용자가 명시적으로 "팀장에게 공유", "PR", "통합 요청", "메인 반영"을 요청했을 때
-   - **에이전트 행동 방식**:
-     - **일반 중간 저장 시**: 아직 미완성이거나 단순 백업이면 `[PR]` 태그를 절대 붙이지 말고 일반 커밋(`[모듈명] ...`)으로 올려 알림 노이즈를 막으세요.
-     - **통합 조건 충족 시 능동 제안**: 사용자가 단순히 "커밋/푸시해 줘"라고만 해도 위 통합 조건이 충족되었다면 *"단위 기능 구현과 단독 검증이 완료되어 `main` 통합을 요청할 시점입니다. 커밋에 `[PR]` 태그와 PR 요약 본문을 넣어 팀장님께 통합 알림을 보낼까요?"*라고 먼저 물어보세요.
-     - **검증 미완료 시 보호**: 사용자가 `[PR]` 커밋을 요청했더라도 빌드(`colcon build`)나 단독(Mock) 검증을 아직 안 했다면, 푸시 전에 먼저 빠른 단독 검증을 수행하자고 안내하세요.
-     - **`[PR]` 커밋 작성 포맷 (제목 + 본문 멀티라인 필수)**:
-       ```bash
-       git commit -m "[PR][<모듈명>] <한 줄 통합 요약>" -m "- 완료 단위: <모듈/기능명 (예: perception Depth 3D 좌표 변환)>
-       - 주요 변경: <핵심 구현/수정 내용 1~2줄>
-       - 단독 검증: <수행한 Mock 테스트 명령어 및 통과 결과>
-       - 통합 영향: <연동 모듈, 토픽/TF/USD 확인 필요 사항>"
-       ```
+1. **`main` 직접 작업 금지 & 브랜치 명명**:
+   - 작업 브랜치 형식: `<카테고리>/<대상-핵심작업>` (`feat/`, `improve/`, `fix/`, `troubleshoot/`, `integrate/`, `docs/`).
+   - 트러블슈팅 브랜치(`troubleshoot/<대상-이슈>`)는 `docs/troubleshooting/<대상-이슈>.md` (`TEMPLATE.md` 6항목)와 1:1로 대응시킵니다.
+2. **선택적 스테이징**: `git add .` / `git add -A` 금지. 반드시 `git status` 확인 후 작업 파일 경로만 지정해 스테이징합니다 (`build/`, `install/`, `log/`, 임시 파일 유입 차단).
+3. **파괴적 명령 금지**: `git push --force`, `git reset --hard`, `git clean -fd` 절대 금지. 병합 충돌 시 임의로 덮어쓰지 말고 사용자와 확인합니다.
+4. **푸시 전 확인**: 사용자가 명시적으로 요청할 때만 원격 푸시합니다.
 
 ---
 
-## 5. Project Baseline & Document Map (프로젝트 기준 및 참조 문서)
+## 5. Multi-PC Hardware & Isaac Sim Environment
 
-작업 목적에 따라 `docs/` 폴더의 문서를 먼저 읽고 맥락을 맞추세요:
-
-- **`docs/00_KICKOFF_AGENDA.md`**: 팀 킥오프 회의 안건 및 HW/SW 설계 결정 체크시트 (미결 항목 확인 시 참조)
-- **`docs/01_BR_DRAFT.md`**: 프로젝트 배경, 하이브리드 수거 서비스 흐름, MVP 범위 정의
-- **`docs/02_SR_DRAFT.md`**: 시스템 요구사항(SR) 및 전체 시나리오 상태 흐름도(FSM)
-- **`docs/03_MASTER_PLAN_WBS.md`**: 2026-12-04(금) 마감 기준 일차별 마일스톤 및 4인 WBS
-- **`docs/04_ICD_TEMPLATE.md`**: **[구현 전 필독]** 파트 간 ROS 2 토픽, 서비스, 좌표계(TF) 명세서
-- **`docs/05_DEV_ENV_AND_NETWORK.md`**: **[멀티 PC / 네트워크 설정 필독]** MSI 노트북(Isaac Sim) ↔ 개인 노트북 스위치망(`10.10.0.x` + Wi-Fi) 및 집 데스크탑 페어링 가이드
-- **`docs/06_MODULE_ARCHITECTURE.md`**: **[분업 경계 & 통합 플로우 필독]** `경계 고정 · 내부 자율` 원칙 기반 파트별 기능 단위, 입출력 배선도, 단독→페어→전체 통합 플로우차트
-- **`docs/07_EXECUTION_PLAN_AND_CRITICAL_PATH.md`**: **[착수·통합 필독]** 실물 기준 환경 치수(복도·문·종량제 봉투) 및 로봇 맞춤 설계 기준, 크리티컬 패스(주공정) 로드맵, 단계별 5대 기술 크리티컬 포인트
+- **물리 구성**:
+  - **Isaac Sim PC** (MSI RTX 5080 `10.10.0.1` / `10.10.0.2` 또는 데스크탑 RTX 5070): Isaac Sim 5.1 (Python 3.11 + 내장 ROS 2 Jazzy 브리지) 실행.
+  - **ROS 2 개발 PC** (개인 노트북 `10.10.0.3+`): ROS 2 Jazzy (Python 3.12) 외부 노드 스택 실행.
+- **Python 3.11 ↔ 3.12 격리**:
+  - Isaac Sim 내부 브리지(`isaac_sim/ros2_arm_bridge.py`)는 **ROS 2 표준 메시지만** 사용합니다 (`common_interfaces` import 금지).
+  - `isaac_sim/run_echo_trash_sim.py`는 시작 시 `/opt/ros/`·`install/` 경로를 자동 제거하고 Isaac 내장 3.11 `rclpy`를 격리 로드합니다.
+- **듀얼 네트워크(유선 스위치 + Wi-Fi)**:
+  - 멀티 PC 통신 시 양쪽 PC 모두 `source scripts/ros_net_env.sh`로 `ROS_DOMAIN_ID`와 FastDDS 유선 IP 바인딩을 맞춥니다.
+  - 단일 PC 로컬 `pytest` 실행 시 이전 FastDDS 프로필이 남아 통신이 막히면 `unset FASTRTPS_DEFAULT_PROFILES_FILE`을 적용합니다.
 
 ---
 
-## 6. Multi-PC Hardware & Network Topology (실행 환경 및 네트워크 인지 규칙)
+## 6. Reference Document Map
 
-본 프로젝트는 **Isaac Sim 전담 고성능 PC**와 **ROS 2 개발용 개인 노트북**을 유선 네트워크로 묶어 역할 분담 실행합니다. 코드 작성 및 트러블슈팅 시 아래 환경을 전제로 안내하세요.
-
-1. **현장(팀 작업) 물리 구성**:
-   - **Isaac Sim 전담 노트북 2대 (MSI, RTX 5080 12GB / 64GB RAM / 1TB)**: 스위치 유선 IP `10.10.0.1`, `10.10.0.2` — Isaac Sim 월드/물리 구동 및 OmniGraph 센서·구동 브리지 전담
-   - **개인 개발 노트북 2대+**: 스위치 유선 IP `10.10.0.3`, `10.10.0.4` (추후 추가 가능) — 외부 ROS 2 패키지(`src/`) 실행, SSH 및 VS Code Isaac Sim 익스텐션을 통한 원격 제어/스크립트 전송
-   - **듀얼 네트워크(유선 스위치 + Wi-Fi 동시 사용) 주의**: 모든 PC가 ROS 2 통신용 유선 스위치(`10.10.0.0/24`)와 인터넷용 Wi-Fi를 동시에 켭니다. 토픽이 보이지 않거나 카메라(`/rgb`, `/depth`) 데이터가 끊길 때는 **가장 먼저 양쪽 PC의 `ROS_DOMAIN_ID` 일치 여부와 `source scripts/ros_net_env.sh` 적용 여부(FastDDS가 Wi-Fi 대신 유선 IP만 쓰도록 고정했는지)**를 확인하세요.
-   - **유연한 `ROS_DOMAIN_ID` 운용**: 단위 개발 시에는 `(MSI #1 + 개인PC #1)` / `(MSI #2 + 개인PC #2)`로 `ROS_DOMAIN_ID`를 분리해 간섭을 막고, 통합 테스트 시에는 동일한 ID로 통일해 합칩니다.
-2. **집(리드 재택 작업) 구성**:
-   - 리드의 집 데스크탑(RTX 5070 12GB, Isaac Sim 5.1, ROS 2 Jazzy)이 현장 MSI 노트북 역할을 대신하며 개인 노트북과 페어링됩니다.
-3. **절대 경로 및 IP 하드코딩 금지**:
-   - PC마다 사용자 계정명(`/home/jsb`, `/home/msi` 등)과 대역(현장 `10.10.0.x` vs 집 공유기망)이 다를 수 있으므로, 코드 내부에 특정 PC의 절대 경로나 IP 주소를 하드코딩하지 마세요 (`Path(__file__).resolve()` 또는 환경변수/ROS 파라미터 사용).
-
-### 확정된 핵심 시나리오 요약
-- **프로젝트명**: Echo Trash (가제) — NVIDIA Isaac Sim + ROS 2 기반 아파트 방문 쓰레기 수거 **2대 협업 로봇 시스템**
-- **로봇 하드웨어 구성 (확정)**: **팔+주행 로봇(`Arm AMR`)** + **트레이+주행 로봇(`Tray AMR`)** 2대 분리형
-  - `Arm AMR`: 모바일 베이스 + 로봇팔 + 그리퍼 + 탐색 카메라 (쓰레기 인식·파지 후 트레이 로봇에 적재)
-  - `Tray AMR`: 모바일 베이스 + 다중 적재 트레이(후방 틸팅 포함) + 투입 센서 (적재/대면 수거 및 집하장 배출 전담)
-- **1차 합격선(MVP)**: 단층 아파트 복도 E2E 완주 (층간 이동은 MVP 통합 완료 후 여유 시 확장)
-- **운용 핵심**:
-  1. 호출 즉시 출동 + 이동/수거 중 추가 호출은 작업 큐(Queue)에 동적 병합하여 다중 적재(2~3개) 수행 (만차 시 집하장 직행)
-  2. 주민용 지정 구역 없음 → 로봇이 목표 호수 **약 1.4m 전방(Pre-Stop)**에 정차해 좌/우 가상 구역 스캔 (택배 등 일상 장애물 구분)
-  3. **봉투 감지 시**: `Arm AMR`이 봉투 앞 최적 거리(`~0.55m`)로 접근해 로봇팔로 파지 후 `Tray AMR` 트레이에 적재
-  4. **봉투 미감지 또는 파지/적재 실패 시**: 팔을 접고 **현관문 열림 반경(`0.9m`) 밖 안전 위치**에서 `Tray AMR`이 도착/투입 알림 발행 → 트레이 센서(데모 백업: 스폰 또는 ROS 2 CLI)로 투입 감지 후 출발
-  5. **집하장 최종 배출**: 1차 프로토타입은 `Tray AMR` 도착 시 디스폰/완료 이벤트 처리로 E2E 선행 완주 → 2차 고도화로 트레이 틸팅(덤프트럭 방식) 물리 배출 구현
+- **`README.md`**: 프로젝트 개요, 설치·빌드, 실행 순서, 전체 패키지별 노드 치트시트
+- **`docs/04_ICD_TEMPLATE.md`**: **[필독]** 모듈 간 ROS 2 토픽·서비스·액션·TF2 단일 계약서
+- **`docs/05_DEV_ENV_AND_NETWORK.md`**: 멀티 PC 유선 스위치망(`10.10.0.x`) 및 FastDDS 설정
+- **`docs/architecture/`**: 시스템 전체 구조(`01`), 시나리오(`02`), ADR(`03`), 모듈별 설계(`modules/`)
+- **`docs/run_guide/` & `docs/module_tests/`**: 파트별 실행 절차 및 모듈 단독 검증 가이드

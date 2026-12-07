@@ -128,6 +128,6 @@ PYTHONPATH=$d LD_LIBRARY_PATH=$d/bin ~/isaacsim/python.sh assets/scenes/changro_
 | `add_corridor_photo.py` | 가벽 벽화 사진 판 | `--remove` |
 | `render_corridor_photo.py` | 벽화 사진 다시 렌더 (**Isaac GUI 에서** `python3 isaac_sim/send_isaac.py assets/scenes/changro_map/render_corridor_photo.py`, 결과 `/tmp/corridor_photo.png`·`/tmp/corridor_photo_k.txt`) | — |
 
-⚠ 맵 구조(벽·문·장애물)를 바꾸면 Nav2 지도(`navigation/maps/corridor.pgm`)도 다시 만들어야 합니다 (→ 03).
+⚠ 맵 구조(벽·문·장애물)를 바꾸면 Nav2 지도(`src/echo_trash_navigation/maps/corridor.pgm`)도 다시 만들어야 합니다 (→ 03).
 
 다음: [02_AMR_ROBOTS.md](02_AMR_ROBOTS.md)

@@ -23,7 +23,7 @@ isx "import builtins; builtins._elev_robot.release()"         # 문 닫고 로�
 1) 엘리베이터 제어기 붙이기 (A 의 첫 줄)
 2) Nav2 + Arm 을 버튼 앞으로:
 ```bash
-ros2 launch navigation/nav2_dual.launch.py            # 🅡-1
+ros2 launch echo_trash_navigation nav2_dual.launch.py            # 🅡-1
 python3 scripts/nav_goal_cmd.py arm hall_button --send   # 🅡-2  → 월드 (-6.60, 3.06, 180°)
 ```
 3) 버튼 누르기 — 둘 중 하나
@@ -43,7 +43,7 @@ ros2 action send_goal --feedback /echo_trash/press_button common_interfaces/acti
 미션의 엘리베이터 순서표를 그대로 실행합니다: 버튼 → 탑승(Tray 먼저) → 카 안 버튼 → B1 하차 → **덤프 배출** → 재탑승 → 2층 → 시작 자리.
 ```bash
 # 🅡-1  Nav2
-ros2 launch navigation/nav2_dual.launch.py
+ros2 launch echo_trash_navigation nav2_dual.launch.py
 # 🅡-2  어댑터 (버튼 누르기 액션)
 ECHO_VP_MODEL=prod python3 src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py
 # 🅡-3  미션 — 엘리베이터만
