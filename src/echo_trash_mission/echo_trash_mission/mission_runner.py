@@ -50,11 +50,12 @@ try:   # 저장소 루트에서 colcon build 후 source install/setup.bash 해�
 except ImportError:
     PressButton = DetectTrash = PickTrash = None
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT / "navigation") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "navigation"))
-from go_to_bag import (DOCK_GAP_M, DOCK_GAP_TOL_M, DOCK_STILL_S, DOCK_STILL_V, ISAAC_HOST, ISAAC_PORT, MAP_FRAME,  # noqa: E402
-                       PICK_SCRIPT, TARGET_JSON, _spawn, world_to_map)
+from ament_index_python.packages import get_package_share_directory
+from echo_trash_navigation.coords import (
+    DOCK_GAP_M, DOCK_GAP_TOL_M, DOCK_STILL_S, DOCK_STILL_V, ISAAC_HOST, ISAAC_PORT, MAP_FRAME,
+    PICK_SCRIPT, TARGET_JSON, _spawn, find_repo_root, world_to_map,
+)
+REPO_ROOT = find_repo_root(Path(__file__).resolve())
 import socket  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -76,7 +77,7 @@ PICK_TIMEOUT_S = 240.0         # 파지 한 번 최대 시간 (시뮬)
 DOCK_TIMEOUT_S = 120.0
 # Nav2 두 벌 (nav2_dual.launch.py, 로봇별 네임스페이스)
 NAV_ACTION = {"arm": "/arm_robot/navigate_to_pose", "tray": "/tray_robot/navigate_to_pose"}
-MAP_YAML = REPO_ROOT / "navigation/maps/corridor.yaml"   # 일렬 자리가 벽 안인지 확인용 (Nav2 와 같은 지도)
+MAP_YAML = Path(get_package_share_directory("echo_trash_navigation")) / "maps/corridor.yaml"   # 일렬 자리가 벽 안인지 확인용 (Nav2 와 같은 지도)
 # 동시 출발 간격 유지 (12-01 사용자 결정 2-B). 중심-중심 직선 거리
 FOLLOW_START_GAP_M = 1.30      # 앞장과 이보다 멀어지면 따라오는 로봇 목표 전송 (출발)
 FOLLOW_MIN_GAP_M = 1.00        # 앞장이 아직 가는 중인데 이보다 가까우면 따라오는 로봇 목표 취소 (정지)
