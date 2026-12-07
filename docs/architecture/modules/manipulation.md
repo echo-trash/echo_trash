@@ -1,7 +1,7 @@
 # 조작·파지 모듈 (`echo_trash_manipulation`) — 기능 아키텍처 & 의사결정 문서
 
 > **대상 패키지**: `src/echo_trash_manipulation/`  
-> **핵심 구성**: `isaac_sim_adapter` (ROS 2 ICD 브리지) + `vision_pick` (M1~M6 Look-then-Move 파지 파이프라인)  
+> **핵심 구성**: `echo_trash_manipulation_node` (외부 표준 ROS 2 노드) + `vision_pick` (2D PCA · DLS IK · 충돌 · 재배치) + *(하위호환 `isaac_sim_adapter`)*  
 > **로봇 사양**: Doosan M0609C (6-DoF) + OnRobot 2FGP20 그리퍼 + 손목 RealSense D455
 
 ---
@@ -25,9 +25,13 @@
 
 | 방향 | 인터페이스 | 타입 | 설명 |
 | :---: | :--- | :--- | :--- |
-| **서비스 서버** | `/echo_trash/pick_and_load` | `common_interfaces/srv/PickTrash` | 목표 봉투 월드좌표·적재 슬롯 수신 → 파지·적재 실행 또는 `suggested_base_pose` 반환 |
-| **액션 서버** | `/echo_trash/press_button` | `common_interfaces/action/PressButton` | 엘리베이터 버튼(`hall_upper`, `hall_lower`, `car`) 누름 제어 |
-| **서비스 클라이언트** | `/echo_trash/perception/infer` | `common_interfaces/srv/InferPerception` | `mode="segment_frames"`로 상주 인지 노드에 프레임 세그멘테이션 위임 (중복 로드 0회) |
+| **서비스 서버** | `/echo_trash/detect_trash` | `common_interfaces/srv/DetectTrash` | 관측 자세 이동 → 인지 `Trigger` → `trash_bag` 3D 좌표 + IK 도달성 사전 점검(`suggested_base_pose`) |
+| **서비스 서버** | `/echo_trash/pick_and_load` | `common_interfaces/srv/PickTrash` | 목표 봉투 파지·적재 실행 또는 도달 불가 시 `need_reposition` + `suggested_base_pose` 반환 |
+| **서비스 서버** | `/echo_trash/stow_arm` | `std_srvs/srv/Trigger` | 그리퍼 개방 후 2구간 홈 자세 복귀 |
+| **서비스 클라이언트** | `/echo_trash/perception/trigger` | `std_srvs/srv/Trigger` | 상주 인지 노드에 최신 동기 RGB-D 1회 추론 요청 |
+| **토픽 구독** | `/echo_trash/detections_3d`, `/echo_trash/target_cloud` | `Detection3DArray`, `PointCloud2` | 인지 노드로부터 3D 탐지 요약 및 타깃 순수 점군 수신 |
+| **토픽 구독** | `/arm_robot/joint_states`, `/arm_robot/gripper/contact_forces`, `/tf` | `JointState`, `Float64MultiArray`, `TFMessage` | 현재 관절각, 양 패드 접촉력(`12 N` 조기 정지 · `65 N` 힘 유지), 프레임 변환 |
+| **토픽 발행** | `/arm_robot/arm_controller/joint_trajectory`, `/arm_robot/gripper_controller/commands` | `JointTrajectory`, `Float64MultiArray` | Isaac Sim 표준 브리지(`ros2_arm_bridge.py`) 또는 실기 `ros2_control` 관절·그리퍼 명령 |
 
 ---
 
@@ -35,15 +39,15 @@
 
 ```mermaid
 flowchart TD
-    REQ["PickTrash 서비스 요청\n(door, target_xy, slot)"] --> ADP["isaac_sim_adapter\n(인프로세스 vision_pick 실행)"]
-    ADP --> OBS["M1: 손목 D455 관측 촬영\n(OBSERVE 자세)"]
-    OBS -->|"InferPerception(segment_frames)"| PERC["echo_trash_perception_node\n(상주 RF-DETR/YOLO)"]
-    PERC -->|"마스크 + 유효 3D 점군"| PCA["M3: 2D PCA 파지 추정\n(중심, 단축폭, 그리퍼 Yaw)"]
-    PCA --> IK{"M4/M5: M0609 IK + 충돌 검사\n(3단계 pitch_fallback: 90°→75°→60°)"}
-    IK -->|"통과 (충돌 여유 ≥ 1.5cm)"| GRASP["하강 → 파지(힘 유지 제어)\n→ 리프트 → Tray 빈 칸 적재"]
+    REQ["PickTrash 서비스 요청\n(target, current_load_count)"] --> MAN["echo_trash_manipulation_node\n(외부 표준 ROS 2 노드)"]
+    MAN -->|"JointTrajectory(OBSERVE)"| SIM["Isaac ros2_arm_bridge\n/ 실기 ros2_control"]
+    MAN -->|"/echo_trash/perception/trigger"| PERC["echo_trash_perception_node\n(ApproxTimeSync · TF2)"]
+    PERC -->|"detections_3d + target_cloud"| PCA["2D PCA 파지 추정\n(바닥/IQR 필터 · 중심 · 단축폭 · Yaw)"]
+    PCA --> IK{"M0609 DLS IK + 충돌 검사\n(pitch_fallback: 90°→75°→60°)"}
+    IK -->|"통과 (이격 ≥ 1.5cm)"| GRASP["PRE_GRASP → DESCEND(12N 조기정지)\n→ GRASP(85N) → LIFT/CARRY(65N 유지) → DROP → STOW"]
     IK -->|"도달 불가 / 충돌"| M4["M4: plan_amr_base_goal\n(유효 도넛 반경 + 3-포즈 IK 사전 검증)"]
-    M4 --> REPOS["need_reposition=True\n+ suggested_base_pose 반환"]
-    GRASP --> DONE["적재 결과(success, 힘/오차 로그) 반환"]
+    M4 --> REPOS["need_reposition=True\n+ suggested_base_pose(map) 반환"]
+    GRASP --> DONE["적재 결과(slot_idx, forces, clearance) 반환"]
 ```
 
 ---

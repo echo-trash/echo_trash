@@ -22,7 +22,7 @@ ros2 launch echo_trash_mission echo_trash.launch.py isaac_port:=8230 isaac_host:
 ```
 
 코드에서 이 값을 읽는 곳 (기본값은 그대로라 예전 실행 방식도 그대로 동작):
-- `navigation/go_to_bag.py` → `ISAAC_HOST`, `ISAAC_PORT` (미션·어댑터가 import, ROS 파라미터 `isaac_host`/`isaac_port` 기본값)
+- `src/echo_trash_navigation/echo_trash_navigation/coords.py` → `ISAAC_HOST`, `ISAAC_PORT` (레거시 어댑터가 import)
 - `isaac_sim/nav2_test/run_full_scenario.py` (scene_prepare 가 사용), `arm_load_monitor.py`
 - `src/echo_trash_mission/launch/echo_trash.launch.py` → 인자 `isaac_host`, `isaac_port` → 모든 하위 프로세스에 `ECHO_ISAAC_HOST`/`ECHO_ISAAC_PORT`
 - `isaac_sim/send_isaac.py`, `scripts/isaac_exec.py` (`ISAAC_HOST/PORT` 가 있으면 그것 우선)
@@ -77,7 +77,7 @@ SSH 가 끊겨도 계속 돌게 하려면 `tmux new -s echo` 안에서 실행하
 cd ~/echo_trash && source scripts/echo_env.sh            # 노트북의 echo_env.local.sh 도 ROS_DOMAIN_ID·ECHO_SUBNET 을 GPU PC 와 같게
 source /opt/ros/jazzy/setup.bash
 source scripts/ros_net_env.sh "$ROS_DOMAIN_ID" "$ECHO_SUBNET"   # FastDDS 를 유선 대역에 고정 (Wi-Fi 로 새지 않게)
-rviz2 -d navigation/nav2_dual.rviz
+rviz2 -d src/echo_trash_navigation/config/nav2_dual.rviz
 ros2 run rqt_image_view rqt_image_view /echo_trash/yolo/image_annotated
 ```
 토픽이 안 보이면: 두 PC 의 `ROS_DOMAIN_ID` 일치 → `ros_net_env.sh` 적용 여부 → 방화벽(UDP) 순서로 확인.

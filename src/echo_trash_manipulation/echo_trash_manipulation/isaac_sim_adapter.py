@@ -42,19 +42,10 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-# 12-07: src 의 echo_trash_manipulation 을 install 복사본보다 먼저 쓰게 함.
-#   colcon 이 파이썬 파일을 install/ 에 '복사'로 설치한 PC 에서는 vision_pick 의 REPO_ROOT(파일 위치 기준 계산)가
-#   install/... 를 가리켜 scripts/isaac_exec.py 를 못 찾고 파지가 멈췄음 (다른 PC 에서 ZIP 받아 실행 시 재현)
-for _p in (
-    str(REPO_ROOT / "src" / "echo_trash_manipulation"),
-    str(REPO_ROOT / "navigation"),
-    str(REPO_ROOT / "src" / "echo_trash_mission"),
-    str(REPO_ROOT / "isaac_sim" / "nav2_test"),
-):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-from go_to_bag import ISAAC_HOST, ISAAC_PORT, PICK_SCRIPT, TARGET_JSON, _arm_spawn, world_to_map  # noqa: E402
+from echo_trash_navigation.coords import (
+    ISAAC_HOST, ISAAC_PORT, PICK_SCRIPT, TARGET_JSON, _arm_spawn, find_repo_root, world_to_map,
+)
+REPO_ROOT = find_repo_root(Path(__file__).resolve())
 from echo_trash_mission.mission_runner import DOOR_NAMES, send_code  # noqa: E402
 
 SRV_DETECT = "/echo_trash/detect_trash"

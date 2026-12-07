@@ -9,7 +9,7 @@ models/
 ├── registry.yaml            # 별칭 → 경로 (인지 노드가 읽음)
 ├── wrist_v2/  rfdetr_nano.pth (64 MB), yolo11n_seg.pt, yolo26n_seg.pt, yolov8n_seg.pt
 └── wrist_v3/  rfdetr_nano.pth (64 MB, FP16), yolo11n_seg.pt, yolo26n_seg.pt, yolov8n_seg.pt
-src/part3_perception/models/
+models/legacy/
 └── echo_trash_yolov8n_seg_v2.pt, echo_trash_yolov8n_seg_v6.pt   # 초기 팀 모델
 ```
 
@@ -25,8 +25,8 @@ src/part3_perception/models/
 | `v3_yolo26n` | `models/wrist_v3/yolo26n_seg.pt` | YOLO | 문·점선·트레이 오탐 0 |
 | `v3_yolov8n` | `models/wrist_v3/yolov8n_seg.pt` | YOLO | |
 | `v2_rfdetr_nano`, `v2_yolo11n`, `v2_yolo26n`, `v2_yolov8n` | `models/wrist_v2/*` | | 이전 세대 (v3 보다 벽·상자 오인식 많음) |
-| `legacy_v2` / `v2` | `src/part3_perception/models/echo_trash_yolov8n_seg_v2.pt` (fallback) | YOLO | 초기 팀 모델 |
-| `legacy_v6` / `v6` | `src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt` (fallback) | YOLO | |
+| `legacy_v2` / `v2` | `models/legacy/echo_trash_yolov8n_seg_v2.pt` (fallback) | YOLO | 초기 팀 모델 |
+| `legacy_v6` / `v6` | `models/legacy/echo_trash_yolov8n_seg_v6.pt` (fallback) | YOLO | |
 | `legacy_v9` / `v9` | **git 에 없음** → `~/.cache/echo_trash/yolo/echo_trash_yolov8n_seg_v9_stationary.pt` 에 직접 두어야 함 | YOLO | |
 | `legacy_rfdetr_L`, `v1_*` | **git 에 없음** (외부 보관) | | |
 | 경로 직접 | 예: `vision_model:=/abs/path/best.pt` | 확장자로 판단 (`.pth` → RF-DETR) | |

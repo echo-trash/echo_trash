@@ -27,13 +27,20 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
+import message_filters
 import numpy as np
 import rclpy
+import tf2_ros
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo, Image
+from rclpy.time import Time
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, PointCloud2
+from std_msgs.msg import Header
+from std_srvs.srv import Trigger
+from vision_msgs.msg import Detection3DArray
 
 # 저장소 루트 및 패키지 경로 확보 (직접 실행 / venv 실행 공용)
 _THIS = Path(__file__).resolve()
@@ -44,6 +51,16 @@ for _p in (str(REPO_ROOT), str(_PKG_PARENT)):
         sys.path.insert(0, _p)
 
 from common_interfaces.srv import InferPerception  # noqa: E402
+from echo_trash_perception.nodes.sync_buffer import (  # noqa: E402
+    SyncedFrame,
+    SyncedFrameBuffer,
+    build_detection3d,
+    build_detection3d_array,
+    build_pointcloud2,
+    mask_depth_to_points_3d,
+    stamp_to_ns,
+    transform_stamped_to_matrix,
+)
 from echo_trash_perception.perceptors.base import RawDetection  # noqa: E402
 from echo_trash_perception.perceptors.factory import create_perceptor  # noqa: E402
 
@@ -51,10 +68,14 @@ from echo_trash_perception.perceptors.factory import create_perceptor  # noqa: E
 # 설정 상수 (토픽·서비스 이름 및 기하/필터 파라미터)
 # ---------------------------------------------------------------------------
 TOPIC_RGB = "/arm_robot/wrist_camera/rgb/image_raw"
+TOPIC_RGB_COMPRESSED = "/arm_robot/wrist_camera/rgb/image_raw/compressed"
 TOPIC_DEPTH = "/arm_robot/wrist_camera/depth/image_rect_raw"
 TOPIC_INFO = "/arm_robot/wrist_camera/camera_info"
 TOPIC_DEBUG_OUT = "/echo_trash/yolo/image_annotated"
+TOPIC_DETECTIONS_3D = "/echo_trash/detections_3d"
+TOPIC_TARGET_CLOUD = "/echo_trash/target_cloud"
 SRV_INFER = "/echo_trash/perception/infer"
+SRV_TRIGGER = "/echo_trash/perception/trigger"
 
 BAG_CLASS = "trash_bag"
 EDGE_IGNORE_FRAC = 110.0 / 640.0   # 양옆 그리퍼 손가락 패드 구역 제외
@@ -241,7 +262,7 @@ def draw_overlay(
 class EchoPerceptionNode(Node):
     """RF-DETR / YOLO 공통 상주 인지 노드 (모델 1회 로드)."""
 
-    def __init__(self) -> None:
+    def __init__(self, perceptor=None) -> None:
         super().__init__("echo_trash_perception_node")
 
         # ROS 2 파라미터 선언
@@ -251,31 +272,59 @@ class EchoPerceptionNode(Node):
         self.declare_parameter("debug_hz", 5.0)
         self.declare_parameter("save_viz_dir", os.environ.get("ECHO_SAVE_LIVE_FRAMES", ""))
         self.declare_parameter("device", "cuda")
+        self.declare_parameter("target_frame", "map")
+        self.declare_parameter("sync_slop_s", 0.05)
+        self.declare_parameter("sync_buffer_size", 10)
+        self.declare_parameter("use_compressed_rgb", False)
 
         model_spec = str(self.get_parameter("model").value)
         self.conf_threshold = float(self.get_parameter("conf_threshold").value)
         self.publish_debug_image = bool(self.get_parameter("publish_debug_image").value)
         self.debug_hz = max(0.5, float(self.get_parameter("debug_hz").value))
         self.save_viz_dir = str(self.get_parameter("save_viz_dir").value).strip()
-        device = str(self.get_parameter("device").value)
+        device = str(self.get_parameter("device").value).strip() or "cuda"
+        if device.startswith("cuda") or device == "auto":
+            try:
+                import torch
+                if not torch.cuda.is_available():
+                    self.get_logger().warn(
+                        f"[PERCEPTION] CUDA 사용 불가(torch.cuda.is_available()=False) → device='{device}'를 'cpu'로 자동 폴백합니다."
+                    )
+                    device = "cpu"
+                elif device == "auto":
+                    device = "cuda"
+            except Exception:
+                device = "cpu"
+        self.target_frame = str(self.get_parameter("target_frame").value).strip() or "map"
+        self.sync_slop_s = float(self.get_parameter("sync_slop_s").value)
+        sync_buf_size = int(self.get_parameter("sync_buffer_size").value)
+        self.use_compressed_rgb = bool(self.get_parameter("use_compressed_rgb").value)
 
-        # 모델 1회 로드 (BaseSegPerceptor 단일 어댑터)
-        self.weights_path, self.model_meta = resolve_model_spec(model_spec)
-        t_load = time.perf_counter()
-        internal_conf = min(self.conf_threshold, MIN_INTERNAL_CONF)
-        self.perceptor = create_perceptor(
-            model_path=str(self.weights_path),
-            conf_threshold=internal_conf,
-            target_class_name=BAG_CLASS,
-            device=device,
-        )
-        self.perceptor.load()
-        self.load_ms = round(1000.0 * (time.perf_counter() - t_load), 1)
-        self.model_tag = "RF-DETR" if self.weights_path.suffix.lower() == ".pth" else "YOLO"
+        # 모델 1회 로드 (단위테스트 시 외부 Mock Perceptor 주입 지원)
+        if perceptor is not None:
+            self.weights_path = Path("mock_perceptor")
+            self.model_meta = {"alias": "mock", "arch": "mock"}
+            self.perceptor = perceptor
+            self.load_ms = 0.0
+            self.model_tag = "MOCK"
+        else:
+            self.weights_path, self.model_meta = resolve_model_spec(model_spec)
+            t_load = time.perf_counter()
+            internal_conf = min(self.conf_threshold, MIN_INTERNAL_CONF)
+            self.perceptor = create_perceptor(
+                model_path=str(self.weights_path),
+                conf_threshold=internal_conf,
+                target_class_name=BAG_CLASS,
+                device=device,
+            )
+            self.perceptor.load()
+            self.load_ms = round(1000.0 * (time.perf_counter() - t_load), 1)
+            self.model_tag = "RF-DETR" if self.weights_path.suffix.lower() == ".pth" else "YOLO"
 
-        # 스레드 안전 상태 버퍼
+        # 스레드 안전 상태 버퍼 (신규 동기 링 버퍼 + 하위호환 최신 버퍼)
         self._infer_lock = threading.Lock()
         self._frame_lock = threading.Lock()
+        self._sync_buf = SyncedFrameBuffer(maxlen=sync_buf_size)
         self._latest_rgb: Optional[Tuple[float, Image]] = None
         self._latest_depth: Optional[Tuple[float, Image]] = None
         self._latest_info: Optional[Tuple[float, CameraInfo]] = None
@@ -286,17 +335,37 @@ class EchoPerceptionNode(Node):
         self._srv_cg = ReentrantCallbackGroup()
         self._timer_cg = MutuallyExclusiveCallbackGroup()
 
-        self.create_subscription(
-            Image, TOPIC_RGB, self._on_rgb, qos_profile_sensor_data, callback_group=self._sub_cg
-        )
-        self.create_subscription(
-            Image, TOPIC_DEPTH, self._on_depth, qos_profile_sensor_data, callback_group=self._sub_cg
-        )
-        self.create_subscription(
-            CameraInfo, TOPIC_INFO, self._on_info, qos_profile_sensor_data, callback_group=self._sub_cg
-        )
+        # TF2 리스너 (프레임 stamp 시점의 target_frame <- camera_frame 자동 조회)
+        self._tf_buffer = tf2_ros.Buffer()
+        self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
 
+        # ApproximateTimeSynchronizer: 동일 sim_time의 RGB · Depth · CameraInfo 동기화
+        rgb_msg_type = CompressedImage if self.use_compressed_rgb else Image
+        rgb_topic = TOPIC_RGB_COMPRESSED if self.use_compressed_rgb else TOPIC_RGB
+        self._mf_rgb = message_filters.Subscriber(
+            self, rgb_msg_type, rgb_topic, qos_profile=qos_profile_sensor_data, callback_group=self._sub_cg
+        )
+        self._mf_depth = message_filters.Subscriber(
+            self, Image, TOPIC_DEPTH, qos_profile=qos_profile_sensor_data, callback_group=self._sub_cg
+        )
+        self._mf_info = message_filters.Subscriber(
+            self, CameraInfo, TOPIC_INFO, qos_profile=qos_profile_sensor_data, callback_group=self._sub_cg
+        )
+        self._ts = message_filters.ApproximateTimeSynchronizer(
+            [self._mf_rgb, self._mf_depth, self._mf_info], queue_size=15, slop=self.sync_slop_s
+        )
+        self._ts.registerCallback(self._on_synced_rgbd)
+
+        # 표준 ROS 2 출력 토픽 (Detection3DArray + PointCloud2) 및 디버그 토픽
+        self.det3d_pub = self.create_publisher(Detection3DArray, TOPIC_DETECTIONS_3D, 10)
+        self.cloud_pub = self.create_publisher(PointCloud2, TOPIC_TARGET_CLOUD, 10)
         self.debug_pub = self.create_publisher(Image, TOPIC_DEBUG_OUT, 2)
+
+        # 표준 Trigger 서비스 (필요 시점 1회 추론 → Detection3DArray + PointCloud2 발행)
+        self.trigger_srv = self.create_service(
+            Trigger, SRV_TRIGGER, self._handle_trigger, callback_group=self._srv_cg
+        )
+        # 하위호환 통합 추론 서비스 (Phase 3 완료 전까지 유지)
         self.infer_srv = self.create_service(
             InferPerception, SRV_INFER, self._handle_infer, callback_group=self._srv_cg
         )
@@ -306,23 +375,105 @@ class EchoPerceptionNode(Node):
         self.get_logger().info(
             f"[PERCEPTION] 상주 노드 기동 완료 | model={self.model_meta['alias']} ({self.model_tag}, "
             f"{self.weights_path.name}) | load={self.load_ms:.0f}ms | conf={self.conf_threshold:.2f} | "
-            f"debug={self.publish_debug_image} ({self.debug_hz:.1f}Hz) | srv={SRV_INFER}"
+            f"sync_slop={self.sync_slop_s:.2f}s | target_frame={self.target_frame} | "
+            f"out=({TOPIC_DETECTIONS_3D}, {TOPIC_TARGET_CLOUD}) | srv=({SRV_TRIGGER}, {SRV_INFER})"
         )
 
     # ------------------------------------------------------------------
-    # 센서 구독 콜백
+    # 동기화 센서 구독 콜백 & TF2 조회
     # ------------------------------------------------------------------
-    def _on_rgb(self, msg: Image) -> None:
-        with self._frame_lock:
-            self._latest_rgb = (time.monotonic(), msg)
+    def _decode_rgb_msg(self, msg) -> Optional[np.ndarray]:
+        if isinstance(msg, CompressedImage):
+            arr = np.frombuffer(msg.data, dtype=np.uint8)
+            return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        return imgmsg_to_bgr(msg)
 
-    def _on_depth(self, msg: Image) -> None:
+    def _on_synced_rgbd(self, rgb_msg, depth_msg: Image, info_msg: CameraInfo) -> None:
+        now = time.monotonic()
+        bgr = self._decode_rgb_msg(rgb_msg)
+        depth_m = imgmsg_to_depth(depth_msg)
+        if bgr is None or depth_m is None:
+            return
+        K = (float(info_msg.k[0]), float(info_msg.k[4]), float(info_msg.k[2]), float(info_msg.k[5]))
+        frame_id = depth_msg.header.frame_id or rgb_msg.header.frame_id or info_msg.header.frame_id
+        frame = SyncedFrame(
+            stamp=depth_msg.header.stamp,
+            stamp_ns=stamp_to_ns(depth_msg.header.stamp),
+            frame_id=frame_id,
+            bgr=bgr,
+            depth_m=depth_m,
+            K=K,
+            recv_monotonic_s=now,
+        )
+        self._sync_buf.push(frame)
         with self._frame_lock:
-            self._latest_depth = (time.monotonic(), msg)
+            if isinstance(rgb_msg, Image):
+                self._latest_rgb = (now, rgb_msg)
+            self._latest_depth = (now, depth_msg)
+            self._latest_info = (now, info_msg)
 
-    def _on_info(self, msg: CameraInfo) -> None:
-        with self._frame_lock:
-            self._latest_info = (time.monotonic(), msg)
+    def _lookup_camera_transform(self, target_frame: str, source_frame: str, stamp) -> Optional[np.ndarray]:
+        """tf2_ros로 프레임 stamp 시점의 `T_target_source` 조회 (실패 시 최신 TF 폴백)."""
+        if not source_frame or target_frame == source_frame:
+            return np.eye(4, dtype=np.float64)
+        for query_time in (Time.from_msg(stamp), Time()):
+            try:
+                tf_msg = self._tf_buffer.lookup_transform(
+                    target_frame, source_frame, query_time, timeout=Duration(seconds=0.1)
+                )
+                return transform_stamped_to_matrix(tf_msg)
+            except Exception:
+                continue
+        return None
+
+    def _handle_trigger(self, _request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        """표준 ROS 2 트리거: 최신 동기 RGB-D 추론 → Detection3DArray + PointCloud2 발행."""
+        frame = self._sync_buf.latest()
+        if frame is None:
+            response.success = False
+            response.message = "동기화된 RGB-D 프레임 없음 (카메라 토픽·타임스탬프 확인)"
+            return response
+
+        T_target_cam = self._lookup_camera_transform(self.target_frame, frame.frame_id, frame.stamp)
+        out_frame = self.target_frame if T_target_cam is not None else frame.frame_id
+
+        rgb = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2RGB)
+        dets, infer_ms = self._predict_locked(rgb, min_conf=self.conf_threshold)
+
+        header = Header()
+        header.stamp = frame.stamp
+        header.frame_id = out_frame
+
+        det3ds = []
+        best_bag_conf = -1.0
+        best_bag_pts = np.empty((0, 3), dtype=np.float32)
+
+        for idx, d in enumerate(dets):
+            if float(d.conf) < self.conf_threshold or d.mask is None:
+                continue
+            m = d.mask
+            if m.shape != frame.depth_m.shape:
+                m = cv2.resize(m.astype(np.uint8), (frame.depth_m.shape[1], frame.depth_m.shape[0]),
+                               interpolation=cv2.INTER_NEAREST) > 0
+            else:
+                m = m > 0.5
+            pts = mask_depth_to_points_3d(m, frame.depth_m, frame.K, T_target_cam=T_target_cam)
+            if len(pts) == 0:
+                continue
+            det3ds.append(build_detection3d(d.class_name, float(d.conf), pts, header, det_id=str(idx)))
+            if d.class_name == BAG_CLASS and float(d.conf) > best_bag_conf:
+                best_bag_conf = float(d.conf)
+                best_bag_pts = pts
+
+        self.det3d_pub.publish(build_detection3d_array(det3ds, header))
+        self.cloud_pub.publish(build_pointcloud2(best_bag_pts, header))
+
+        response.success = True
+        response.message = (
+            f"detected={len(det3ds)} target_pts={len(best_bag_pts)} "
+            f"frame={out_frame} infer_ms={infer_ms:.1f}"
+        )
+        return response
 
     def _predict_locked(self, rgb_u8: np.ndarray, min_conf: Optional[float] = None) -> Tuple[List[RawDetection], float]:
         """GPU 추론 직렬화 (디버그 타이머와 서비스 호출 간 충돌 방지)."""
@@ -342,22 +493,25 @@ class EchoPerceptionNode(Node):
     # 디버그 오버레이 발행 (구 yolo_view.py 통합)
     # ------------------------------------------------------------------
     def _debug_tick(self) -> None:
-        with self._frame_lock:
-            item = self._latest_rgb
-        if item is None:
+        if not rclpy.ok():
             return
-        ts, msg = item
+        frame = self._sync_buf.latest()
+        if frame is None:
+            return
+        ts = frame.recv_monotonic_s
         if ts <= self._last_debug_ts:
             return
         self._last_debug_ts = ts
         try:
-            bgr = imgmsg_to_bgr(msg)
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            rgb = cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2RGB)
             dets, ms = self._predict_locked(rgb)
-            vis = draw_overlay(bgr, dets, self.conf_threshold, self.model_tag, ms, shade_edges=True)
-            self.debug_pub.publish(bgr_to_imgmsg(vis, msg.header))
+            vis = draw_overlay(frame.bgr, dets, self.conf_threshold, self.model_tag, ms, shade_edges=True)
+            hdr = Header(stamp=frame.stamp, frame_id=frame.frame_id)
+            if rclpy.ok():
+                self.debug_pub.publish(bgr_to_imgmsg(vis, hdr))
         except Exception as exc:  # noqa: BLE001
-            self.get_logger().warn(f"[PERCEPTION] debug tick error: {exc}")
+            if rclpy.ok():
+                self.get_logger().warn(f"[PERCEPTION] debug tick error: {exc}")
 
     # ------------------------------------------------------------------
     # 통합 추론 서비스 (/echo_trash/perception/infer)

@@ -25,7 +25,7 @@ ros2 topic hz /arm_robot/scan ; ros2 topic hz /tray_robot/scan
 ros2 topic hz /arm_robot/wrist_camera/rgb/image_raw          # --detect yolo 로 띄웠을 때만
 ros2 topic echo /tray_robot/bin_weight
 ```
-RViz 로 한 번에: `ros2 launch navigation/nav2_dual.launch.py rviz:=combined` (라이다 점이 벽에 겹치면 위치 추정 OK).
+RViz 로 한 번에: `ros2 launch echo_trash_navigation nav2_dual.launch.py rviz:=combined` (라이다 점이 벽에 겹치면 위치 추정 OK).
 
 토픽이 안 보이면: Isaac 터미널을 `isaac_sim_env.sh "$ROS_DOMAIN_ID"` 로 열었는지, 🅡 와 `ROS_DOMAIN_ID` 가 같은지 → [`docs/run_guide/09_TROUBLESHOOTING.md`](../run_guide/09_TROUBLESHOOTING.md)
 

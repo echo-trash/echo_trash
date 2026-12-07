@@ -1,7 +1,7 @@
 # 00. 환경 구성
 
-main 의 시나리오는 **Isaac Sim(시뮬레이터, Python 3.11)** 과 **ROS 2 Jazzy(Nav2·미션·파지·인식, Python 3.12)** 가
-같은 `ROS_DOMAIN_ID` 로 통신하고, ROS 쪽이 **Isaac 코드 소켓(TCP 8226)** 으로 Isaac 안에 파이썬 코드를 보내 장면을 조작하는 구조입니다.
+본 프로젝트는 **Isaac Sim 5.1 (시뮬레이터, Python 3.11 + 내장 ROS 2 Jazzy 브리지)** 과 **외부 ROS 2 Jazzy 스택(Nav2·미션·조작·인지·UI, Python 3.12)** 이
+같은 `ROS_DOMAIN_ID`로 **표준 ROS 2 토픽·서비스·TF2만으로 통신**하는 구조입니다 (`isaac_sim/run_echo_trash_sim.py` + `backend:=ros2`, TCP `8226` 소켓은 레거시 하위호환용).
 
 ## 1. 필요한 것
 
@@ -32,9 +32,10 @@ colcon build --symlink-install        # ⚠ 반드시 저장소 최상위에서.
 source install/setup.bash
 ```
 
-빌드되는 패키지: `common_interfaces`(srv/action 정의), `echo_trash_mission`, `echo_trash_perception`,
-`echo_trash_manipulation`, `part2_nav_coordinator`.
-`common_interfaces` 는 C++ 인터페이스 패키지라 빌드 없이는 미션·어댑터가 `DetectTrash`, `PickTrash`, `InferPerception`, `PressButton` 을 못 찾습니다.
+빌드되는 패키지 (7종): `common_interfaces`(srv/action 정의), `echo_trash_mission`, `echo_trash_navigation`,
+`echo_trash_perception`, `echo_trash_manipulation`, `echo_trash_ui`, `echo_trash_tools`.
+`common_interfaces` 는 C++ 인터페이스 패키지라 빌드 없이는 미션·조작 노드가 `DetectTrash`, `PickTrash`, `PressButton` 을 못 찾습니다.
+> **venv 빌드 주의**: `colcon build` 시점에 활성화된 Python 경로가 `install/*/lib/*/*` 스크립트 shebang에 기록됩니다. `perception_node`를 `ros2 run`으로 실행할 PC라면 `torch`·`ultralytics`/`rfdetr`가 설치된 venv를 켠 상태에서 빌드하세요.
 
 ## 2-1. 내 PC 값 정하기 (포트·IP·경로는 여기 한 곳에서만)
 
@@ -59,14 +60,15 @@ source scripts/echo_env.sh                                 # 확인: 읽은 값�
 
 원격 PC 에서 돌리는 구성은 [10_REMOTE_AND_CONFIG.md](10_REMOTE_AND_CONFIG.md).
 
-## 3. Isaac Sim 터미널 (Python 3.11 전용)
+## 3. Isaac Sim 실행 (표준 Standalone 런처 — Python 3.11 경로 자동 격리)
 
 ```bash
 cd ~/echo_trash
 source scripts/echo_env.sh
-source scripts/isaac_sim_env.sh "$ROS_DOMAIN_ID" "$ECHO_SUBNET"
-isaac_gui                              # = $ISAAC_PATH/isaac-sim.sh
+source scripts/ros_net_env.sh          # 멀티 PC 유선 스위치망일 때 (단일 PC는 생략 가능)
+~/isaacsim/python.sh isaac_sim/run_echo_trash_sim.py
 ```
+> `run_echo_trash_sim.py`가 시스템 ROS Python 3.12 경로를 자동 제거하고 Isaac Sim 내장 Python 3.11 ROS 2 Jazzy 브리지만 격리 로드합니다. (기존 TCP `8226` GUI 방식은 `source scripts/isaac_sim_env.sh && isaac_gui`)
 
 `isaac_sim_env.sh` 가 하는 일:
 - 시스템 ROS(Python 3.12) 경로를 지우고 Isaac 내장 ROS 2 브리지(`exts/isaacsim.ros2.bridge/jazzy/lib`)를 씀

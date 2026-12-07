@@ -44,7 +44,7 @@ class PerceptionConfig:
     """M2 YOLO-Seg + 적응형 마스크 침식 + IQR/MAD 이상치 제거 설정 (Algo 1)."""
 
     yolo_model_path: str = str(
-        REPO_ROOT / "src/part3_perception/models/echo_trash_yolov8n_seg_v6.pt"
+        REPO_ROOT / "models/legacy/echo_trash_yolov8n_seg_v6.pt"
     )
     conf_threshold: float = 0.25
     target_class_ids: Tuple[int, ...] = ()     # 빈 튜플 = 모든 클래스 허용 (단일 클래스 모델)

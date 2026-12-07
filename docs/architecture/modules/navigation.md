@@ -1,7 +1,7 @@
-# 주행 모듈 (`navigation/`) — 기능 아키텍처 & 의사결정 문서
+# 주행 모듈 (`echo_trash_navigation`) — 기능 아키텍처 & 의사결정 문서
 
-> **대상 디렉토리**: `navigation/` (미션 패키지와 분리된 주행 설정·맵·편대 추종 계층)  
-> **핵심 구성**: `nav2_dual.launch.py`, `nav2_params_omni.yaml`, `amcl_params.yaml`, `maps/corridor.{pgm,yaml}`, `go_to_bag.py`, `tray_follower.py`
+> **대상 패키지**: `src/echo_trash_navigation/` (`ament_python` ROS 2 패키지)  
+> **핵심 구성**: `launch/nav2_dual.launch.py`, `config/nav2_params_omni.yaml`, `config/amcl_params.yaml`, `maps/corridor.{pgm,yaml}`, `coords.py`, `go_to_bag.py`, `tray_follower.py`
 
 ---
 
@@ -12,7 +12,7 @@
 - **담당 범위**:
   - 로봇별 네임스페이스 분리 Dual Nav2 스택 (`/arm_robot`, `/tray_robot` AMCL + MPPI 제어기)
   - 옴니/후진 허용 파라미터(`nav2_params_omni.yaml`) 기반 좁은 복도 기동
-  - 월드 좌표 ↔ 지도 좌표 변환(`go_to_bag.world_to_map`) 및 복도 점유 격자 지도(`corridor.pgm`) 관리
+  - 월드 좌표 ↔ 지도 좌표 변환(`echo_trash_navigation.coords.world_to_map`) 및 복도 점유 격자 지도(`corridor.pgm`) 관리
   - 앞장(Arm)과 후속(Tray) 간 중심 거리 기반 동시 출발·간격 제어 (`FOLLOW_MIN_GAP_M=1.00m`, `FOLLOW_START_GAP_M=1.30m`)
 
 ---
@@ -31,7 +31,7 @@
 
 ```mermaid
 flowchart LR
-    MAP["복도 점유 지도\n(navigation/maps/corridor.yaml)"] --> AMCL_A & AMCL_T
+    MAP["복도 점유 지도\n(echo_trash_navigation/maps/corridor.yaml)"] --> AMCL_A & AMCL_T
     subgraph ArmNav["/arm_robot Nav2 스택"]
         AMCL_A["AMCL 위치추정"] --> PLAN_A["전역 경로계획 + MPPI 제어"]
         PLAN_A -->|"/arm_robot/cmd_vel"| ARM["Arm AMR"]
@@ -60,10 +60,10 @@ flowchart LR
 
 ```bash
 # 1) 오프라인 복도 맵 궤적 및 편대 간격 그래프 생성
-python3 navigation/tools/viz_nav_trajectory.py
+ros2 run echo_trash_navigation viz_nav_trajectory
 
 # 2) (선택) 실주행 중 60초간 /arm_robot/odom + /tray_robot/odom 실궤적 녹화·시각화
-python3 navigation/tools/viz_nav_trajectory.py --record-s 60
+ros2 run echo_trash_navigation viz_nav_trajectory --record-s 60
 ```
 - **산출물 (`docs/evidence/navigation/`)**:
   - `corridor_trajectory_overlay.png` — `corridor.pgm` 위 Arm/Tray 주행 궤적 및 호수별 정차점

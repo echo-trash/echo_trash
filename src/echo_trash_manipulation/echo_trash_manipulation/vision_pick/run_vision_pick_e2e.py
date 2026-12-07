@@ -37,27 +37,27 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from isaac_exec import exec_remote  # noqa: E402
-from src.part3_perception.vision_pick.base_positioning import (  # noqa: E402
+from echo_trash_manipulation.vision_pick.base_positioning import (  # noqa: E402
     compute_cmd_vel,
     plan_amr_base_goal,
 )
-from src.part3_perception.vision_pick.config import VisionPickConfig  # noqa: E402
-from src.part3_perception.vision_pick.experiment_logger import ExperimentLogger  # noqa: E402
-from src.part3_perception.vision_pick.grasp_pose_estimator import (  # noqa: E402
+from echo_trash_manipulation.vision_pick.config import VisionPickConfig  # noqa: E402
+from echo_trash_manipulation.vision_pick.experiment_logger import ExperimentLogger  # noqa: E402
+from echo_trash_manipulation.vision_pick.grasp_pose_estimator import (  # noqa: E402
     estimate_grasp_single_frame,
     fuse_multiframe_estimates,
 )
-from src.part3_perception.vision_pick.kinematics_ik import CollisionChecker, M0609Kinematics  # noqa: E402
-from src.part3_perception.vision_pick.motion_controller import (  # noqa: E402
+from echo_trash_manipulation.vision_pick.kinematics_ik import CollisionChecker, M0609Kinematics  # noqa: E402
+from echo_trash_manipulation.vision_pick.motion_controller import (  # noqa: E402
     evaluate_grasp_success,
     plan_pick_trajectory,
     plan_safe_retreat,
 )
-from src.part3_perception.vision_pick.perception_yolo import YoloSegPerceptor  # noqa: E402
-from src.part3_perception.vision_pick.pick_state_machine import PickSessionResult, PickState  # noqa: E402
-from src.part3_perception.vision_pick.sensor_interface import SensorFrame, filter_valid_depth  # noqa: E402
-from src.part3_perception.vision_pick.tests.test_m1_sensor_isaac import sync_vision_pick_to_msi  # noqa: E402
-from src.part3_perception.vision_pick.tests.test_m2_m3_multibag import (  # noqa: E402
+from echo_trash_manipulation.vision_pick.perception_yolo import YoloSegPerceptor  # noqa: E402
+from echo_trash_manipulation.vision_pick.pick_state_machine import PickSessionResult, PickState  # noqa: E402
+from echo_trash_manipulation.vision_pick.sensor_interface import SensorFrame, filter_valid_depth  # noqa: E402
+from echo_trash_manipulation.vision_pick.tests.test_m1_sensor_isaac import sync_vision_pick_to_msi  # noqa: E402
+from echo_trash_manipulation.vision_pick.tests.test_m2_m3_multibag import (  # noqa: E402
     BAGS,
     save_4panel_report,
     setup_base_scene,

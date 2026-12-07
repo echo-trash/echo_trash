@@ -2,16 +2,16 @@
 
 ## 1. 구성
 
-| 파일 | 역할 |
+| 파일 (`src/echo_trash_navigation/`) | 역할 |
 |:---|:---|
-| `navigation/nav2_dual.launch.py` | 로봇마다 네임스페이스를 붙여 Nav2 한 벌씩 (`/arm_robot`, `/tray_robot`) — 전체 런치가 include |
-| `navigation/nav2_params_omni.yaml` | MPPI 제어기, 옆 이동·후진 허용 (좁은 복도 문 앞 정렬용) |
-| `navigation/amcl_params.yaml` | AMCL (로봇 이름은 런치가 치환) |
-| `navigation/maps/corridor.{pgm,yaml}` | 복도 점유 격자 지도 (해상도 0.05 m, origin (-7.065, -1.803)) |
-| `navigation/go_to_bag.py` | 월드 좌표 ↔ 지도 좌표 변환 `world_to_map` |
-| `navigation/tools/viz_nav_trajectory.py` | 궤적·편대 간격 시각화 |
+| `launch/nav2_dual.launch.py` | 로봇마다 네임스페이스를 붙여 Nav2 한 벌씩 (`/arm_robot`, `/tray_robot`) — 전체 런치가 include |
+| `config/nav2_params_omni.yaml` | MPPI 제어기, 옆 이동·후진 허용 (좁은 복도 문 앞 정렬용) |
+| `config/amcl_params.yaml` | AMCL (로봇 이름은 런치가 치환) |
+| `maps/corridor.{pgm,yaml}` | 복도 점유 격자 지도 (해상도 0.05 m, origin (-7.065, -1.803)) |
+| `echo_trash_navigation/coords.py` · `go_to_bag.py` | 월드 좌표 ↔ 지도 좌표 변환 `world_to_map` 및 단건 목표 이동 |
+| `echo_trash_navigation/tools/viz_nav_trajectory.py` | 궤적·편대 간격 시각화 (`ros2 run echo_trash_navigation viz_nav_trajectory`) |
 
-`isaac_sim/nav2_test/` 에도 같은 이름 파일들이 있는데, 전체 런치는 **`navigation/`** 쪽을 씁니다.
+전체 런치는 ROS 2 표준 패키지 **`echo_trash_navigation`** (`src/echo_trash_navigation/`)을 사용합니다.
 
 ## 2. 좌표계 주의
 
@@ -31,8 +31,8 @@
 
 ```bash
 # Isaac 에서 장면이 Play 중이어야 함 (/clock, /tf, /scan 이 나와야 AMCL 이 뜸)
-ros2 launch navigation/nav2_dual.launch.py                     # map 기본 = maps/corridor.yaml
-ros2 launch navigation/nav2_dual.launch.py rviz:=combined      # RViz 한 창 (주황 Arm / 파랑 Tray)
+ros2 launch echo_trash_navigation nav2_dual.launch.py                     # map 기본 = maps/corridor.yaml
+ros2 launch echo_trash_navigation nav2_dual.launch.py rviz:=combined      # RViz 한 창 (주황 Arm / 파랑 Tray)
 ```
 그 다음 전체 런치를 `nav2_running:=true` 로 실행하면 Nav2 를 다시 띄우지 않습니다.
 
@@ -48,7 +48,7 @@ ros2 action list | grep navigate_to_pose        # /arm_robot/navigate_to_pose, /
 RESET → STARTUP 을 보내 복구합니다 (정상 기동을 방해하지 않게 25 s 이상 비활성일 때만).
 
 ## 6. 지도를 다시 만들 때 (맵 구조를 바꾼 경우만)
-- 장면을 Arm 만(`builtins._with_tray = False`) 시작 자세에 띄우고 SLAM(`isaac_sim/nav2_test/slam_mapping_params.yaml`)으로 작성 → `navigation/maps/` 에 저장
+- 장면을 Arm 만(`builtins._with_tray = False`) 시작 자세에 띄우고 SLAM(`isaac_sim/nav2_test/slam_mapping_params.yaml`)으로 작성 → `src/echo_trash_navigation/maps/` 에 저장
 - 시작 자세를 바꾸지 말 것 (map 프레임 기준이 바뀜)
 
 다음: [04_DETECTION.md](04_DETECTION.md)

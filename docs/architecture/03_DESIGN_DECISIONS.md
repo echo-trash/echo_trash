@@ -26,6 +26,8 @@
 | **ADR-09** | **Dual Nav2 편대 주행 전환** | Tray를 단순 `cmd_vel`로 추종 시 복도 코너 벽 충돌 발생, 반면 수 cm 재배치는 Nav2 허용오차(8cm)로 미동작 | **장거리 이동은 Dual Nav2 + 간격 제어(`1.0~1.3m`), 미세 재배치(`REPOSITION`)만 `cmd_vel` 직접 제어**로 이원화 | `docs/architecture/modules/navigation.md`, `docs/evidence/navigation/` |
 | **ADR-10** | **모듈별 시각화 검증 표준화** | `exit code 0` 단위 테스트만으로는 2D PCA 장축/단축 90° 반전, `world_to_map` 누락 같은 기하·좌표계 오류를 놓침 | **전 모듈 `원본 + 시각화 PNG + 정량 JSON/MD` 자동 산출 및 육안 검수 표준화** | `docs/troubleshooting/viz-axis-and-coord-mismatch.md` |
 | **ADR-11** | **팔 중간 왕복 제거 & Nav2 순차 기동** | 파지 성공 직후 무조건 `_fold_home()` → 0.1초 뒤 재스캔으로 다시 펼침, Dual Nav2 동시 `autostart` 시 `활성 3/4` 간헐 정지 | **파지 성공 시 중간 접기 생략 + `/echo_trash/stow_arm` 출발 전 1회 복귀, `nav2_dual.launch.py` localization 선행 후 `TimerAction` 순차 기동** | `improve/fsm-arm-nav-stability` |
+| **ADR-12** | **표준 인지 인터페이스 전환 (JSON·`.npz` 제거)** | `InferPerception.srv`가 JSON 문자열과 `.npz` 로컬 파일 경로에 의존해 멀티 PC 분리 및 타 모듈 재사용이 어려움 | **`ApproximateTimeSynchronizer` + `tf2_ros` + `std_srvs/Trigger` + `vision_msgs/Detection3DArray` + `sensor_msgs/PointCloud2`로 표준화** (`yolo_ros`/`Isaac ROS` 패턴, 순수 3D 역투영만 수행하고 파지 편향 연산은 조작 모듈로 분리) | 커밋 `bc3ce98`, `test_perception_sync_node.py` |
+| **ADR-13** | **TCP `8226` 해체 & 외부 표준 조작 노드화** | 파지 연산이 Isaac Sim 내부(`isaac_pick_job.py`)에서 소켓 `exec()`로 돌아 실기(`ros2_control`) 이식 불가 및 원격 제어 보안/안정성 취약 | **외부 `echo_trash_manipulation_node` 분리 + Isaac Sim 내장 표준 브리지(`ros2_arm_bridge.py` — 표준 메시지만 사용해 Python 3.11/3.12 ABI 충돌 원천 차단) + `run_echo_trash_sim.py` Standalone 런처** | 커밋 `0f08c59`, `9ea5419`, `test_manipulation_node_mock.py` (23/23 PASS + MSI RTX 5080 실기동 검증) |
 
 ---
 

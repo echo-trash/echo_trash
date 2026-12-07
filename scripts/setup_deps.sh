@@ -14,7 +14,7 @@ echo "[1/3] apt 패키지 (Nav2 · cv_bridge · rqt_image_view · colcon · 파�
 sudo apt-get update
 sudo apt-get install -y \
     ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-nav2-mppi-controller \
-    ros-jazzy-cv-bridge ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
+    ros-jazzy-cv-bridge ros-jazzy-vision-msgs ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
     python3-colcon-common-extensions python3-venv python3-pip \
     python3-numpy python3-scipy python3-opencv python3-yaml python3-pil python3-matplotlib python3-tk
 
@@ -25,9 +25,12 @@ fi
 "${VENV}/bin/pip" install --upgrade pip
 "${VENV}/bin/pip" install -r "${ROOT}/requirements-perception.txt"
 
-echo "[3/3] ROS 2 패키지 빌드 (저장소 루트)"
+echo "[3/3] ROS 2 패키지 빌드 (저장소 루트, 인식 venv 활성화 상태로 shebang 고정)"
 cd "${ROOT}"
-set +u; source /opt/ros/jazzy/setup.bash; set -u
+set +u
+source /opt/ros/jazzy/setup.bash
+source "${VENV}/bin/activate"
+set -u
 colcon build --symlink-install
 
 echo

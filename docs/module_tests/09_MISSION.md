@@ -23,7 +23,7 @@ python3 src/echo_trash_mission/echo_trash_mission/tools/test_mission_fsm.py --ou
 런치가 하는 일을 손으로 나눈 것 — 각각 다른 🅡 창:
 ```bash
 python3 isaac_sim/nav2_test/scene_prepare.py --pick vision_pick --detect yolo         # 1 장면
-ros2 launch navigation/nav2_dual.launch.py                                             # 2 Nav2 ×2
+ros2 launch echo_trash_navigation nav2_dual.launch.py                                             # 2 Nav2 ×2
 "$ECHO_YOLO_PY" src/echo_trash_perception/echo_trash_perception/nodes/perception_node.py --ros-args -p model:=prod   # 3 인식
 ECHO_DETECT=yolo ECHO_PICK=vision_pick ECHO_VP_MODEL=prod \
   python3 src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py     # 4 어댑터

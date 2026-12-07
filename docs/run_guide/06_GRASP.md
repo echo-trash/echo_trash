@@ -1,22 +1,20 @@
-# 06. 파지 (Grasp) — isaac_sim_adapter + vision_pick
+# 06. 파지 (Grasp) — 외부 표준 `manipulation_node` + `vision_pick`
 
-## 1. 구조
+## 1. 구조 (Phase 3 표준 ROS 2 백엔드, TCP `8226` 없음)
 
 ```text
-mission_runner ──PickTrash──▶ isaac_sim_adapter (시스템 ROS, Python 3.12)
-                                  │  인프로세스로 vision_pick 실행
-                                  │  Isaac 쪽 팔 동작은 코드 소켓($ECHO_ISAAC_HOST:$ECHO_ISAAC_PORT)으로 전송
-                                  ├─ M1 손목 D455 관측 (OBSERVE 자세)
-                                  ├─ InferPerception(segment_frames) ──▶ perception_node (04)
-                                  ├─ M3 2D PCA: 봉투 중심·단축 폭·그리퍼 yaw
-                                  ├─ M4/M5 M0609 해석적 다중 시드 IK + 충돌 검사 (차체·상판·D455·바닥 OBB, 여유 ≥ 1.5 cm)
-                                  │      접근각 pitch_fallback: 90° → 75° → 60°
-                                  ├─ 통과: 하강 → 파지(패드 힘 85 N 유지) → 리프트 → Tray 바구니 빈 칸에 적재
-                                  └─ 실패: need_reposition=True + suggested_base_pose 반환 → 미션이 차체 재배치 후 재시도(최대 3회)
+mission_runner ──PickTrash──▶ echo_trash_manipulation_node (외부 표준 ROS 2 노드)
+                                  ├─ /echo_trash/perception/trigger ──▶ perception_node (04)
+                                  │     ◀── detections_3d + target_cloud (메모리 직결, .npz 없음)
+                                  ├─ 2D PCA: 봉투 중심·단축 폭·그리퍼 yaw
+                                  ├─ M0609 DLS IK + 충돌 검사 (차체·상판·D455·바닥 OBB, 여유 ≥ 1.5 cm)
+                                  │     접근각 pitch_fallback: 90° → 75° → 60°
+                                  ├─ 통과: JointTrajectory / gripper_cmd 발행 → Isaac ros2_arm_bridge (또는 실기 ros2_control)
+                                  │     DESCEND(12 N 촉각 조기정지) → GRASP(85 N) → LIFT/CARRY(65 N 유지) → DROP → STOW
+                                  └─ 실패: need_reposition=True + suggested_base_pose 반환 → 미션이 차체 재배치 후 재시도
 ```
 
-왜 어댑터가 Isaac 바깥에 있나: Isaac 안의 rclpy 는 Python 3.11 이라 시스템 ROS(3.12)로 빌드한 `common_interfaces` 를 못 읽음 →
-어댑터를 Isaac 이 도는 PC 의 시스템 ROS 로 띄우고, 바깥은 ROS(ICD), 안쪽은 Isaac 코드 소켓.
+> Isaac Sim 내부 브리지(`isaac_sim/ros2_arm_bridge.py`)는 **ROS 2 표준 메시지만**(`JointState`, `JointTrajectory`, `Float64MultiArray`, `Trigger`) 사용하여 Python 3.11(Isaac) ↔ Python 3.12(시스템 ROS 2) ABI 충돌을 원천 차단합니다. *(기존 `isaac_sim_adapter.py`는 `backend:=legacy` 하위 호환용으로 보존)*
 
 ## 2. 어댑터가 제공하는 인터페이스
 
@@ -32,7 +30,9 @@ mission_runner ──PickTrash──▶ isaac_sim_adapter (시스템 ROS, Python
 
 | 경로 | 내용 |
 |:---|:---|
-| `src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py` | ROS 서버 (런치가 띄우는 것) |
+| `src/echo_trash_manipulation/echo_trash_manipulation/nodes/manipulation_node.py` | 외부 표준 ROS 2 조작 노드 (`backend:=ros2`) |
+| `src/echo_trash_manipulation/echo_trash_manipulation/nodes/arm_ros_interface.py` | `PointCloud2` 언팩·`JointTrajectory` 빌더·TF2·점군→파지 포즈 유틸 |
+| `src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py` | *(Legacy)* 기존 TCP `8226` 어댑터 (`backend:=legacy`) |
 | `.../vision_pick/` | `pick_state_machine.py`, `grasp_pose_estimator.py`(PCA), `kinematics_ik.py`(M0609 IK), `base_positioning.py`(M4 재배치), `motion_controller.py`, `isaac_pick_job.py`, `config.py` |
 | `.../planners/` | `BaseGraspPlanner` 공통 인터페이스: `vision_pick`(기본), `depth_3d_pca.py`, `pointcloud_surface/` |
 | `.../tools/test_manipulation_viz.py`, `test_grasp_planners.py` | 단독 검증·시각화 |
@@ -51,14 +51,16 @@ mission_runner ──PickTrash──▶ isaac_sim_adapter (시스템 ROS, Python
 ## 5. 단독 실행 / 테스트
 
 ```bash
-# Isaac 없이 — 알고리즘 검증 + 그림 (docs/evidence/manipulation/ 에 저장)
-python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_manipulation_viz.py
-python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_grasp_planners.py
+# Isaac 없이 — Mock Sim Bridge E2E + 알고리즘 단위 테스트
+unset FASTRTPS_DEFAULT_PROFILES_FILE
+pytest -v src/echo_trash_manipulation/test/test_manipulation_node_mock.py src/echo_trash_manipulation/test/test_vision_pick_offline.py
+ros2 run echo_trash_manipulation test_manipulation_viz
+ros2 run echo_trash_manipulation test_grasp_planners
 
-# Isaac Play 중 + 어댑터/인지 노드가 떠 있을 때 (보통은 전체 런치가 띄움)
-python3 src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py
+# Isaac Sim(run_echo_trash_sim.py) 실행 중 단독 조작 노드 테스트
+ros2 run echo_trash_manipulation manipulation_node --ros-args -p use_sim_time:=true
 ros2 service call /echo_trash/detect_trash common_interfaces/srv/DetectTrash "{room_number: 3, target_frame: map}"
-ros2 action send_goal --feedback /echo_trash/press_button common_interfaces/action/PressButton "{button: hall_upper}"
+ros2 service call /echo_trash/stow_arm std_srvs/srv/Trigger "{}"
 ```
 
 `pick_and_load` 는 Arm 이 봉투 앞에 정차해 있어야 의미가 있으므로, 단독으로 부르기보다 전체 런치를 `doors:="3" elevator:=false` 처럼 줄여서 시험하는 걸 권장합니다.

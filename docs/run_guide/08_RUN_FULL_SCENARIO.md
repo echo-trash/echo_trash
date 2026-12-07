@@ -103,27 +103,25 @@ python3 isaac_sim/nav2_test/scene_prepare.py --pick vision_pick --detect yolo
 
 ### ② 🅒 Nav2 두 벌
 ```bash
-ros2 launch navigation/nav2_dual.launch.py rviz:=combined
+ros2 launch echo_trash_navigation nav2_dual.launch.py rviz:=combined
 ```
 ✅ RViz 에 지도 + 주황(Arm)·파랑(Tray) 로봇, `ros2 action list | grep navigate_to_pose` 에 두 개
 
 ### ③ 🅓 인지 노드
 ```bash
-"$ECHO_YOLO_PY" src/echo_trash_perception/echo_trash_perception/nodes/perception_node.py \
-    --ros-args -p model:=prod -p conf_threshold:=0.70 -p publish_debug_image:=true
+ros2 run echo_trash_perception perception_node --ros-args -p model:=prod -p conf_threshold:=0.70 -p publish_debug_image:=true -p use_sim_time:=true
 ```
 ✅ 모델 로드 로그, `ros2 run rqt_image_view rqt_image_view /echo_trash/yolo/image_annotated` 에 마스크
 
-### ④ 🅔(새 ROS 터미널) 파지 어댑터
+### ④ 🅔(새 ROS 터미널) 외부 표준 조작 노드 (`backend:=ros2`)
 ```bash
-ECHO_DETECT=yolo ECHO_PICK=vision_pick ECHO_VP_MODEL=prod \
-python3 src/echo_trash_manipulation/echo_trash_manipulation/isaac_sim_adapter.py
+ros2 run echo_trash_manipulation manipulation_node --ros-args -p use_sim_time:=true
 ```
-✅ `준비: /echo_trash/detect_trash, /echo_trash/pick_and_load (Service), /echo_trash/press_button (Action) → Isaac <host>:<port>`
+✅ `[MANIP] 표준 조작 노드 기동 완료`
 시험 (Arm 이 문 앞에 있어야 의미 있음):
 ```bash
 ros2 service call /echo_trash/detect_trash common_interfaces/srv/DetectTrash "{room_number: 3, target_frame: map}"
-ros2 action send_goal --feedback /echo_trash/press_button common_interfaces/action/PressButton "{button: hall_upper}"
+ros2 service call /echo_trash/stow_arm std_srvs/srv/Trigger "{}"
 ```
 
 ### ⑤ 🅕(새 ROS 터미널) 미션
@@ -138,15 +136,15 @@ python3 src/echo_trash_mission/echo_trash_mission/mission_runner.py --detect yol
 
 ---
 
-## STEP 3. Isaac 없이 파트별 단독 검증 (발표 그림 포함)
+## STEP 3. Isaac 없이 파트별 단독 검증 (23개 pytest + 발표 그림)
 
 ```bash
-python3 src/echo_trash_mission/echo_trash_mission/tools/test_mission_fsm.py                 # 미션 FSM → docs/evidence/mission/
-python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_manipulation_viz.py  # PCA·IK·재배치 → docs/evidence/manipulation/
-python3 src/echo_trash_manipulation/echo_trash_manipulation/tools/test_grasp_planners.py    # 파지 플래너 3종
-python3 navigation/tools/viz_nav_trajectory.py                                              # 주행 궤적 → docs/evidence/navigation/
-PYTHONPATH=src/echo_trash_perception "$ECHO_YOLO_PY" -m echo_trash_perception.tools.test_perception_node \
-    --images-dir <이미지 폴더> --out-dir docs/evidence/perception --max-images 8 --conf 0.70
+unset FASTRTPS_DEFAULT_PROFILES_FILE
+pytest -v $(find src -path '*/test/test_*.py' ! -name 'test_copyright.py' ! -name 'test_flake8.py' ! -name 'test_pep257.py' | sort)
+ros2 run echo_trash_mission test_mission_fsm                 # 미션 FSM → docs/evidence/mission/
+ros2 run echo_trash_manipulation test_manipulation_viz       # PCA·IK·재배치 → docs/evidence/manipulation/
+ros2 run echo_trash_manipulation test_grasp_planners         # 파지 플래너 3종
+ros2 run echo_trash_navigation viz_nav_trajectory            # 주행 궤적 → docs/evidence/navigation/
 ```
 
 ---

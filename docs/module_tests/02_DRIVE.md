@@ -38,7 +38,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/arm
 
 🅡-1 (베이스 장면 Play 중)
 ```bash
-ros2 launch navigation/nav2_dual.launch.py rviz:=combined
+ros2 launch echo_trash_navigation nav2_dual.launch.py rviz:=combined
 ```
 ✅ RViz 에 지도 + 주황 Arm / 파랑 Tray. `ros2 action list | grep navigate_to_pose` 두 개.
 
@@ -60,10 +60,10 @@ Nav2 두 벌이 떠 있으면 위 명령을 arm / tray 로 각각 보내면 됩�
 
 ## E. Isaac 없이 — 주행 궤적·편대 간격 그림
 ```bash
-python3 navigation/tools/viz_nav_trajectory.py                  # 지도 위 경로·정차점 → docs/evidence/navigation/
-python3 navigation/tools/viz_nav_trajectory.py --record-s 60    # (시뮬 주행 중) 실제 odom 60 s 녹화해서 그림
+ros2 run echo_trash_navigation viz_nav_trajectory                  # 지도 위 경로·정차점 → docs/evidence/navigation/
+ros2 run echo_trash_navigation viz_nav_trajectory --record-s 60    # (시뮬 주행 중) 실제 odom 60 s 녹화해서 그림
 ```
 
 ## 관련 파일
-`navigation/{nav2_dual.launch.py, nav2_params_omni.yaml, amcl_params.yaml, maps/corridor.yaml, go_to_bag.py}`,
+`src/echo_trash_navigation/{launch/nav2_dual.launch.py, config/nav2_params_omni.yaml, config/amcl_params.yaml, maps/corridor.yaml, echo_trash_navigation/go_to_bag.py}`,
 `assets/robot/mobile_manipulator/{drive_control.py, test_drive.py, cmd_watchdog_script.py, wheel_brake_script.py}`, `scripts/nav_goal_cmd.py`
