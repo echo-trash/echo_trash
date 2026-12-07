@@ -1,0 +1,6 @@
+OK
+approach_far_140cm_15deg: mask_px=8605 gt_pts=8223
+approach_mid_85cm_45deg: mask_px=23049 gt_pts=8223
+approach_close_60cm_60deg: mask_px=41340 gt_pts=8223
+approach_close_75cm_85deg: mask_px=22202 gt_pts=8223
+sample_lying_oblique: mask_px=35451 gt_pts=8223
