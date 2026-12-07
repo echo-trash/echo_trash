@@ -285,7 +285,7 @@ bash scripts/setup_deps.sh       # apt 패키지 → ~/venvs/yolo 가상환경(R
 sudo apt update
 sudo apt install -y \
     ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-nav2-mppi-controller \
-    ros-jazzy-cv-bridge ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
+    ros-jazzy-cv-bridge ros-jazzy-vision-msgs ros-jazzy-rqt-image-view ros-jazzy-rmw-fastrtps-cpp \
     python3-colcon-common-extensions python3-venv python3-pip \
     python3-numpy python3-scipy python3-opencv python3-yaml python3-pil python3-matplotlib python3-tk
 ```
@@ -299,6 +299,7 @@ python3 -m venv --system-site-packages ~/venvs/yolo     # 시스템 ROS 2 의 rc
 **③ ROS 2 워크스페이스 빌드 (저장소 루트)**
 ```bash
 source /opt/ros/jazzy/setup.bash
+source ~/venvs/yolo/bin/activate      # ros2 run perception_node 가 venv 파이썬을 쓰도록 고정
 colcon build --symlink-install
 ```
 
